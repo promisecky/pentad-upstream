@@ -147,29 +147,16 @@ def build_day(
     plan: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """单个交易日: 切片 → 特征 → 评分 → 读节点持仓 → 事后结算。"""
-    sliced_daily = {}
-    for code, bars in daily_all.items():
-        part = slices.slice_bars(bars, daily_dates[code], signal, features.HISTORY_DAYS)
-        if part is not None:
-            sliced_daily[code] = part
-    sliced_shares = {}
-    for code, bars in shares_all.items():
-        part = slices.slice_points(bars, shares_dates[code], signal, slices.SHARES_SLICE_DAYS)
-        if part is not None:
-            sliced_shares[code] = part
+    sliced_daily, sliced_shares = slices.slice_universe(
+        daily_all, daily_dates, shares_all, shares_dates, signal, features.HISTORY_DAYS
+    )
     bench_idx = bisect_right(bench_dates, signal)
     bench_bars = bench_all[max(0, bench_idx - features.HISTORY_DAYS) : bench_idx]
     bench_map = {b["date"]: b["close"] for b in bench_bars}
 
     all_rows = features.build_features(signal, meta, sliced_daily, sliced_shares, bench_map)
     features.attach_macd(all_rows, signal, provider)
-    candidates = [
-        r
-        for r in all_rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= min_aum
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, bench_bars)
     features.score(candidates)
 
@@ -224,11 +211,7 @@ def rebuild(
     data_start = calendar[max(0, base - features.HISTORY_DAYS)]
     shares_start = calendar[max(0, base - features.SHARES_HISTORY_DAYS - 5)]
     meta = features.load_meta(conn)
-    scope = {
-        code
-        for code, m in meta.items()
-        if m.get("fund_type") == features.DOMESTIC_EQUITY and features.is_a_share(m.get("name"))
-    }
+    scope = features.equity_a_share_codes(meta)
     raw_daily = features.load_daily(conn, data_start, end)
     daily_all = {c: b for c, b in raw_daily.items() if c in scope}
     daily_dates = {c: [bar["date"] for bar in bars] for c, bars in daily_all.items()}

@@ -29,11 +29,7 @@ def load_context(conn: sqlite3.Connection, signal: str, load_end: str | None = N
     data_start = calendar[max(0, idx - features.HISTORY_DAYS)]
     shares_start = calendar[max(0, idx - slices.SHARES_SLICE_DAYS * 2)]
     meta = features.load_meta(conn)
-    scope = {
-        code
-        for code, m in meta.items()
-        if m.get("fund_type") == features.DOMESTIC_EQUITY and features.is_a_share(m.get("name"))
-    }
+    scope = features.equity_a_share_codes(meta)
     daily_all = {c: b for c, b in features.load_daily(conn, data_start, end).items() if c in scope}
     shares_all = {c: s for c, s in features.load_shares(conn, shares_start, end).items() if c in scope}
     indices = features.load_index(conn, data_start, end)
@@ -60,29 +56,20 @@ def score_signal(
     shares_before=True 只用严格早于信号日的份额 = 节点日收盘时的"预备排名"
     (当日份额 T+1 才发布), 用来决定周四收盘先卖谁。
     """
-    daily: dict[str, list[dict[str, Any]]] = {}
-    for code, bars in ctx["daily_all"].items():
-        part = slices.slice_bars(bars, ctx["daily_dates"][code], signal, features.HISTORY_DAYS)
-        if part is not None:
-            daily[code] = part
-    shares: dict[str, list[dict[str, Any]]] = {}
-    for code, pts in ctx["shares_all"].items():
-        part = slices.slice_points(
-            pts, ctx["shares_dates"][code], signal, slices.SHARES_SLICE_DAYS, before=shares_before
-        )
-        if part is not None:
-            shares[code] = part
+    daily, shares = slices.slice_universe(
+        ctx["daily_all"],
+        ctx["daily_dates"],
+        ctx["shares_all"],
+        ctx["shares_dates"],
+        signal,
+        features.HISTORY_DAYS,
+        shares_before=shares_before,
+    )
     bench = ctx["bench"]
     b_idx = bisect_right([b["date"] for b in bench], signal)
     bench_map = {b["date"]: b["close"] for b in bench[max(0, b_idx - features.HISTORY_DAYS) : b_idx]}
     rows = features.build_features(signal, ctx["meta"], daily, shares, bench_map)
-    candidates = [
-        r
-        for r in rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= min_aum
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(rows, min_aum)
     return core.score_rows(candidates, daily, shares, ctx["provider"], signal)
 
 

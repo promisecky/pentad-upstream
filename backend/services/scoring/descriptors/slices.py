@@ -42,3 +42,55 @@ def slice_points(
     if idx == 0:
         return None
     return list(bars[max(0, idx - window) : idx])
+
+
+def slice_daily(
+    daily_all: dict[str, list[dict[str, Any]]],
+    daily_dates: dict[str, list[str]],
+    signal: str,
+    window: int,
+) -> dict[str, list[dict[str, Any]]]:
+    """把全量日K切片到信号日; 信号日停牌/未上市的标的整体剔除。"""
+    daily: dict[str, list[dict[str, Any]]] = {}
+    for code, bars in daily_all.items():
+        part = slice_bars(bars, daily_dates[code], signal, window)
+        if part is not None:
+            daily[code] = part
+    return daily
+
+
+def slice_shares(
+    shares_all: dict[str, list[dict[str, Any]]],
+    shares_dates: dict[str, list[str]],
+    signal: str,
+    *,
+    before: bool = False,
+) -> dict[str, list[dict[str, Any]]]:
+    """把全量份额切片到信号日; 当日份额未发布时保留上一个交易日的点。"""
+    shares: dict[str, list[dict[str, Any]]] = {}
+    for code, points in shares_all.items():
+        part = slice_points(points, shares_dates[code], signal, SHARES_SLICE_DAYS, before=before)
+        if part is not None:
+            shares[code] = part
+    return shares
+
+
+def slice_universe(
+    daily_all: dict[str, list[dict[str, Any]]],
+    daily_dates: dict[str, list[str]],
+    shares_all: dict[str, list[dict[str, Any]]],
+    shares_dates: dict[str, list[str]],
+    signal: str,
+    daily_window: int,
+    *,
+    shares_before: bool = False,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """单日评分链路的统一入口: 日K与份额按同一信号日截断。
+
+    daily 的 records/screen/live 与 core 节点回填都走这里, 避免各处自己写循环导致
+    时点口径漂移。
+    """
+    return (
+        slice_daily(daily_all, daily_dates, signal, daily_window),
+        slice_shares(shares_all, shares_dates, signal, before=shares_before),
+    )

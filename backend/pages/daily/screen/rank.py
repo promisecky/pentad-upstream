@@ -107,17 +107,14 @@ def _load(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
 
 
 def _slice(ctx: dict[str, Any], signal: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    daily: dict[str, list[dict[str, Any]]] = {}
-    for code, bars in ctx["daily_all"].items():
-        part = slices.slice_bars(bars, ctx["daily_dates"][code], signal, features.HISTORY_DAYS)
-        if part is not None:
-            daily[code] = part
-    shares: dict[str, list[dict[str, Any]]] = {}
-    for code, bars in ctx["shares_all"].items():
-        part = slices.slice_points(bars, ctx["shares_dates"][code], signal, slices.SHARES_SLICE_DAYS)
-        if part is not None:
-            shares[code] = part
-    return daily, shares
+    return slices.slice_universe(
+        ctx["daily_all"],
+        ctx["daily_dates"],
+        ctx["shares_all"],
+        ctx["shares_dates"],
+        signal,
+        features.HISTORY_DAYS,
+    )
 
 
 def _stage_key(
@@ -208,13 +205,7 @@ def build(
     scope_rows = [r for r in all_rows if r["code"] in scope]
     shares_rows = [r for r in scope_rows if r["aum_yi"] is not None]
 
-    candidates = [
-        r
-        for r in all_rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= min_aum
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
     core8 = {r["code"]: r for r in core.score_rows(candidates, daily, shares, ctx["provider"], signal)}

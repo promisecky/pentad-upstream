@@ -55,6 +55,26 @@ def is_a_share(name: str | None) -> bool:
     return name is None or not any(hint in name for hint in HK_NAME_HINTS)
 
 
+def equity_a_share_codes(meta: dict[str, dict[str, Any]]) -> set[str]:
+    """日度链路共用的标的池: 指数型-股票 且 A 股底层(剔除港股系)。"""
+    return {
+        code for code, info in meta.items() if info.get("fund_type") == DOMESTIC_EQUITY and is_a_share(info.get("name"))
+    }
+
+
+def is_candidate(row: dict[str, Any], min_aum: float = DEFAULT_MIN_AUM_YI) -> bool:
+    """是否进入评分池: 指数型-股票、A 股底层、规模达标; 三条缺一不可。"""
+    return row["fund_type"] == DOMESTIC_EQUITY and (row["aum_yi"] or 0) >= min_aum and is_a_share(row.get("name"))
+
+
+def select_candidates(
+    rows: list[dict[str, Any]],
+    min_aum: float = DEFAULT_MIN_AUM_YI,
+) -> list[dict[str, Any]]:
+    """从特征行里挑出评分池; records/screen/live/core 四处必须同口径。"""
+    return [row for row in rows if is_candidate(row, min_aum)]
+
+
 def _load_by_code(conn: sqlite3.Connection, sql: str, start: str, end: str) -> dict[str, list[dict[str, Any]]]:
     result: dict[str, list[dict[str, Any]]] = {}
     for r in conn.execute(sql, (start, end)):

@@ -39,11 +39,7 @@ def load_context(conn: sqlite3.Connection, today: str, calendar: list[str]) -> d
     data_start = calendar[max(0, base - 1 - features.HISTORY_DAYS - 5)]
     shares_start = calendar[max(0, base - 1 - features.SHARES_HISTORY_DAYS - 5)]
     meta = features.load_meta(conn)
-    scope = {
-        code
-        for code, m in meta.items()
-        if m.get("fund_type") == features.DOMESTIC_EQUITY and features.is_a_share(m.get("name"))
-    }
+    scope = features.equity_a_share_codes(meta)
     raw_daily = features.load_daily(conn, data_start, last_day)
     daily_all = {c: b for c, b in raw_daily.items() if c in scope}
     raw_shares = features.load_shares(conn, shares_start, last_day)

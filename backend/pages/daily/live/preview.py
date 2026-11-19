@@ -107,20 +107,10 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
     bench_map = {b["date"]: b["close"] for b in ctx["bench"]}
     rows = features.build_features(day, ctx["meta"], daily_all, ctx["shares_all"], bench_map)
     features.attach_macd(rows, day, provider)
-    candidates = [
-        r
-        for r in rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= features.DEFAULT_MIN_AUM_YI
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(rows)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
-    shares = {}
-    for code, pts in ctx["shares_all"].items():
-        part = slices.slice_points(pts, ctx["shares_dates"][code], day, slices.SHARES_SLICE_DAYS)
-        if part is not None:
-            shares[code] = part
+    shares = slices.slice_shares(ctx["shares_all"], ctx["shares_dates"], day)
     scored = core.score_rows(candidates, daily_all, shares, provider, day)
     scoring_sec = time.time() - t1
 
