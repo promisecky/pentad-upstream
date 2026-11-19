@@ -85,24 +85,43 @@ def _evaluate(
     return evaluation
 
 
+def _pick(
+    bucket: str,
+    rank: int,
+    row: dict[str, Any],
+    next_return: float | None,
+    reason: dict[str, Any],
+    reason_text_value: str,
+) -> dict[str, Any]:
+    """落库前的统一挑选行: core 与 baseline 两个桶字段完全一致, 只是理由来源不同。"""
+    return {
+        "bucket": bucket,
+        "rank": rank,
+        "code": row["code"],
+        "name": row["name"],
+        "theme": row["theme"],
+        "fund_type": row["fund_type"],
+        "baseline_score": row["baseline_score"],
+        "reason_text": reason_text_value,
+        "reason": reason,
+        "next_return": next_return,
+    }
+
+
 def _core_picks(core_rows: list[dict[str, Any]], evaluation: dict[str, Any]) -> list[dict[str, Any]]:
     fwd = {p["code"]: p["return"] for p in evaluation.get("core_holdings_picks") or []}
     picks = []
     for rank, row in enumerate(core_rows, 1):
         held_rank = int(row.get("core_rank") or rank)
         picks.append(
-            {
-                "bucket": "core",
-                "rank": rank,
-                "code": row["code"],
-                "name": row["name"],
-                "theme": row["theme"],
-                "fund_type": row["fund_type"],
-                "baseline_score": row["baseline_score"],
-                "reason_text": core_reason.reason_text(row, held_rank, True),
-                "reason": core_reason.reason_json(row, held_rank, True),
-                "next_return": fwd.get(row["code"]),
-            }
+            _pick(
+                "core",
+                rank,
+                row,
+                fwd.get(row["code"]),
+                core_reason.reason_json(row, held_rank, True),
+                core_reason.reason_text(row, held_rank, True),
+            )
         )
     return picks
 
@@ -113,18 +132,7 @@ def _baseline_picks(candidates: list[dict[str, Any]], evaluation: dict[str, Any]
     for rank, row in enumerate(_baseline_rows(candidates, BASELINE_TOP), 1):
         flags = ["shrink_pullback"] if row.get("shrink_pullback") else []
         picks.append(
-            {
-                "bucket": "baseline",
-                "rank": rank,
-                "code": row["code"],
-                "name": row["name"],
-                "theme": row["theme"],
-                "fund_type": row["fund_type"],
-                "baseline_score": row["baseline_score"],
-                "reason_text": reason_text(row, rank),
-                "reason": reason_json(row, flags),
-                "next_return": fwd.get(row["code"]),
-            }
+            _pick("baseline", rank, row, fwd.get(row["code"]), reason_json(row, flags), reason_text(row, rank))
         )
     return picks
 

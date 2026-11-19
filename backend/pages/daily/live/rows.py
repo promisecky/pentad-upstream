@@ -15,8 +15,6 @@ from services.scoring.descriptors import themes
 from services.scoring.reason import core8 as core_reason
 from services.scoring.reason.ranking import reason_json, reason_text
 
-QUOTE_KEYS = ("price", "pct", "time")
-
 
 def _quote(quote: dict[str, Any] | None) -> dict[str, Any] | None:
     """只把卡片/表格需要的三个行情字段带在行上; 时间必须是今日才有效。"""

@@ -33,13 +33,6 @@ EXT_VOL = 0.45  # 年化波动超过 45% 视为高波动
 PULLBACK_R5_MIN = -0.08  # 近 5 日跌幅超过 8% 视为回调过深
 PULLBACK_R5_MAX = 0.02  # 近 5 日涨幅超过 2% 视为未回调(追高)
 TREND_WEIGHT = 0.60  # 趋势分占总分 60%: MACD 定方向, 多因子只做确认
-HOLD_MIN_TREND = -0.2  # 趋势分不低于该值的标的可进入 AI 规则池(2015-2026 回测)
-
-
-def connect(db_path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    return conn
 
 
 def trading_days(conn: sqlite3.Connection) -> list[str]:
@@ -255,42 +248,3 @@ def score(rows: list[dict[str, Any]]) -> None:
             and (r["flow_5d"] or 0) > 0
             and r["vol20"] < EXT_VOL
         )
-
-
-def market_regime(
-    indices: dict[str, list[dict[str, Any]]],
-    names: dict[str, str],
-    rows: list[dict[str, Any]],
-    bucket_counts: dict[str, int],
-    min_aum: float,
-) -> dict[str, Any]:
-    regime: dict[str, Any] = {"indices": {}, "breadth": {}, "buckets": bucket_counts}
-    for code, bars in indices.items():
-        closes = [b["close"] for b in bars if b["close"]]
-        if len(closes) < 61:
-            continue
-        rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - 20, len(closes))]
-        regime["indices"][code] = {
-            "name": names.get(code),
-            "r5": _ret(closes, 5),
-            "r20": _ret(closes, 20),
-            "r60": _ret(closes, 60),
-            "vol20": statistics.pstdev(rets) * math.sqrt(252),
-            "dd60": closes[-1] / max(closes[-60:]) - 1,
-        }
-    equity = [
-        r
-        for r in rows
-        if r["fund_type"] == DOMESTIC_EQUITY and (r["aum_yi"] or 0) >= min_aum and is_a_share(r.get("name"))
-    ]
-    if equity:
-        regime["breadth"] = {
-            "count": len(equity),
-            "above_ma20_pct": sum(r["ma20_dev"] > 0 for r in equity) / len(equity),
-            "above_ma60_pct": sum(r["ma60_dev"] > 0 for r in equity) / len(equity),
-            "positive_r20_pct": sum((r["r20"] or 0) > 0 for r in equity) / len(equity),
-            "median_r5": statistics.median(r["r5"] or 0 for r in equity),
-            "median_r20": statistics.median(r["r20"] or 0 for r in equity),
-            "extended_pct": sum(r["extended"] for r in equity) / len(equity),
-        }
-    return regime
