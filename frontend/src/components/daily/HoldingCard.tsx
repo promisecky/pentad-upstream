@@ -1,9 +1,9 @@
 import { Card, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import type { LiveHeldPick, RealtimeQuote } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
+import { codeColumn, nameColumn } from './linkColumns';
 import { quoteColumns } from './quoteColumns';
 
 interface Props {
@@ -33,17 +33,8 @@ export default function HoldingCard({ held, targetCodes, nodeLabel, quotes, rank
   }, [held, quotes]);
 
   const columns: ColumnsType<LiveHeldPick> = [
-    {
-      title: '代码',
-      dataIndex: 'code',
-      width: 84,
-      render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-    },
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (name: string | null, row) => <Link to={`/etf/${row.code}`}>{name ?? row.code}</Link>,
-    },
+    codeColumn<LiveHeldPick>(),
+    nameColumn<LiveHeldPick>(),
     {
       title: rankBounds ? (
         <Tooltip title="节点时排名 → 今日排名（盘中为实时, 收盘后为收盘快照）。跌出缓冲带下次节点会被换出; 今日走弱时重点看这一列">

@@ -55,7 +55,7 @@ export default function TodayPanel() {
     [closeRanked],
   );
 
-  const picks = liveOn ? (live.data?.picks?.core ?? []) : [];
+  const picks = useMemo(() => (liveOn ? (live.data?.picks?.core ?? []) : []), [liveOn, live.data]);
   const held: LiveHeldPick[] = useMemo(
     () =>
       liveOn

@@ -1,9 +1,9 @@
 import { Card, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import type { LiveHeldPick, RealtimeQuote, TodayTopPick } from '../../api/types';
 import { fmtSignedPct, returnColor } from '../common/format';
+import { codeColumn, nameColumn } from './linkColumns';
 import { quoteColumns } from './quoteColumns';
 import { HOLD_BUFFER_RANK, HOLD_TOP, TODAY_TOP_N } from './rankBounds';
 
@@ -67,17 +67,8 @@ export default function TopRankCard({
         </Tag>
       ),
     },
-    {
-      title: '代码',
-      dataIndex: 'code',
-      width: 84,
-      render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-    },
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (name: string | null, row) => <Link to={`/etf/${row.code}`}>{name ?? row.code}</Link>,
-    },
+    codeColumn<TodayTopPick>(),
+    nameColumn<TodayTopPick>(),
     ...quoteColumns<TodayTopPick>(quotes),
     {
       title: (

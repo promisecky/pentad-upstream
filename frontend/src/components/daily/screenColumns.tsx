@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import type { DailyScreenRow } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import { fmtContrib, fmtValue, fmtWeight, type FactorSpec } from './factorFormat';
+import { codeColumn } from './linkColumns';
 
 const STAGE_COLOR: Record<string, string> = {
   non_equity: 'default',
@@ -103,12 +104,7 @@ export function buildScreenColumns(
           },
         ]
       : []),
-    {
-      title: '代码',
-      dataIndex: 'code',
-      width: 84,
-      render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-    },
+    codeColumn<DailyScreenRow>(),
     {
       title: '名称 / 筛选状态',
       dataIndex: 'name',

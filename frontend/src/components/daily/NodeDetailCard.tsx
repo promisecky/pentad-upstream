@@ -1,11 +1,11 @@
 import { Alert, Card, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { Link } from 'react-router-dom';
 import type { DailyNodeDetail, DailyNodePick } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import { ActionTag } from './actionTag';
 import ExpandedKline from './ExpandedKline';
 import FactorBreakdown from './FactorBreakdown';
+import { codeColumn, nameColumn } from './linkColumns';
 import { ruleVersionLabel } from './ruleLabel';
 
 interface Props {
@@ -15,17 +15,8 @@ interface Props {
 }
 
 const holdingColumns: ColumnsType<DailyNodePick> = [
-  {
-    title: '代码',
-    dataIndex: 'code',
-    width: 86,
-    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-  },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    render: (_: string | null, row) => <Link to={`/etf/${row.code}`}>{row.name ?? row.code}</Link>,
-  },
+  codeColumn<DailyNodePick>(86),
+  nameColumn<DailyNodePick>(),
   { title: '主题', dataIndex: 'theme', width: 96, render: (v: string | null) => v ?? '—' },
   {
     title: '排名',
@@ -55,17 +46,8 @@ const rankedColumns: ColumnsType<DailyNodePick> = [
     width: 70,
     render: (_, row) => <Tag color={row.core_rank <= 5 ? 'gold' : 'default'}>{row.core_rank}</Tag>,
   },
-  {
-    title: '代码',
-    dataIndex: 'code',
-    width: 90,
-    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-  },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    render: (_: string | null, row) => <Link to={`/etf/${row.code}`}>{row.name ?? row.code}</Link>,
-  },
+  codeColumn<DailyNodePick>(90),
+  nameColumn<DailyNodePick>(),
   { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
   { title: '策略分', width: 92, align: 'right', render: (_, row) => fmtNum(row.core_score) },
   { title: '动作', width: 104, render: (_, row) => (row.action === 'rank' ? '—' : <ActionTag action={row.action} />) },

@@ -1,9 +1,9 @@
 import { Card, Input, Segmented, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import type { DailyHoldingSpell } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
+import { codeColumn, nameColumn } from './linkColumns';
 
 interface Props {
   spells: DailyHoldingSpell[];
@@ -13,19 +13,8 @@ interface Props {
 type Scope = 'all' | 'holding';
 
 const columns: ColumnsType<DailyHoldingSpell> = [
-  {
-    title: '代码',
-    dataIndex: 'code',
-    width: 86,
-    fixed: 'left',
-    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-  },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    width: 130,
-    render: (_: string | null, row) => <Link to={`/etf/${row.code}`}>{row.name ?? row.code}</Link>,
-  },
+  codeColumn<DailyHoldingSpell>(86, 'left'),
+  nameColumn<DailyHoldingSpell>(130),
   { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
   { title: '买入节点', dataIndex: 'entry', width: 110 },
   {
