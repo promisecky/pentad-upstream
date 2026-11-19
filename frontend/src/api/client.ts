@@ -24,15 +24,20 @@ import type {
   SharesResponse,
 } from './types';
 
+const API_BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 const TIMEOUT_MS = 20000;
 /** 全市场筛选/评分首次计算约 10 秒, 与普通查询分档, 避免日期切换被误判为失败。 */
 const HEAVY_TIMEOUT_MS = 60000;
+
+function withBase(path: string): string {
+  return path.startsWith('/api') ? `${API_BASE}${path}` : path;
+}
 
 async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(path, { ...init, signal: controller.signal });
+    const res = await fetch(withBase(path), { ...init, signal: controller.signal });
     if (!res.ok) {
       const text = await res.text();
       throw new Error(`${res.status} ${text.slice(0, 200)}`);
