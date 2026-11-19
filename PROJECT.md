@@ -9622,12 +9622,12 @@ if __name__ == "__main__":
 
 ```json
 {
-  "generated_at": "2026-11-19 16:08:37",
+  "generated_at": "2026-11-20 00:48:17",
   "cutoff": "2026-11-19",
   "derived_cutoff": "2026-11-19",
   "tables": {
     "etfs": {
-      "rows": 1767,
+      "rows": 1879,
       "columns": [
         "code",
         "name",
@@ -9646,7 +9646,7 @@ if __name__ == "__main__":
       "file": "trade_calendar.csv.gz"
     },
     "etf_daily": {
-      "rows": 1559860,
+      "rows": 1544685,
       "columns": [
         "date",
         "code",
@@ -9659,7 +9659,7 @@ if __name__ == "__main__":
       "file": "etf_daily.csv.gz"
     },
     "etf_shares": {
-      "rows": 1437337,
+      "rows": 1513204,
       "columns": [
         "date",
         "code",
@@ -9668,7 +9668,7 @@ if __name__ == "__main__":
       "file": "etf_shares.csv.gz"
     },
     "etf_share_scale": {
-      "rows": 3772,
+      "rows": 4103,
       "columns": [
         "code",
         "date",
@@ -9688,7 +9688,7 @@ if __name__ == "__main__":
       "file": "indices.csv.gz"
     },
     "index_daily": {
-      "rows": 54640,
+      "rows": 54651,
       "columns": [
         "date",
         "code",
@@ -9717,7 +9717,7 @@ if __name__ == "__main__":
       "file": "fitted_core_summary.csv.gz"
     },
     "fitted_core_pick": {
-      "rows": 12538,
+      "rows": 11873,
       "columns": [
         "signal_date",
         "code",
@@ -9759,7 +9759,7 @@ if __name__ == "__main__":
       "file": "fitted_daily_summary.csv.gz"
     },
     "fitted_daily_pick": {
-      "rows": 43214,
+      "rows": 43215,
       "columns": [
         "signal_date",
         "bucket",
