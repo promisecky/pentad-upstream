@@ -32,6 +32,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from services.kline import states as macd_states
+from services.scoring.ranks import average_ranks
 
 HOLD_TOP = 5
 HOLD_BUFFER_RANK = 15  # 排名跌出前 15 才卖; 前 5 全换会多付约 1.1pp/年成本
@@ -97,20 +98,13 @@ def rank_z(values: Sequence[float]) -> list[float]:
     不用标准差 z: 离散量(穿轴天数)在长尾下会被单个极值压扁, 秩变换更稳。
     """
     out = [0.0] * len(values)
-    idx = [i for i, v in enumerate(values) if math.isfinite(v)]
+    idx = [i for i, value in enumerate(values) if math.isfinite(value)]
     n = len(idx)
     if n < 20:
         return out
-    idx.sort(key=lambda i: values[i])
-    pos = 0
-    while pos < n:
-        end = pos
-        while end + 1 < n and values[idx[end + 1]] == values[idx[pos]]:
-            end += 1
-        z = (((pos + end) / 2 + 1) / (n + 1) - 0.5) * 2
-        for k in range(pos, end + 1):
-            out[idx[k]] = z
-        pos = end + 1
+    ranks = average_ranks([values[i] for i in idx])
+    for pos, i in enumerate(idx):
+        out[i] = (ranks[pos] / (n + 1) - 0.5) * 2
     return out
 
 

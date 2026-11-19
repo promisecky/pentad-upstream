@@ -55,8 +55,8 @@ def coverage(code: str) -> dict[str, Any]:
 
 
 def latest_date(code: str) -> str | None:
-    value: str | None = coverage(code)["last_date"]
-    return value
+    row = get_conn().execute("SELECT MAX(date) AS last_date FROM etf_daily WHERE code=?", (code,)).fetchone()
+    return row["last_date"] if row else None
 
 
 def history(code: str, limit: int = 800) -> list[dict]:

@@ -78,6 +78,26 @@ def plans(
     return out
 
 
+def _collect_prices(
+    conn: sqlite3.Connection,
+    codes: Sequence[str],
+    where: str,
+    params: Sequence[str],
+) -> dict[str, dict[str, dict[str, float | None]]]:
+    """{code: {date: {open, close}}}; where 只拼日期条件, 代码条件由这里统一加。"""
+    if not codes:
+        return {}
+    code_marks = ",".join("?" * len(codes))
+    rows = conn.execute(
+        f"SELECT code, date, open, close FROM etf_daily WHERE code IN ({code_marks}) AND {where}",
+        (*codes, *params),
+    )
+    prices: dict[str, dict[str, dict[str, float | None]]] = {}
+    for row in rows:
+        prices.setdefault(row["code"], {})[row["date"]] = {"open": row["open"], "close": row["close"]}
+    return prices
+
+
 def load_prices(
     conn: sqlite3.Connection,
     codes: Sequence[str],
@@ -86,19 +106,24 @@ def load_prices(
     """{code: {date: {open, close}}}: 只取结算用到的日期, 缺行为空。"""
     if not codes or not days:
         return {}
-    code_marks = ",".join("?" * len(codes))
     day_marks = ",".join("?" * len(days))
-    rows = conn.execute(
-        f"SELECT code, date, open, close FROM etf_daily WHERE code IN ({code_marks}) AND date IN ({day_marks})",
-        (*codes, *days),
-    )
-    prices: dict[str, dict[str, dict[str, float | None]]] = {}
-    for row in rows:
-        prices.setdefault(row["code"], {})[row["date"]] = {"open": row["open"], "close": row["close"]}
-    return prices
+    return _collect_prices(conn, codes, f"date IN ({day_marks})", days)
 
 
-def _px(prices: dict[str, Any], code: str, day: str, field: str = "close") -> float | None:
+def load_price_range(
+    conn: sqlite3.Connection,
+    codes: Sequence[str],
+    start: str,
+    end: str,
+) -> dict[str, dict[str, dict[str, float | None]]]:
+    """同 load_prices, 但按 [start, end] 区间取(节点列表/时间线一次要读整段)。"""
+    return _collect_prices(conn, codes, "date BETWEEN ? AND ?", (start, end))
+
+
+def price_at(prices: Mapping[str, Any], code: str, day: str | None, field: str = "close") -> float | None:
+    """从 load_prices/load_price_range 的嵌套字典取价; 缺日或非正价一律视为缺价。"""
+    if day is None:
+        return None
     value = ((prices.get(code) or {}).get(day) or {}).get(field)
     return value if isinstance(value, (int, float)) and value > 0 else None
 
@@ -113,15 +138,15 @@ def period_returns(
     """单个区间的每只标的收益; 收盘卖出的仓位在区间起点已退出, 不产生收益。"""
     out: dict[str, float] = {}
     for code in plan["keep"]:
-        p0, p1 = _px(prices, code, entry_day), _px(prices, code, exit_day)
+        p0, p1 = price_at(prices, code, entry_day), price_at(prices, code, exit_day)
         if p0 and p1:
             out[code] = p1 / p0 - 1
     for code in plan["buy"]:
-        p0, p1 = _px(prices, code, open_day, "open"), _px(prices, code, exit_day)
+        p0, p1 = price_at(prices, code, open_day, "open"), price_at(prices, code, exit_day)
         if p0 and p1:
             out[code] = p1 / p0 - 1
     for code in plan["sell_open"]:
-        p0, p1 = _px(prices, code, entry_day), _px(prices, code, open_day, "open")
+        p0, p1 = price_at(prices, code, entry_day), price_at(prices, code, open_day, "open")
         if p0 and p1:
             out[code] = p1 / p0 - 1
     return out

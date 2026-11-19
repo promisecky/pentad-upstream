@@ -13,6 +13,8 @@ import sqlite3
 import statistics
 from typing import Any
 
+from services.scoring.ranks import average_ranks
+
 
 def forward_prices(conn: sqlite3.Connection, date: str) -> dict[str, float]:
     return {
@@ -22,23 +24,9 @@ def forward_prices(conn: sqlite3.Connection, date: str) -> dict[str, float]:
 
 
 def _spearman(xs: list[float], ys: list[float]) -> float:
-    def ranks(values: list[float]) -> list[float]:
-        order = sorted(range(len(values)), key=lambda i: values[i])
-        result = [0.0] * len(values)
-        i = 0
-        while i < len(order):
-            j = i
-            while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
-                j += 1
-            avg = (i + j) / 2 + 1
-            for k in range(i, j + 1):
-                result[order[k]] = avg
-            i = j + 1
-        return result
-
     if len(xs) < 3:
         return 0.0
-    rx, ry = ranks(xs), ranks(ys)
+    rx, ry = average_ranks(xs), average_ranks(ys)
     mx, my = statistics.fmean(rx), statistics.fmean(ry)
     num = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
     den = math.sqrt(sum((a - mx) ** 2 for a in rx) * sum((b - my) ** 2 for b in ry)) or 1e-9

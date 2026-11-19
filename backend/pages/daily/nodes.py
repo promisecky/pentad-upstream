@@ -13,35 +13,12 @@ import sqlite3
 from typing import Any
 
 from pages.daily.review import attribution, execution
+from pages.daily.review.execution import load_price_range, price_at
 from services.scoring import features
 from services.scoring.core import store as core_store
 from services.scoring.descriptors import themes
 
 TOP_BENCH_N = 10  # 对照基准: 节点评分前 10 名等权持有, 用来衡量只买 5 只的取舍
-
-
-def _load_prices(
-    conn: sqlite3.Connection,
-    codes: list[str],
-    start: str,
-    end: str,
-) -> dict[str, dict[str, dict[str, float | None]]]:
-    if not codes:
-        return {}
-    marks = ",".join("?" * len(codes))
-    rows = conn.execute(
-        f"SELECT code, date, open, close FROM etf_daily WHERE code IN ({marks}) AND date BETWEEN ? AND ?",
-        (*codes, start, end),
-    )
-    prices: dict[str, dict[str, dict[str, float | None]]] = {}
-    for row in rows:
-        prices.setdefault(row["code"], {})[row["date"]] = {"open": row["open"], "close": row["close"]}
-    return prices
-
-
-def _px(prices: dict[str, Any], code: str, day: str | None, field: str = "close") -> float | None:
-    value = ((prices.get(code) or {}).get(day) or {}).get(field) if day else None
-    return value if isinstance(value, (int, float)) and value > 0 else None
 
 
 def _sell_marks(conn: sqlite3.Connection, start: str | None, end: str | None) -> dict[str, dict[str, str]]:
@@ -110,7 +87,7 @@ def _equal_weight(
     """收盘→收盘等权收益; 缺任一端的标的跳过, 一只都算不出就留空。"""
     returns = []
     for code in codes:
-        p0, p1 = _px(prices, code, start), _px(prices, code, end)
+        p0, p1 = price_at(prices, code, start), price_at(prices, code, end)
         if p0 and p1:
             returns.append(p1 / p0 - 1)
     return sum(returns) / len(returns) if returns else None
@@ -131,7 +108,7 @@ def list_nodes(
     bench = _top_codes(conn, start, end)
     codes = sorted(set(_codes(holdings, plans)) | {c for items in bench.values() for c in items})
     data_end = max((n["next_rebalance"] or n["signal_date"]) for n in nodes)
-    prices = _load_prices(conn, codes, nodes[0]["signal_date"], data_end)
+    prices = load_price_range(conn, codes, nodes[0]["signal_date"], data_end)
     index = _index_closes(conn, attribution.HS300_CODE, nodes[0]["signal_date"], data_end)
     calendar = features.trading_days(conn)
 
@@ -180,7 +157,7 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
     open_day = execution.next_day(calendar, signal) or settle
     open_exit = (execution.next_day(calendar, settle) or settle) if settle else None
     load_end = max(d for d in (signal, open_day, settle, open_exit) if d)
-    prices = _load_prices(conn, codes, signal, load_end)
+    prices = load_price_range(conn, codes, signal, load_end)
     buys = set(plan["buy"])
     # 下一节点顺延卖出的仓位实际出场在次日开盘, 明细按真实成交价展示。
     next_marks = _sell_marks(conn, settle, settle).get(settle, {}) if settle else {}
@@ -190,27 +167,27 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         code = pick["code"]
         sell_at = execution.sell_at(pick["pre_rank"]) if pick.get("action") == "sell" else None
         if pick.get("held"):
-            entry = _px(prices, code, open_day, "open") if code in buys else _px(prices, code, signal)
+            entry = price_at(prices, code, open_day, "open") if code in buys else price_at(prices, code, signal)
             if next_marks.get(code) == execution.SELL_OPEN:
-                exit_ = _px(prices, code, open_exit, "open")
+                exit_ = price_at(prices, code, open_exit, "open")
             else:
-                exit_ = _px(prices, code, settle)
+                exit_ = price_at(prices, code, settle)
             ret = exit_ / entry - 1 if entry and exit_ else None
         elif sell_at == "close":
-            entry = _px(prices, code, signal)
+            entry = price_at(prices, code, signal)
             exit_ = None
             ret = 0.0  # 周四收盘已退出, 不再承担后续涨跌
         elif sell_at == "open":
-            entry = _px(prices, code, signal)
-            exit_ = _px(prices, code, open_day, "open")
+            entry = price_at(prices, code, signal)
+            exit_ = price_at(prices, code, open_day, "open")
             ret = exit_ / entry - 1 if entry and exit_ else None
         else:
-            entry = _px(prices, code, signal)
+            entry = price_at(prices, code, signal)
             exit_ = None
             ret = None
         row["theme"] = themes.theme_of(pick.get("name"))
         row["sell_at"] = sell_at
-        row["price"] = _px(prices, code, signal)
+        row["price"] = price_at(prices, code, signal)
         row["entry_price"] = entry if pick.get("held") else None
         row["next_price"] = exit_ if pick.get("held") else None
         row["return"] = ret
@@ -243,7 +220,7 @@ def timeline(
     codes = _codes(holdings, plans)
     data_end = max((n["next_rebalance"] or n["signal_date"]) for n in nodes)
     calendar = features.trading_days(conn)
-    prices = _load_prices(conn, codes, dates[0], data_end)
+    prices = load_price_range(conn, codes, dates[0], data_end)
 
     spells: list[dict[str, Any]] = []
     live: dict[str, dict[str, Any]] = {}
@@ -276,14 +253,14 @@ def timeline(
         bought = spell["code"] in set((plans.get(entry) or {}).get("buy", []))
         entry_day = execution.next_day(calendar, entry)
         spell["entry_price"] = (
-            _px(prices, spell["code"], entry_day, "open") if bought else _px(prices, spell["code"], entry)
+            price_at(prices, spell["code"], entry_day, "open") if bought else price_at(prices, spell["code"], entry)
         )
         if exit_ is None:
             spell["exit_price"] = None
         elif sell_marks.get(exit_, {}).get(spell["code"]) == execution.SELL_CLOSE:
-            spell["exit_price"] = _px(prices, spell["code"], exit_)
+            spell["exit_price"] = price_at(prices, spell["code"], exit_)
         else:
-            spell["exit_price"] = _px(prices, spell["code"], execution.next_day(calendar, exit_), "open")
+            spell["exit_price"] = price_at(prices, spell["code"], execution.next_day(calendar, exit_), "open")
         p0, p1 = spell["entry_price"], spell["exit_price"]
         spell["holding"] = exit_ is None
         spell["return"] = p1 / p0 - 1 if p0 and p1 else None

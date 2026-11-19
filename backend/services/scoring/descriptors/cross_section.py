@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import math
 import statistics
-from bisect import bisect_left, bisect_right
 from typing import Any
 
 from services.scoring.descriptors import themes
+from services.scoring.ranks import average_ranks
 
 HS300_CODE = "000300"
 MIN_THEME_MEMBERS = 3  # 主题成员不足时不给主题分位(小样本分位没有区分度)
@@ -32,18 +32,16 @@ def _ret(closes: list[float], n: int) -> float | None:
 
 def _pct_rank(values: list[float | None]) -> list[float | None]:
     """平均秩百分位(0~1, 1=最高); 并列取平均, 缺失保持 None。"""
-    valid = sorted(v for v in values if v is not None and math.isfinite(v))
+    out: list[float | None] = [None] * len(values)
+    positions = [i for i, value in enumerate(values) if value is not None and math.isfinite(value)]
+    valid = [value for value in values if value is not None and math.isfinite(value)]
     if not valid:
-        return [None] * len(values)
+        return out
     if len(valid) == 1:
-        return [1.0 if v is not None else None for v in values]
-    out: list[float | None] = []
-    for v in values:
-        if v is None or not math.isfinite(v):
-            out.append(None)
-            continue
-        lo, hi = bisect_left(valid, v), bisect_right(valid, v)
-        out.append(((lo + hi - 1) / 2) / (len(valid) - 1))
+        return [1.0 if value is not None else None for value in values]
+    ranks = average_ranks(valid)
+    for offset, position in enumerate(positions):
+        out[position] = (ranks[offset] - 1) / (len(valid) - 1)
     return out
 
 

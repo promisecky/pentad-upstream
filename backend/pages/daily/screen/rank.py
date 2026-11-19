@@ -181,6 +181,27 @@ def _row(
     return item
 
 
+def _node_context(
+    conn: sqlite3.Connection,
+    signal: str,
+) -> tuple[str | None, set[str], dict[str, float]]:
+    """当日有效的换仓节点: (节点日, 持仓代码, 节点日收盘价)。
+
+    间隔期内沿用上一节点; 今日「节点涨跌」统一以节点日收盘为基准
+    (持有=本轮周期收益, 未持有=若节点买入至今)。
+    """
+    node = core_store.node_at(conn, signal)
+    if not node:
+        return None, set(), {}
+    holdings = (core_store.get_node(conn, node) or {}).get("holdings", [])
+    closes = {
+        row["code"]: row["close"]
+        for row in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
+        if row["close"] is not None
+    }
+    return node, {pick["code"] for pick in holdings}, closes
+
+
 def build(
     conn: sqlite3.Connection,
     signal: str,
@@ -210,18 +231,7 @@ def build(
     features.score(candidates)
     core8 = {r["code"]: r for r in core.score_rows(candidates, daily, shares, ctx["provider"], signal)}
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
-    node = core_store.node_at(conn, signal)
-    held_codes = {p["code"] for p in (core_store.get_node(conn, node) or {}).get("holdings", [])} if node else set()
-    # 节点日收盘: 今日「节点涨跌」的统一基准(持有=本轮周期收益, 未持有=若节点买入至今)
-    node_closes = (
-        {
-            r["code"]: r["close"]
-            for r in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
-            if r["close"] is not None
-        }
-        if node
-        else {}
-    )
+    node, held_codes, node_closes = _node_context(conn, signal)
 
     counts = {
         "etfs": len(meta),
