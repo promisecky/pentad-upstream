@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import threading
 from datetime import datetime
 from typing import Any, Optional
 
@@ -12,6 +11,7 @@ from pydantic import BaseModel
 
 from data.store.database import get_conn
 from ops import core_backfill
+from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
 from pages.daily import nodes
 from pages.daily.live import context, preview
 from pages.daily.review import attribution, build, store
@@ -20,11 +20,9 @@ from services.scoring.core import store as core_store
 
 router = APIRouter(prefix="/api/dailypick", tags=["dailypick"])
 
-_LOCK = threading.Lock()
-_STATUS: dict[str, Any] = {"state": "idle"}
-
-_CORE_LOCK = threading.Lock()
-_CORE_STATUS: dict[str, Any] = {"state": "idle"}
+_TASKS = TaskRunner()
+RECORDS = "records"
+CORE = "core"
 
 
 class RebuildRequest(BaseModel):
@@ -137,45 +135,45 @@ def _warm_latest_screen() -> None:
         cache.warm(get_conn())
 
 
-def _run(req: RebuildRequest) -> None:
-    global _STATUS
-    conn = get_conn()
+def _records_work(req: RebuildRequest) -> WorkFn:
+    """日度记录重算: 连接必须在后台线程内取(每线程一条 SQLite 连接)。"""
 
-    def progress(done: int, total: int, msg: str) -> None:
-        global _STATUS
-        with _LOCK:
-            _STATUS = {"state": "running", "done": done, "total": total, "msg": msg}
-
-    try:
-        result = build.rebuild(
-            conn,
+    def work(progress: ProgressFn) -> dict[str, Any]:
+        return build.rebuild(
+            get_conn(),
             start_date=req.start_date or build.DEFAULT_START,
             end_date=req.end_date or datetime.now().strftime("%Y-%m-%d"),
             on_progress=progress,
         )
-        with _LOCK:
-            _STATUS = {"state": "done", "result": result}
-    except Exception as e:  # noqa: BLE001 - 后台任务失败要落状态而不是炸掉线程
-        with _LOCK:
-            _STATUS = {"state": "failed", "error": str(e)}
-    _warm_latest_screen()
+
+    return work
+
+
+def _core_work(req: RebuildRequest) -> WorkFn:
+    """换仓节点回填: 同上, 连接在后台线程内取。"""
+
+    def work(progress: ProgressFn) -> dict[str, Any]:
+        return core_backfill.rebuild(
+            get_conn(),
+            start=req.start_date,
+            end=req.end_date or datetime.now().strftime("%Y-%m-%d"),
+            on_progress=progress,
+        )
+
+    return work
 
 
 @router.post("/rebuild")
 def rebuild(req: RebuildRequest) -> dict[str, Any]:
-    global _STATUS
-    with _LOCK:
-        if _STATUS.get("state") == "running":
-            raise HTTPException(status_code=409, detail="日度记录正在重算")
-        _STATUS = {"state": "running", "done": 0, "total": 0, "msg": "启动中"}
-    threading.Thread(target=_run, args=(req,), daemon=True).start()
-    return {"state": "running"}
+    try:
+        return _TASKS.start(RECORDS, _records_work(req), on_finished=_warm_latest_screen)
+    except TaskBusy as error:
+        raise HTTPException(status_code=409, detail="日度记录正在重算") from error
 
 
 @router.get("/status")
 def rebuild_status() -> dict[str, Any]:
-    with _LOCK:
-        return dict(_STATUS)
+    return _TASKS.status(RECORDS)
 
 
 @router.get("/core")
@@ -226,42 +224,14 @@ def holding_timeline(
     return nodes.timeline(conn, start, end)
 
 
-def _run_core(req: RebuildRequest) -> None:
-    global _CORE_STATUS
-    conn = get_conn()
-
-    def progress(done: int, total: int, msg: str) -> None:
-        global _CORE_STATUS
-        with _CORE_LOCK:
-            _CORE_STATUS = {"state": "running", "done": done, "total": total, "msg": msg}
-
-    try:
-        result = core_backfill.rebuild(
-            conn,
-            start=req.start_date,
-            end=req.end_date or datetime.now().strftime("%Y-%m-%d"),
-            on_progress=progress,
-        )
-        with _CORE_LOCK:
-            _CORE_STATUS = {"state": "done", "result": result}
-    except Exception as e:  # noqa: BLE001 - 后台任务失败要落状态而不是炸掉线程
-        with _CORE_LOCK:
-            _CORE_STATUS = {"state": "failed", "error": str(e)}
-    _warm_latest_screen()
-
-
 @router.post("/core/rebuild")
 def core_rebuild(req: RebuildRequest) -> dict[str, Any]:
-    global _CORE_STATUS
-    with _CORE_LOCK:
-        if _CORE_STATUS.get("state") == "running":
-            raise HTTPException(status_code=409, detail="core8 换仓节点正在回填")
-        _CORE_STATUS = {"state": "running", "done": 0, "total": 0, "msg": "启动中"}
-    threading.Thread(target=_run_core, args=(req,), daemon=True).start()
-    return {"state": "running"}
+    try:
+        return _TASKS.start(CORE, _core_work(req), on_finished=_warm_latest_screen)
+    except TaskBusy as error:
+        raise HTTPException(status_code=409, detail="core8 换仓节点正在回填") from error
 
 
 @router.get("/core/status")
 def core_status() -> dict[str, Any]:
-    with _CORE_LOCK:
-        return dict(_CORE_STATUS)
+    return _TASKS.status(CORE)

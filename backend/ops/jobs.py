@@ -237,7 +237,7 @@ def backfill_index(on_progress: OnProgress | None = None) -> dict:
     return {"indices": total, "rows": rows_total}
 
 
-JOB_FNS = {
+JOB_FNS: dict[str, Callable[..., dict]] = {
     "refresh_etf_list": refresh_etf_list,
     "refresh_calendar": refresh_calendar,
     "backfill_daily": backfill_daily,
@@ -245,3 +245,20 @@ JOB_FNS = {
     "backfill_index": backfill_index,
     "detect_share_conversions": detect_share_conversions,
 }
+
+# 带进度回调的任务: 各任务签名不同, 在编排层显式分发, 路由层只认任务名。
+_PROGRESS_JOBS: dict[str, Callable[..., dict]] = {
+    "backfill_daily": backfill_daily,
+    "backfill_shares": backfill_shares,
+    "backfill_index": backfill_index,
+    "detect_share_conversions": detect_share_conversions,
+}
+
+
+def run_job(name: str, on_progress: OnProgress | None = None) -> dict:
+    """按任务名执行; 未知任务抛 ValueError(接口层已提前校验并返回 400)。"""
+    if name in _PROGRESS_JOBS:
+        return _PROGRESS_JOBS[name](on_progress=on_progress)
+    if name in JOB_FNS:
+        return JOB_FNS[name]()
+    raise ValueError(f"未知任务 {name}, 可选: {sorted(JOB_FNS)}")
