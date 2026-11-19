@@ -72,9 +72,9 @@ export const fetchJobs = () => getJson<JobsResponse>('/api/data/jobs');
 
 export const fetchScheduler = () => getJson<SchedulerStatus>('/api/data/scheduler');
 
-export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary');
+export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary', HEAVY_TIMEOUT_MS);
 
-export const fetchIndices = () => getJson<IndexCoverage[]>('/api/dataset/indices');
+export const fetchIndices = () => getJson<IndexCoverage[]>('/api/dataset/indices', HEAVY_TIMEOUT_MS);
 
 export const startJob = (job: string) =>
   request<{ job: string; state: string }>('/api/data/jobs', {
