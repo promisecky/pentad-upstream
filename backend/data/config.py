@@ -1,0 +1,62 @@
+"""系统级常量：路径、数据源 URL、超时与限速参数。"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+HOME = Path(os.environ.get("DAILYSCOPE_HOME", Path.home() / ".dailyscope"))
+DB_PATH = HOME / "dailyscope.db"
+
+HTTP_TIMEOUT = 15
+AKSHARE_TIMEOUT = 30
+
+KLINE_LIMIT = 60
+# 腾讯两个等价入口(参数格式一致): web.ifzq 批量抓取数百请求后会 501(IP 限流),
+# proxy.finance 仍可用, 故按顺序互为备份。
+KLINE_URLS = (
+    "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={symbol},day,,,{limit},{fq}",
+    "http://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={symbol},day,,,{limit},{fq}",
+)
+KLINE_URLS_RANGE = (
+    "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={symbol},day,{start},{end},{limit},{fq}",
+    "http://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={symbol},day,{start},{end},{limit},{fq}",
+)
+SINA_KLINE_URL = "https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_/CN_MarketDataService.getKLineData?symbol={symbol}&scale=240&ma=no&datalen={limit}"
+
+KLINE_CACHE_TTL_SEC = 60
+KLINE_FAIL_COOLDOWN_SEC = 30
+QUOTE_BATCH_SIZE = 100  # 腾讯实时行情实测可稳定返回 100+ 标的(500 亦可达), 留一半余量
+QUOTE_BATCH_WORKERS = 4  # 盘中全市场预选需拉 1400+ 标的, 分批并发把串行 12s 压到 3s 内
+QUOTE_CACHE_TTL_SEC = 5  # 15 秒轮询的短缓存: 合并并发请求, 又不至于卡住刷新节奏
+FETCH_WORKERS = 6  # 并发抓取线程数; 请求实际发送受 kline.REQUEST_INTERVAL_SEC 全局节流
+
+SHARES_RETRY = 2
+SHARES_RETRY_BACKOFF_SEC = 5
+
+BACKFILL_START_DATE = "2015-01-01"  # 份额回填起点(数据源 2015 起)
+KLINE_START_DATE = "2004-01-01"  # 日K全历史起点(最早一批 ETF 2005 年上市, 腾讯有全历史)
+DAILY_FINAL_TIME = (16, 15)  # 当日K线终值时刻: 腾讯收盘后约 16:14 才刷出最终价, 此前拉到的是盘中快照
+API_PORT = 8003
+
+# 中证官方指数日线(含全历史与市盈率/成分数): 腾讯/新浪只能给最近 650~1023 根, 且不支持中证自编指数。
+CSINDEX_PERF_URL = (
+    "https://www.csindex.com.cn/csindex-home/perf/index-perf?indexCode={code}&startDate={start}&endDate={end}"
+)
+CSINDEX_START_DATE = "1990-01-01"  # 上证指数最早 1990-12-19 起, 其余指数各自基准日起
+CSINDEX_REFERER = "https://www.csindex.com.cn/"
+INDEX_FETCH_SLEEP_SEC = 0.5  # 指数数量少, 只做温和间隔
+# 宽基/风格基准: 回测截面对比的锚, 不是 ETF 跟踪指数全集(track_index 仍为空, 映射待建)
+INDEX_CODES = (
+    "000001",  # 上证指数
+    "000016",  # 上证50
+    "000300",  # 沪深300
+    "000688",  # 科创50
+    "000852",  # 中证1000
+    "000905",  # 中证500
+    "000906",  # 中证800
+    "000922",  # 中证红利
+    "000932",  # 中证800消费
+    "000985",  # 中证全指
+    "932000",  # 中证2000
+)
