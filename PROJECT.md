@@ -2,7 +2,7 @@
 
 > 项目：DailyScope — ETF 日度复盘系统（core8 缓冲带口径）
 > 代码范围：`backend/`（FastAPI + SQLite）+ `frontend/`（React 18 + antd 5 + ECharts）
-> 对应提交：`2f1b131 feat(daily): 换仓节点持仓展开行增加K线并标出节点日`
+> 代码版本：重构后快照（`main`）；第 14 节附录与仓库逐字一致，可据此还原全套源码。
 >
 > **关于数据**：本文档只描述**结构、规则与数据来源**，不保存任何静态行情/份额数据。
 > 数据本体在运行时数据库 `~/.dailyscope/dailyscope.db`（不进 git），
@@ -280,6 +280,7 @@ DailyScope/
 │   │   ├── fetch/               # 7 个数据源适配器
 │   │   └── store/               # SQLite 连接、建表、各表 repo
 │   ├── ops/                     # 运维编排层
+│   │   ├── background.py        # 后台任务执行器（线程/状态/进度）
 │   │   ├── jobs.py              # 单项回填任务
 │   │   ├── bootstrap.py         # 空库一键准备（九阶段）
 │   │   ├── core_backfill.py     # 换仓节点回填
@@ -288,12 +289,12 @@ DailyScope/
 │   │   └── seed.py              # 快照装载/导出
 │   ├── services/                # 纯计算层（无 I/O）
 │   │   ├── kline/               # 周月聚合、MACD、MACD 状态
-│   │   └── scoring/             # 特征、core8 评分、换仓网格、描述子、理由文案
+│   │   └── scoring/             # 特征、core8 评分、换仓网格、描述子、理由文案、截面秩
 │   ├── pages/                   # 页面领域层（API + 业务编排）
 │   │   ├── daily/               # 日度复盘领域（router/review/screen/live/nodes）
 │   │   ├── etf/router.py        # 清单/K线/份额/实时行情（只读）
 │   │   └── jobs/                # /api/data 任务 + /api/dataset 就绪度
-│   └── tests/                   # 26 个 pytest 文件
+│   └── tests/                   # 28 个 pytest 文件
 └── frontend/
     ├── vite.config.ts           # :5177，/api → 127.0.0.1:8003
     ├── package.json
@@ -301,7 +302,7 @@ DailyScope/
         ├── App.tsx              # 4 个路由 + 顶部导航
         ├── api/                 # client.ts + 按领域拆分的 types
         ├── hooks/               # React Query 数据 hooks
-        ├── components/          # daily / data / dataset / kline / common
+        ├── components/          # daily / data / dataset / kline / common（daily 内共享列定义）
         └── pages/               # DailyReview / EtfList / EtfDetail / Jobs
 ```
 
@@ -333,6 +334,7 @@ DailyScope/
 
 | 文件 | 职责 |
 |---|---|
+| `background.py` | 后台任务执行器：线程、运行状态、进度与失败兜底；`/api/data` 与 `/api/dailypick` 共用 |
 | `jobs.py` | `refresh_etf_list` / `refresh_calendar` / `backfill_daily` / `backfill_shares` / `backfill_index` / `detect_share_conversions`；日 K 区间规划（无历史/被旧下限截断/区间缺根 → 全量重拉，否则只补最新日） |
 | `bootstrap.py` | 九阶段一键准备，后台线程 + 阶段进度 |
 | `core_backfill.py` | 从 `CORE_ANCHOR` 起每 5 个交易日一个节点；持仓沿节点延续；预留“从快照后续跑” |
@@ -347,6 +349,7 @@ DailyScope/
 | `kline/aggregate.py` | 日 K → 周 K（ISO 周）/月 K |
 | `kline/macd.py` | MACD(12,26,9)；柱体较上一根上行=走强，符号定水上/水下 |
 | `kline/states.py` | 日/周/月 MACD 状态、趋势分、全历史 `MacdStateProvider` |
+| `scoring/ranks.py` | 截面平均秩（并列取平均）：因子 `rank_z`、分位与 Rank IC 共用 |
 | `scoring/features.py` | 候选池、特征构造、基线分、`is_a_share`、MACD 附加 |
 | `scoring/core/score.py` | core8 八因子、固定权重、秩变换、高位高波扣分、因子拆解 |
 | `scoring/core/rebalance.py` | 换仓网格、`should_rebalance`、目标持仓（缓冲带） |
@@ -365,7 +368,7 @@ DailyScope/
 
 | 文件 | 职责 |
 |---|---|
-| `daily/router.py` | `/api/dailypick/*` 全部接口；两个后台重算线程（日度记录、换仓节点），结束后预热快照 |
+| `daily/router.py` | `/api/dailypick/*` 全部接口；两个后台重算任务（日度记录、换仓节点，经 `ops/background.py`），结束后预热快照 |
 | `daily/nodes.py` | 节点列表/明细/持仓时间线：区间收益、TOP10 与沪深 300 对照、真实成交价 |
 | `daily/review/build.py` | 逐日复盘：切片 → 特征 → 评分 → 读节点持仓 → T+1 结算 → 落库 |
 | `daily/review/execution.py` | 节点混合执行：周四收盘卖 / 周五开盘卖 / 继续持有 / 周五开盘买 |
@@ -379,7 +382,7 @@ DailyScope/
 | `daily/live/preview.py` | 盘中预演：目标持仓、全量排名、手动刷新；结果不落库 |
 | `daily/live/rows.py` | 盘中全量排名行（与收盘筛选同构） |
 | `etf/router.py` | 清单、K 线（日/周/月 + MACD）、MACD 状态、份额、批量实时行情 |
-| `jobs/router.py` | `/api/data/*`：单项任务、一键准备、调度状态 |
+| `jobs/router.py` | `/api/data/*`：单项任务（统一由 `jobs.run_job` 分发）、一键准备、调度状态 |
 | `jobs/readiness.py` | `/api/dataset/*`：缺口、异常值、份额/指数覆盖（只读审计） |
 
 ### 4.3 前端结构
@@ -398,7 +401,7 @@ DailyScope/
 | | `HistoryPanel` `HistoryTable` `AttributionPanel` `SummaryCards` | 历史页：逐日记录、归因曲线与年线门控、汇总卡 |
 | | `ScreenRanking` `ScreenRowDetail` `screenColumns` | 全量排名表与行展开（因子拆解） |
 | | `LiveKlinePanel` `ExpandedKline` | 今日 K 线与节点展开 K 线 |
-| | `FactorBreakdown` `factorFormat` `rankBounds` `actionMeta` `actionTag` `ruleLabel` `quoteColumns` `window` `gatedOption` `attributionOption` | 因子展示、常量、列定义、区间与图表 option 纯函数 |
+| | `FactorBreakdown` `factorFormat` `rankBounds` `actionMeta` `actionTag` `ruleLabel` `quoteColumns` `linkColumns` `window` `gatedOption` `attributionOption` | 因子展示、代码/名称链接列、常量、列定义、区间与图表 option 纯函数 |
 | `components/kline/` | `MacdStatePanel` `candleOption` `sharesOption` | MACD 状态卡、K 线 option、份额 option |
 | `components/data/` | `BootstrapCard` | 一键准备进度 |
 | `components/dataset/` | `DatasetReadiness` | 数据就绪度审计 |
@@ -416,14 +419,14 @@ data/store  ↗        ops/*  ──────────┘
 - `ops/*` 是编排层，允许调用各领域 analysis 与 store；
 - 反向引用禁止。
 
-### 4.5 测试清单（`backend/tests/`，26 个文件）
+### 4.5 测试清单（`backend/tests/`，28 个文件）
 
 | 主题 | 文件 |
 |---|---|
 | 数据源解析 | `test_kline.py` `test_realtime.py` `test_index_kline.py` `test_etf_list.py` |
 | 存储与时点 | `test_store.py` `test_seed.py` |
-| 编排与调度 | `test_jobs.py` `test_bootstrap.py` `test_refresh_scheduler.py` |
-| 评分与特征 | `test_daily_core.py` `test_daily_core_backfill.py` `test_kline_states.py` `test_macd.py` |
+| 编排与调度 | `test_jobs.py` `test_bootstrap.py` `test_refresh_scheduler.py` `test_background.py` |
+| 评分与特征 | `test_daily_core.py` `test_daily_core_backfill.py` `test_kline_states.py` `test_macd.py` `test_ranks.py` |
 | 复盘与记录 | `test_daily_build_day.py` `test_daily_records.py` `test_execution.py` |
 | 筛选与实时 | `test_daily_screen.py` `test_daily_screen_cache.py` `test_daily_live.py` `test_live_rows.py` |
 | 节点与接口 | `test_daily_nodes.py` `test_etf_router.py` `test_dataset.py` |
@@ -1103,7 +1106,7 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 
 ## 14. 全量源码附录
 
-> 本节把仓库内全部**手写源码与配置**逐字收录，共 159 个文件、16005 行，与第 4 节的逐文件职责表一一对应（后者讲"为什么这么拆"，本节给"原文是什么"）。
+> 本节把仓库内全部**手写源码与配置**逐字收录，共 164 个文件、16116 行，与第 4 节的逐文件职责表一一对应（后者讲"为什么这么拆"，本节给"原文是什么"）。
 >
 > 收录范围：`git ls-files` 中的全部文本文件，包含后端 `backend/`（含 `tests/`）、前端 `frontend/src/`、前端构建配置与仓库根 `.gitignore`。
 >
@@ -1113,7 +1116,8 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 > |---|---|
 > | `backend/seed/*.csv.gz`（11 个） | 二进制快照数据，随仓库分发；生成与还原见第 10 节 |
 > | `backend/seed/manifest.json` | **已收录**（它是快照的元数据清单，不是数据本体） |
-> | `frontend/package-lock.json` | npm 自动生成的依赖锁文件，重跑 `npm install` 即重建 |
+> | `PROJECT.md` | 本文档自身（附录无法收录自身） |
+| `frontend/package-lock.json` | npm 自动生成的依赖锁文件，重跑 `npm install` 即重建 |
 > | `frontend/dist/`、`node_modules/`、`.venv/`、`__pycache__/` | 构建产物与依赖目录，不进 git |
 
 ### 14.1 文件索引
@@ -1134,9 +1138,9 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 
 **后端 · 数据层 backend/data/**（17）
 
-- [`backend/data/__init__.py`](#file-backend-data-init-py) — 0 行
-- [`backend/data/config.py`](#file-backend-data-config-py) — 62 行
-- [`backend/data/fetch/__init__.py`](#file-backend-data-fetch-init-py) — 0 行
+- [`backend/data/__init__.py`](#file-backend-data-init-py) — 1 行
+- [`backend/data/config.py`](#file-backend-data-config-py) — 61 行
+- [`backend/data/fetch/__init__.py`](#file-backend-data-fetch-init-py) — 1 行
 - [`backend/data/fetch/adjust.py`](#file-backend-data-fetch-adjust-py) — 74 行
 - [`backend/data/fetch/calendar.py`](#file-backend-data-fetch-calendar-py) — 25 行
 - [`backend/data/fetch/etf_list.py`](#file-backend-data-fetch-etf-list-py) — 91 行
@@ -1144,7 +1148,7 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/data/fetch/kline.py`](#file-backend-data-fetch-kline-py) — 198 行
 - [`backend/data/fetch/realtime.py`](#file-backend-data-fetch-realtime-py) — 167 行
 - [`backend/data/fetch/shares.py`](#file-backend-data-fetch-shares-py) — 87 行
-- [`backend/data/store/__init__.py`](#file-backend-data-store-init-py) — 0 行
+- [`backend/data/store/__init__.py`](#file-backend-data-store-init-py) — 1 行
 - [`backend/data/store/calendar_repo.py`](#file-backend-data-store-calendar-repo-py) — 30 行
 - [`backend/data/store/daily_repo.py`](#file-backend-data-store-daily-repo-py) — 113 行
 - [`backend/data/store/database.py`](#file-backend-data-store-database-py) — 81 行
@@ -1152,17 +1156,18 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/data/store/index_repo.py`](#file-backend-data-store-index-repo-py) — 125 行
 - [`backend/data/store/shares_repo.py`](#file-backend-data-store-shares-repo-py) — 109 行
 
-**后端 · 任务编排 backend/ops/**（7）
+**后端 · 任务编排 backend/ops/**（8）
 
 - [`backend/ops/__init__.py`](#file-backend-ops-init-py) — 4 行
+- [`backend/ops/background.py`](#file-backend-ops-background-py) — 80 行
 - [`backend/ops/bootstrap.py`](#file-backend-ops-bootstrap-py) — 228 行
 - [`backend/ops/core_backfill.py`](#file-backend-ops-core-backfill-py) — 186 行
-- [`backend/ops/jobs.py`](#file-backend-ops-jobs-py) — 247 行
+- [`backend/ops/jobs.py`](#file-backend-ops-jobs-py) — 264 行
 - [`backend/ops/refresh_chain.py`](#file-backend-ops-refresh-chain-py) — 232 行
 - [`backend/ops/scheduler.py`](#file-backend-ops-scheduler-py) — 175 行
 - [`backend/ops/seed.py`](#file-backend-ops-seed-py) — 139 行
 
-**后端 · 计算服务 backend/services/**（22）
+**后端 · 计算服务 backend/services/**（23）
 
 - [`backend/services/__init__.py`](#file-backend-services-init-py) — 5 行
 - [`backend/services/kline/__init__.py`](#file-backend-services-kline-init-py) — 4 行
@@ -1171,18 +1176,19 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/services/kline/states.py`](#file-backend-services-kline-states-py) — 242 行
 - [`backend/services/scoring/__init__.py`](#file-backend-services-scoring-init-py) — 14 行
 - [`backend/services/scoring/core/__init__.py`](#file-backend-services-scoring-core-init-py) — 1 行
-- [`backend/services/scoring/core/data.py`](#file-backend-services-scoring-core-data-py) — 121 行
+- [`backend/services/scoring/core/data.py`](#file-backend-services-scoring-core-data-py) — 108 行
 - [`backend/services/scoring/core/rebalance.py`](#file-backend-services-scoring-core-rebalance-py) — 62 行
-- [`backend/services/scoring/core/score.py`](#file-backend-services-scoring-core-score-py) — 273 行
+- [`backend/services/scoring/core/score.py`](#file-backend-services-scoring-core-score-py) — 267 行
 - [`backend/services/scoring/core/store.py`](#file-backend-services-scoring-core-store-py) — 251 行
 - [`backend/services/scoring/descriptors/__init__.py`](#file-backend-services-scoring-descriptors-init-py) — 3 行
-- [`backend/services/scoring/descriptors/cross_section.py`](#file-backend-services-scoring-descriptors-cross-section-py) — 101 行
+- [`backend/services/scoring/descriptors/cross_section.py`](#file-backend-services-scoring-descriptors-cross-section-py) — 99 行
 - [`backend/services/scoring/descriptors/factors.py`](#file-backend-services-scoring-descriptors-factors-py) — 124 行
 - [`backend/services/scoring/descriptors/profile.py`](#file-backend-services-scoring-descriptors-profile-py) — 58 行
 - [`backend/services/scoring/descriptors/scale.py`](#file-backend-services-scoring-descriptors-scale-py) — 62 行
-- [`backend/services/scoring/descriptors/slices.py`](#file-backend-services-scoring-descriptors-slices-py) — 44 行
+- [`backend/services/scoring/descriptors/slices.py`](#file-backend-services-scoring-descriptors-slices-py) — 96 行
 - [`backend/services/scoring/descriptors/themes.py`](#file-backend-services-scoring-descriptors-themes-py) — 50 行
-- [`backend/services/scoring/features.py`](#file-backend-services-scoring-features-py) — 276 行
+- [`backend/services/scoring/features.py`](#file-backend-services-scoring-features-py) — 250 行
+- [`backend/services/scoring/ranks.py`](#file-backend-services-scoring-ranks-py) — 25 行
 - [`backend/services/scoring/reason/__init__.py`](#file-backend-services-scoring-reason-init-py) — 1 行
 - [`backend/services/scoring/reason/core8.py`](#file-backend-services-scoring-reason-core8-py) — 59 行
 - [`backend/services/scoring/reason/ranking.py`](#file-backend-services-scoring-reason-ranking-py) — 184 行
@@ -1192,37 +1198,38 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/pages/__init__.py`](#file-backend-pages-init-py) — 9 行
 - [`backend/pages/daily/__init__.py`](#file-backend-pages-daily-init-py) — 11 行
 - [`backend/pages/daily/live/__init__.py`](#file-backend-pages-daily-live-init-py) — 1 行
-- [`backend/pages/daily/live/context.py`](#file-backend-pages-daily-live-context-py) — 100 行
-- [`backend/pages/daily/live/preview.py`](#file-backend-pages-daily-live-preview-py) — 278 行
-- [`backend/pages/daily/live/rows.py`](#file-backend-pages-daily-live-rows-py) — 106 行
-- [`backend/pages/daily/nodes.py`](#file-backend-pages-daily-nodes-py) — 291 行
+- [`backend/pages/daily/live/context.py`](#file-backend-pages-daily-live-context-py) — 96 行
+- [`backend/pages/daily/live/preview.py`](#file-backend-pages-daily-live-preview-py) — 268 行
+- [`backend/pages/daily/live/rows.py`](#file-backend-pages-daily-live-rows-py) — 104 行
+- [`backend/pages/daily/nodes.py`](#file-backend-pages-daily-nodes-py) — 268 行
 - [`backend/pages/daily/review/__init__.py`](#file-backend-pages-daily-review-init-py) — 4 行
 - [`backend/pages/daily/review/attribution.py`](#file-backend-pages-daily-review-attribution-py) — 169 行
-- [`backend/pages/daily/review/build.py`](#file-backend-pages-daily-review-build-py) — 271 行
-- [`backend/pages/daily/review/evaluate.py`](#file-backend-pages-daily-review-evaluate-py) — 105 行
-- [`backend/pages/daily/review/execution.py`](#file-backend-pages-daily-review-execution-py) — 157 行
+- [`backend/pages/daily/review/build.py`](#file-backend-pages-daily-review-build-py) — 262 行
+- [`backend/pages/daily/review/evaluate.py`](#file-backend-pages-daily-review-evaluate-py) — 93 行
+- [`backend/pages/daily/review/execution.py`](#file-backend-pages-daily-review-execution-py) — 182 行
 - [`backend/pages/daily/review/store.py`](#file-backend-pages-daily-review-store-py) — 216 行
-- [`backend/pages/daily/router.py`](#file-backend-pages-daily-router-py) — 267 行
+- [`backend/pages/daily/router.py`](#file-backend-pages-daily-router-py) — 237 行
 - [`backend/pages/daily/screen/__init__.py`](#file-backend-pages-daily-screen-init-py) — 1 行
 - [`backend/pages/daily/screen/cache.py`](#file-backend-pages-daily-screen-cache-py) — 93 行
-- [`backend/pages/daily/screen/rank.py`](#file-backend-pages-daily-screen-rank-py) — 274 行
+- [`backend/pages/daily/screen/rank.py`](#file-backend-pages-daily-screen-rank-py) — 275 行
 - [`backend/pages/daily/screen/store.py`](#file-backend-pages-daily-screen-store-py) — 60 行
 - [`backend/pages/etf/__init__.py`](#file-backend-pages-etf-init-py) — 4 行
 - [`backend/pages/etf/router.py`](#file-backend-pages-etf-router-py) — 147 行
 - [`backend/pages/jobs/__init__.py`](#file-backend-pages-jobs-init-py) — 4 行
 - [`backend/pages/jobs/readiness.py`](#file-backend-pages-jobs-readiness-py) — 172 行
-- [`backend/pages/jobs/router.py`](#file-backend-pages-jobs-router-py) — 101 行
+- [`backend/pages/jobs/router.py`](#file-backend-pages-jobs-router-py) — 70 行
 
 **后端 · 脚本与快照清单**（2）
 
 - [`backend/scripts/build_seed.py`](#file-backend-scripts-build-seed-py) — 35 行
 - [`backend/seed/manifest.json`](#file-backend-seed-manifest-json) — 156 行
 
-**后端 · 测试 backend/tests/**（26）
+**后端 · 测试 backend/tests/**（28）
 
-- [`backend/tests/__init__.py`](#file-backend-tests-init-py) — 0 行
+- [`backend/tests/__init__.py`](#file-backend-tests-init-py) — 1 行
 - [`backend/tests/conftest.py`](#file-backend-tests-conftest-py) — 41 行
 - [`backend/tests/daily_seed.py`](#file-backend-tests-daily-seed-py) — 141 行
+- [`backend/tests/test_background.py`](#file-backend-tests-test-background-py) — 61 行
 - [`backend/tests/test_bootstrap.py`](#file-backend-tests-test-bootstrap-py) — 160 行
 - [`backend/tests/test_daily_build_day.py`](#file-backend-tests-test-daily-build-day-py) — 72 行
 - [`backend/tests/test_daily_core.py`](#file-backend-tests-test-daily-core-py) — 243 行
@@ -1242,6 +1249,7 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/tests/test_kline_states.py`](#file-backend-tests-test-kline-states-py) — 169 行
 - [`backend/tests/test_live_rows.py`](#file-backend-tests-test-live-rows-py) — 103 行
 - [`backend/tests/test_macd.py`](#file-backend-tests-test-macd-py) — 115 行
+- [`backend/tests/test_ranks.py`](#file-backend-tests-test-ranks-py) — 35 行
 - [`backend/tests/test_realtime.py`](#file-backend-tests-test-realtime-py) — 168 行
 - [`backend/tests/test_refresh_scheduler.py`](#file-backend-tests-test-refresh-scheduler-py) — 173 行
 - [`backend/tests/test_seed.py`](#file-backend-tests-test-seed-py) — 133 行
@@ -1289,32 +1297,33 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`frontend/src/components/kline/candleOption.ts`](#file-frontend-src-components-kline-candleoption-ts) — 197 行
 - [`frontend/src/components/kline/sharesOption.ts`](#file-frontend-src-components-kline-sharesoption-ts) — 39 行
 
-**前端 · 日度复盘组件 frontend/src/components/daily/**（25）
+**前端 · 日度复盘组件 frontend/src/components/daily/**（26）
 
 - [`frontend/src/components/daily/AttributionPanel.tsx`](#file-frontend-src-components-daily-attributionpanel-tsx) — 197 行
 - [`frontend/src/components/daily/ExpandedKline.tsx`](#file-frontend-src-components-daily-expandedkline-tsx) — 39 行
 - [`frontend/src/components/daily/FactorBreakdown.tsx`](#file-frontend-src-components-daily-factorbreakdown-tsx) — 76 行
 - [`frontend/src/components/daily/HistoryPanel.tsx`](#file-frontend-src-components-daily-historypanel-tsx) — 41 行
 - [`frontend/src/components/daily/HistoryTable.tsx`](#file-frontend-src-components-daily-historytable-tsx) — 65 行
-- [`frontend/src/components/daily/HoldingCard.tsx`](#file-frontend-src-components-daily-holdingcard-tsx) — 135 行
+- [`frontend/src/components/daily/HoldingCard.tsx`](#file-frontend-src-components-daily-holdingcard-tsx) — 126 行
 - [`frontend/src/components/daily/LiveKlinePanel.tsx`](#file-frontend-src-components-daily-liveklinepanel-tsx) — 71 行
-- [`frontend/src/components/daily/NodeDetailCard.tsx`](#file-frontend-src-components-daily-nodedetailcard-tsx) — 152 行
+- [`frontend/src/components/daily/NodeDetailCard.tsx`](#file-frontend-src-components-daily-nodedetailcard-tsx) — 134 行
 - [`frontend/src/components/daily/NodePanel.tsx`](#file-frontend-src-components-daily-nodepanel-tsx) — 158 行
 - [`frontend/src/components/daily/ScreenRanking.tsx`](#file-frontend-src-components-daily-screenranking-tsx) — 152 行
 - [`frontend/src/components/daily/ScreenRowDetail.tsx`](#file-frontend-src-components-daily-screenrowdetail-tsx) — 125 行
 - [`frontend/src/components/daily/SummaryCards.tsx`](#file-frontend-src-components-daily-summarycards-tsx) — 71 行
-- [`frontend/src/components/daily/TimelineTable.tsx`](#file-frontend-src-components-daily-timelinetable-tsx) — 136 行
+- [`frontend/src/components/daily/TimelineTable.tsx`](#file-frontend-src-components-daily-timelinetable-tsx) — 125 行
 - [`frontend/src/components/daily/TodayPanel.tsx`](#file-frontend-src-components-daily-todaypanel-tsx) — 186 行
-- [`frontend/src/components/daily/TopRankCard.tsx`](#file-frontend-src-components-daily-toprankcard-tsx) — 165 行
+- [`frontend/src/components/daily/TopRankCard.tsx`](#file-frontend-src-components-daily-toprankcard-tsx) — 156 行
 - [`frontend/src/components/daily/actionMeta.ts`](#file-frontend-src-components-daily-actionmeta-ts) — 8 行
 - [`frontend/src/components/daily/actionTag.tsx`](#file-frontend-src-components-daily-actiontag-tsx) — 8 行
 - [`frontend/src/components/daily/attributionOption.ts`](#file-frontend-src-components-daily-attributionoption-ts) — 129 行
 - [`frontend/src/components/daily/factorFormat.ts`](#file-frontend-src-components-daily-factorformat-ts) — 42 行
 - [`frontend/src/components/daily/gatedOption.ts`](#file-frontend-src-components-daily-gatedoption-ts) — 176 行
+- [`frontend/src/components/daily/linkColumns.tsx`](#file-frontend-src-components-daily-linkcolumns-tsx) — 31 行
 - [`frontend/src/components/daily/quoteColumns.tsx`](#file-frontend-src-components-daily-quotecolumns-tsx) — 32 行
 - [`frontend/src/components/daily/rankBounds.ts`](#file-frontend-src-components-daily-rankbounds-ts) — 6 行
 - [`frontend/src/components/daily/ruleLabel.ts`](#file-frontend-src-components-daily-rulelabel-ts) — 5 行
-- [`frontend/src/components/daily/screenColumns.tsx`](#file-frontend-src-components-daily-screencolumns-tsx) — 169 行
+- [`frontend/src/components/daily/screenColumns.tsx`](#file-frontend-src-components-daily-screencolumns-tsx) — 165 行
 - [`frontend/src/components/daily/window.ts`](#file-frontend-src-components-daily-window-ts) — 166 行
 
 **前端 · 页面 frontend/src/pages/**（4）
@@ -1519,7 +1528,6 @@ SHARES_RETRY_BACKOFF_SEC = 5
 BACKFILL_START_DATE = "2015-01-01"  # 份额回填起点(数据源 2015 起)
 KLINE_START_DATE = "2004-01-01"  # 日K全历史起点(最早一批 ETF 2005 年上市, 腾讯有全历史)
 DAILY_FINAL_TIME = (16, 15)  # 当日K线终值时刻: 腾讯收盘后约 16:14 才刷出最终价, 此前拉到的是盘中快照
-API_PORT = 8003
 
 # 中证官方指数日线(含全历史与市盈率/成分数): 腾讯/新浪只能给最近 650~1023 根, 且不支持中证自编指数。
 CSINDEX_PERF_URL = (
@@ -2441,8 +2449,8 @@ def coverage(code: str) -> dict[str, Any]:
 
 
 def latest_date(code: str) -> str | None:
-    value: str | None = coverage(code)["last_date"]
-    return value
+    row = get_conn().execute("SELECT MAX(date) AS last_date FROM etf_daily WHERE code=?", (code,)).fetchone()
+    return row["last_date"] if row else None
 
 
 def history(code: str, limit: int = 800) -> list[dict]:
@@ -2940,6 +2948,93 @@ def upsert_scales(events: list[dict[str, Any]]) -> int:
 
 HTTP 入口不在这里: 任务触发接口在 pages/jobs/router.py。
 """
+```
+
+<a id="file-backend-ops-background-py"></a>
+
+#### `backend/ops/background.py`
+
+```python
+"""后台任务执行器: 线程、运行状态与进度, 供各页面的 HTTP 接口复用。
+
+任务函数必须在后台线程里自行取 SQLite 连接(连接是按线程缓存的, 见
+data.store.database); 调用方只负责提交任务与轮询状态。同一 key 同时只允许一个
+任务运行, 冲突由接口层转成 409。
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from typing import Any
+
+ProgressFn = Callable[[int, int, str], None]
+WorkFn = Callable[[ProgressFn], Any]
+
+
+class TaskBusy(RuntimeError):
+    """同一任务已在运行, 接口层据此返回 409。"""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+class TaskRunner:
+    """{key: 任务状态} 的轻量注册表: 启动即返回, 结果/错误落在状态里。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._status: dict[str, dict[str, Any]] = {}
+
+    def status(self, key: str) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._status.get(key) or {"state": "idle"})
+
+    def statuses(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return {key: dict(value) for key, value in self._status.items()}
+
+    def is_running(self, key: str) -> bool:
+        with self._lock:
+            return self._status.get(key, {}).get("state") == "running"
+
+    def running_keys(self) -> list[str]:
+        with self._lock:
+            return [key for key, value in self._status.items() if value.get("state") == "running"]
+
+    def start(
+        self,
+        key: str,
+        work: WorkFn,
+        *,
+        on_finished: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """提交任务; 已在运行时抛 TaskBusy。on_finished 在任务成功/失败后都会执行。"""
+        with self._lock:
+            if self._status.get(key, {}).get("state") == "running":
+                raise TaskBusy(key)
+            self._status[key] = {"state": "running", "done": 0, "total": 0, "msg": "启动中"}
+
+        def progress(done: int, total: int, msg: str) -> None:
+            self._set(key, {"state": "running", "done": done, "total": total, "msg": msg})
+
+        def run() -> None:
+            try:
+                result = work(progress)
+                self._set(key, {"state": "done", "result": result})
+            except Exception as error:  # noqa: BLE001 - 后台任务失败要落状态而不是炸掉线程
+                self._set(key, {"state": "failed", "error": str(error)})
+            finally:
+                if on_finished is not None:
+                    on_finished()
+
+        threading.Thread(target=run, daemon=True, name=f"task-{key}").start()
+        return {"state": "running"}
+
+    def _set(self, key: str, fields: dict[str, Any]) -> None:
+        with self._lock:
+            self._status[key] = fields
 ```
 
 <a id="file-backend-ops-bootstrap-py"></a>
@@ -3614,7 +3709,7 @@ def backfill_index(on_progress: OnProgress | None = None) -> dict:
     return {"indices": total, "rows": rows_total}
 
 
-JOB_FNS = {
+JOB_FNS: dict[str, Callable[..., dict]] = {
     "refresh_etf_list": refresh_etf_list,
     "refresh_calendar": refresh_calendar,
     "backfill_daily": backfill_daily,
@@ -3622,6 +3717,23 @@ JOB_FNS = {
     "backfill_index": backfill_index,
     "detect_share_conversions": detect_share_conversions,
 }
+
+# 带进度回调的任务: 各任务签名不同, 在编排层显式分发, 路由层只认任务名。
+_PROGRESS_JOBS: dict[str, Callable[..., dict]] = {
+    "backfill_daily": backfill_daily,
+    "backfill_shares": backfill_shares,
+    "backfill_index": backfill_index,
+    "detect_share_conversions": detect_share_conversions,
+}
+
+
+def run_job(name: str, on_progress: OnProgress | None = None) -> dict:
+    """按任务名执行; 未知任务抛 ValueError(接口层已提前校验并返回 400)。"""
+    if name in _PROGRESS_JOBS:
+        return _PROGRESS_JOBS[name](on_progress=on_progress)
+    if name in JOB_FNS:
+        return JOB_FNS[name]()
+    raise ValueError(f"未知任务 {name}, 可选: {sorted(JOB_FNS)}")
 ```
 
 <a id="file-backend-ops-refresh-chain-py"></a>
@@ -4741,11 +4853,7 @@ def load_context(conn: sqlite3.Connection, signal: str, load_end: str | None = N
     data_start = calendar[max(0, idx - features.HISTORY_DAYS)]
     shares_start = calendar[max(0, idx - slices.SHARES_SLICE_DAYS * 2)]
     meta = features.load_meta(conn)
-    scope = {
-        code
-        for code, m in meta.items()
-        if m.get("fund_type") == features.DOMESTIC_EQUITY and features.is_a_share(m.get("name"))
-    }
+    scope = features.equity_a_share_codes(meta)
     daily_all = {c: b for c, b in features.load_daily(conn, data_start, end).items() if c in scope}
     shares_all = {c: s for c, s in features.load_shares(conn, shares_start, end).items() if c in scope}
     indices = features.load_index(conn, data_start, end)
@@ -4772,29 +4880,20 @@ def score_signal(
     shares_before=True 只用严格早于信号日的份额 = 节点日收盘时的"预备排名"
     (当日份额 T+1 才发布), 用来决定周四收盘先卖谁。
     """
-    daily: dict[str, list[dict[str, Any]]] = {}
-    for code, bars in ctx["daily_all"].items():
-        part = slices.slice_bars(bars, ctx["daily_dates"][code], signal, features.HISTORY_DAYS)
-        if part is not None:
-            daily[code] = part
-    shares: dict[str, list[dict[str, Any]]] = {}
-    for code, pts in ctx["shares_all"].items():
-        part = slices.slice_points(
-            pts, ctx["shares_dates"][code], signal, slices.SHARES_SLICE_DAYS, before=shares_before
-        )
-        if part is not None:
-            shares[code] = part
+    daily, shares = slices.slice_universe(
+        ctx["daily_all"],
+        ctx["daily_dates"],
+        ctx["shares_all"],
+        ctx["shares_dates"],
+        signal,
+        features.HISTORY_DAYS,
+        shares_before=shares_before,
+    )
     bench = ctx["bench"]
     b_idx = bisect_right([b["date"] for b in bench], signal)
     bench_map = {b["date"]: b["close"] for b in bench[max(0, b_idx - features.HISTORY_DAYS) : b_idx]}
     rows = features.build_features(signal, ctx["meta"], daily, shares, bench_map)
-    candidates = [
-        r
-        for r in rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= min_aum
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(rows, min_aum)
     return core.score_rows(candidates, daily, shares, ctx["provider"], signal)
 
 
@@ -4941,6 +5040,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from services.kline import states as macd_states
+from services.scoring.ranks import average_ranks
 
 HOLD_TOP = 5
 HOLD_BUFFER_RANK = 15  # 排名跌出前 15 才卖; 前 5 全换会多付约 1.1pp/年成本
@@ -5006,20 +5106,13 @@ def rank_z(values: Sequence[float]) -> list[float]:
     不用标准差 z: 离散量(穿轴天数)在长尾下会被单个极值压扁, 秩变换更稳。
     """
     out = [0.0] * len(values)
-    idx = [i for i, v in enumerate(values) if math.isfinite(v)]
+    idx = [i for i, value in enumerate(values) if math.isfinite(value)]
     n = len(idx)
     if n < 20:
         return out
-    idx.sort(key=lambda i: values[i])
-    pos = 0
-    while pos < n:
-        end = pos
-        while end + 1 < n and values[idx[end + 1]] == values[idx[pos]]:
-            end += 1
-        z = (((pos + end) / 2 + 1) / (n + 1) - 0.5) * 2
-        for k in range(pos, end + 1):
-            out[idx[k]] = z
-        pos = end + 1
+    ranks = average_ranks([values[i] for i in idx])
+    for pos, i in enumerate(idx):
+        out[i] = (ranks[pos] / (n + 1) - 0.5) * 2
     return out
 
 
@@ -5466,10 +5559,10 @@ from __future__ import annotations
 
 import math
 import statistics
-from bisect import bisect_left, bisect_right
 from typing import Any
 
 from services.scoring.descriptors import themes
+from services.scoring.ranks import average_ranks
 
 HS300_CODE = "000300"
 MIN_THEME_MEMBERS = 3  # 主题成员不足时不给主题分位(小样本分位没有区分度)
@@ -5489,18 +5582,16 @@ def _ret(closes: list[float], n: int) -> float | None:
 
 def _pct_rank(values: list[float | None]) -> list[float | None]:
     """平均秩百分位(0~1, 1=最高); 并列取平均, 缺失保持 None。"""
-    valid = sorted(v for v in values if v is not None and math.isfinite(v))
+    out: list[float | None] = [None] * len(values)
+    positions = [i for i, value in enumerate(values) if value is not None and math.isfinite(value)]
+    valid = [value for value in values if value is not None and math.isfinite(value)]
     if not valid:
-        return [None] * len(values)
+        return out
     if len(valid) == 1:
-        return [1.0 if v is not None else None for v in values]
-    out: list[float | None] = []
-    for v in values:
-        if v is None or not math.isfinite(v):
-            out.append(None)
-            continue
-        lo, hi = bisect_left(valid, v), bisect_right(valid, v)
-        out.append(((lo + hi - 1) / 2) / (len(valid) - 1))
+        return [1.0 if value is not None else None for value in values]
+    ranks = average_ranks(valid)
+    for offset, position in enumerate(positions):
+        out[position] = (ranks[offset] - 1) / (len(valid) - 1)
     return out
 
 
@@ -5872,6 +5963,58 @@ def slice_points(
     if idx == 0:
         return None
     return list(bars[max(0, idx - window) : idx])
+
+
+def slice_daily(
+    daily_all: dict[str, list[dict[str, Any]]],
+    daily_dates: dict[str, list[str]],
+    signal: str,
+    window: int,
+) -> dict[str, list[dict[str, Any]]]:
+    """把全量日K切片到信号日; 信号日停牌/未上市的标的整体剔除。"""
+    daily: dict[str, list[dict[str, Any]]] = {}
+    for code, bars in daily_all.items():
+        part = slice_bars(bars, daily_dates[code], signal, window)
+        if part is not None:
+            daily[code] = part
+    return daily
+
+
+def slice_shares(
+    shares_all: dict[str, list[dict[str, Any]]],
+    shares_dates: dict[str, list[str]],
+    signal: str,
+    *,
+    before: bool = False,
+) -> dict[str, list[dict[str, Any]]]:
+    """把全量份额切片到信号日; 当日份额未发布时保留上一个交易日的点。"""
+    shares: dict[str, list[dict[str, Any]]] = {}
+    for code, points in shares_all.items():
+        part = slice_points(points, shares_dates[code], signal, SHARES_SLICE_DAYS, before=before)
+        if part is not None:
+            shares[code] = part
+    return shares
+
+
+def slice_universe(
+    daily_all: dict[str, list[dict[str, Any]]],
+    daily_dates: dict[str, list[str]],
+    shares_all: dict[str, list[dict[str, Any]]],
+    shares_dates: dict[str, list[str]],
+    signal: str,
+    daily_window: int,
+    *,
+    shares_before: bool = False,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """单日评分链路的统一入口: 日K与份额按同一信号日截断。
+
+    daily 的 records/screen/live 与 core 节点回填都走这里, 避免各处自己写循环导致
+    时点口径漂移。
+    """
+    return (
+        slice_daily(daily_all, daily_dates, signal, daily_window),
+        slice_shares(shares_all, shares_dates, signal, before=shares_before),
+    )
 ```
 
 <a id="file-backend-services-scoring-descriptors-themes-py"></a>
@@ -5971,13 +6114,6 @@ EXT_VOL = 0.45  # 年化波动超过 45% 视为高波动
 PULLBACK_R5_MIN = -0.08  # 近 5 日跌幅超过 8% 视为回调过深
 PULLBACK_R5_MAX = 0.02  # 近 5 日涨幅超过 2% 视为未回调(追高)
 TREND_WEIGHT = 0.60  # 趋势分占总分 60%: MACD 定方向, 多因子只做确认
-HOLD_MIN_TREND = -0.2  # 趋势分不低于该值的标的可进入 AI 规则池(2015-2026 回测)
-
-
-def connect(db_path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    return conn
 
 
 def trading_days(conn: sqlite3.Connection) -> list[str]:
@@ -5991,6 +6127,26 @@ def load_meta(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
 def is_a_share(name: str | None) -> bool:
     """名称未命中港股系关键词即视为 A 股底层; 无名称时保留, 不误杀。"""
     return name is None or not any(hint in name for hint in HK_NAME_HINTS)
+
+
+def equity_a_share_codes(meta: dict[str, dict[str, Any]]) -> set[str]:
+    """日度链路共用的标的池: 指数型-股票 且 A 股底层(剔除港股系)。"""
+    return {
+        code for code, info in meta.items() if info.get("fund_type") == DOMESTIC_EQUITY and is_a_share(info.get("name"))
+    }
+
+
+def is_candidate(row: dict[str, Any], min_aum: float = DEFAULT_MIN_AUM_YI) -> bool:
+    """是否进入评分池: 指数型-股票、A 股底层、规模达标; 三条缺一不可。"""
+    return row["fund_type"] == DOMESTIC_EQUITY and (row["aum_yi"] or 0) >= min_aum and is_a_share(row.get("name"))
+
+
+def select_candidates(
+    rows: list[dict[str, Any]],
+    min_aum: float = DEFAULT_MIN_AUM_YI,
+) -> list[dict[str, Any]]:
+    """从特征行里挑出评分池; records/screen/live/core 四处必须同口径。"""
+    return [row for row in rows if is_candidate(row, min_aum)]
 
 
 def _load_by_code(conn: sqlite3.Connection, sql: str, start: str, end: str) -> dict[str, list[dict[str, Any]]]:
@@ -6173,45 +6329,38 @@ def score(rows: list[dict[str, Any]]) -> None:
             and (r["flow_5d"] or 0) > 0
             and r["vol20"] < EXT_VOL
         )
+```
+
+<a id="file-backend-services-scoring-ranks-py"></a>
+
+#### `backend/services/scoring/ranks.py`
+
+```python
+"""截面秩: 并列取平均的秩变换, 供因子打分、分位与 Rank IC 共用。
+
+三处调用方(因子 rank_z、分位 _pct_rank、Spearman)原先各自实现一套并列处理,
+口径必须一致, 否则同一批分数在不同视图里名次会不同。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
 
 
-def market_regime(
-    indices: dict[str, list[dict[str, Any]]],
-    names: dict[str, str],
-    rows: list[dict[str, Any]],
-    bucket_counts: dict[str, int],
-    min_aum: float,
-) -> dict[str, Any]:
-    regime: dict[str, Any] = {"indices": {}, "breadth": {}, "buckets": bucket_counts}
-    for code, bars in indices.items():
-        closes = [b["close"] for b in bars if b["close"]]
-        if len(closes) < 61:
-            continue
-        rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - 20, len(closes))]
-        regime["indices"][code] = {
-            "name": names.get(code),
-            "r5": _ret(closes, 5),
-            "r20": _ret(closes, 20),
-            "r60": _ret(closes, 60),
-            "vol20": statistics.pstdev(rets) * math.sqrt(252),
-            "dd60": closes[-1] / max(closes[-60:]) - 1,
-        }
-    equity = [
-        r
-        for r in rows
-        if r["fund_type"] == DOMESTIC_EQUITY and (r["aum_yi"] or 0) >= min_aum and is_a_share(r.get("name"))
-    ]
-    if equity:
-        regime["breadth"] = {
-            "count": len(equity),
-            "above_ma20_pct": sum(r["ma20_dev"] > 0 for r in equity) / len(equity),
-            "above_ma60_pct": sum(r["ma60_dev"] > 0 for r in equity) / len(equity),
-            "positive_r20_pct": sum((r["r20"] or 0) > 0 for r in equity) / len(equity),
-            "median_r5": statistics.median(r["r5"] or 0 for r in equity),
-            "median_r20": statistics.median(r["r20"] or 0 for r in equity),
-            "extended_pct": sum(r["extended"] for r in equity) / len(equity),
-        }
-    return regime
+def average_ranks(values: Sequence[float]) -> list[float]:
+    """1 基平均秩: 并列元素取平均名次; 输入需全部为有限值。"""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    ranks = [0.0] * len(values)
+    start = 0
+    while start < len(order):
+        end = start
+        while end + 1 < len(order) and values[order[end + 1]] == values[order[start]]:
+            end += 1
+        rank = (start + end) / 2 + 1
+        for k in range(start, end + 1):
+            ranks[order[k]] = rank
+        start = end + 1
+    return ranks
 ```
 
 <a id="file-backend-services-scoring-reason-init-py"></a>
@@ -6569,11 +6718,7 @@ def load_context(conn: sqlite3.Connection, today: str, calendar: list[str]) -> d
     data_start = calendar[max(0, base - 1 - features.HISTORY_DAYS - 5)]
     shares_start = calendar[max(0, base - 1 - features.SHARES_HISTORY_DAYS - 5)]
     meta = features.load_meta(conn)
-    scope = {
-        code
-        for code, m in meta.items()
-        if m.get("fund_type") == features.DOMESTIC_EQUITY and features.is_a_share(m.get("name"))
-    }
+    scope = features.equity_a_share_codes(meta)
     raw_daily = features.load_daily(conn, data_start, last_day)
     daily_all = {c: b for c, b in raw_daily.items() if c in scope}
     raw_shares = features.load_shares(conn, shares_start, last_day)
@@ -6744,20 +6889,10 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
     bench_map = {b["date"]: b["close"] for b in ctx["bench"]}
     rows = features.build_features(day, ctx["meta"], daily_all, ctx["shares_all"], bench_map)
     features.attach_macd(rows, day, provider)
-    candidates = [
-        r
-        for r in rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= features.DEFAULT_MIN_AUM_YI
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(rows)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
-    shares = {}
-    for code, pts in ctx["shares_all"].items():
-        part = slices.slice_points(pts, ctx["shares_dates"][code], day, slices.SHARES_SLICE_DAYS)
-        if part is not None:
-            shares[code] = part
+    shares = slices.slice_shares(ctx["shares_all"], ctx["shares_dates"], day)
     scored = core.score_rows(candidates, daily_all, shares, provider, day)
     scoring_sec = time.time() - t1
 
@@ -6937,8 +7072,6 @@ from services.scoring.descriptors import themes
 from services.scoring.reason import core8 as core_reason
 from services.scoring.reason.ranking import reason_json, reason_text
 
-QUOTE_KEYS = ("price", "pct", "time")
-
 
 def _quote(quote: dict[str, Any] | None) -> dict[str, Any] | None:
     """只把卡片/表格需要的三个行情字段带在行上; 时间必须是今日才有效。"""
@@ -7048,35 +7181,12 @@ import sqlite3
 from typing import Any
 
 from pages.daily.review import attribution, execution
+from pages.daily.review.execution import load_price_range, price_at
 from services.scoring import features
 from services.scoring.core import store as core_store
 from services.scoring.descriptors import themes
 
 TOP_BENCH_N = 10  # 对照基准: 节点评分前 10 名等权持有, 用来衡量只买 5 只的取舍
-
-
-def _load_prices(
-    conn: sqlite3.Connection,
-    codes: list[str],
-    start: str,
-    end: str,
-) -> dict[str, dict[str, dict[str, float | None]]]:
-    if not codes:
-        return {}
-    marks = ",".join("?" * len(codes))
-    rows = conn.execute(
-        f"SELECT code, date, open, close FROM etf_daily WHERE code IN ({marks}) AND date BETWEEN ? AND ?",
-        (*codes, start, end),
-    )
-    prices: dict[str, dict[str, dict[str, float | None]]] = {}
-    for row in rows:
-        prices.setdefault(row["code"], {})[row["date"]] = {"open": row["open"], "close": row["close"]}
-    return prices
-
-
-def _px(prices: dict[str, Any], code: str, day: str | None, field: str = "close") -> float | None:
-    value = ((prices.get(code) or {}).get(day) or {}).get(field) if day else None
-    return value if isinstance(value, (int, float)) and value > 0 else None
 
 
 def _sell_marks(conn: sqlite3.Connection, start: str | None, end: str | None) -> dict[str, dict[str, str]]:
@@ -7145,7 +7255,7 @@ def _equal_weight(
     """收盘→收盘等权收益; 缺任一端的标的跳过, 一只都算不出就留空。"""
     returns = []
     for code in codes:
-        p0, p1 = _px(prices, code, start), _px(prices, code, end)
+        p0, p1 = price_at(prices, code, start), price_at(prices, code, end)
         if p0 and p1:
             returns.append(p1 / p0 - 1)
     return sum(returns) / len(returns) if returns else None
@@ -7166,7 +7276,7 @@ def list_nodes(
     bench = _top_codes(conn, start, end)
     codes = sorted(set(_codes(holdings, plans)) | {c for items in bench.values() for c in items})
     data_end = max((n["next_rebalance"] or n["signal_date"]) for n in nodes)
-    prices = _load_prices(conn, codes, nodes[0]["signal_date"], data_end)
+    prices = load_price_range(conn, codes, nodes[0]["signal_date"], data_end)
     index = _index_closes(conn, attribution.HS300_CODE, nodes[0]["signal_date"], data_end)
     calendar = features.trading_days(conn)
 
@@ -7215,7 +7325,7 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
     open_day = execution.next_day(calendar, signal) or settle
     open_exit = (execution.next_day(calendar, settle) or settle) if settle else None
     load_end = max(d for d in (signal, open_day, settle, open_exit) if d)
-    prices = _load_prices(conn, codes, signal, load_end)
+    prices = load_price_range(conn, codes, signal, load_end)
     buys = set(plan["buy"])
     # 下一节点顺延卖出的仓位实际出场在次日开盘, 明细按真实成交价展示。
     next_marks = _sell_marks(conn, settle, settle).get(settle, {}) if settle else {}
@@ -7225,27 +7335,27 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         code = pick["code"]
         sell_at = execution.sell_at(pick["pre_rank"]) if pick.get("action") == "sell" else None
         if pick.get("held"):
-            entry = _px(prices, code, open_day, "open") if code in buys else _px(prices, code, signal)
+            entry = price_at(prices, code, open_day, "open") if code in buys else price_at(prices, code, signal)
             if next_marks.get(code) == execution.SELL_OPEN:
-                exit_ = _px(prices, code, open_exit, "open")
+                exit_ = price_at(prices, code, open_exit, "open")
             else:
-                exit_ = _px(prices, code, settle)
+                exit_ = price_at(prices, code, settle)
             ret = exit_ / entry - 1 if entry and exit_ else None
         elif sell_at == "close":
-            entry = _px(prices, code, signal)
+            entry = price_at(prices, code, signal)
             exit_ = None
             ret = 0.0  # 周四收盘已退出, 不再承担后续涨跌
         elif sell_at == "open":
-            entry = _px(prices, code, signal)
-            exit_ = _px(prices, code, open_day, "open")
+            entry = price_at(prices, code, signal)
+            exit_ = price_at(prices, code, open_day, "open")
             ret = exit_ / entry - 1 if entry and exit_ else None
         else:
-            entry = _px(prices, code, signal)
+            entry = price_at(prices, code, signal)
             exit_ = None
             ret = None
         row["theme"] = themes.theme_of(pick.get("name"))
         row["sell_at"] = sell_at
-        row["price"] = _px(prices, code, signal)
+        row["price"] = price_at(prices, code, signal)
         row["entry_price"] = entry if pick.get("held") else None
         row["next_price"] = exit_ if pick.get("held") else None
         row["return"] = ret
@@ -7278,7 +7388,7 @@ def timeline(
     codes = _codes(holdings, plans)
     data_end = max((n["next_rebalance"] or n["signal_date"]) for n in nodes)
     calendar = features.trading_days(conn)
-    prices = _load_prices(conn, codes, dates[0], data_end)
+    prices = load_price_range(conn, codes, dates[0], data_end)
 
     spells: list[dict[str, Any]] = []
     live: dict[str, dict[str, Any]] = {}
@@ -7311,14 +7421,14 @@ def timeline(
         bought = spell["code"] in set((plans.get(entry) or {}).get("buy", []))
         entry_day = execution.next_day(calendar, entry)
         spell["entry_price"] = (
-            _px(prices, spell["code"], entry_day, "open") if bought else _px(prices, spell["code"], entry)
+            price_at(prices, spell["code"], entry_day, "open") if bought else price_at(prices, spell["code"], entry)
         )
         if exit_ is None:
             spell["exit_price"] = None
         elif sell_marks.get(exit_, {}).get(spell["code"]) == execution.SELL_CLOSE:
-            spell["exit_price"] = _px(prices, spell["code"], exit_)
+            spell["exit_price"] = price_at(prices, spell["code"], exit_)
         else:
-            spell["exit_price"] = _px(prices, spell["code"], execution.next_day(calendar, exit_), "open")
+            spell["exit_price"] = price_at(prices, spell["code"], execution.next_day(calendar, exit_), "open")
         p0, p1 = spell["entry_price"], spell["exit_price"]
         spell["holding"] = exit_ is None
         spell["return"] = p1 / p0 - 1 if p0 and p1 else None
@@ -7605,24 +7715,43 @@ def _evaluate(
     return evaluation
 
 
+def _pick(
+    bucket: str,
+    rank: int,
+    row: dict[str, Any],
+    next_return: float | None,
+    reason: dict[str, Any],
+    reason_text_value: str,
+) -> dict[str, Any]:
+    """落库前的统一挑选行: core 与 baseline 两个桶字段完全一致, 只是理由来源不同。"""
+    return {
+        "bucket": bucket,
+        "rank": rank,
+        "code": row["code"],
+        "name": row["name"],
+        "theme": row["theme"],
+        "fund_type": row["fund_type"],
+        "baseline_score": row["baseline_score"],
+        "reason_text": reason_text_value,
+        "reason": reason,
+        "next_return": next_return,
+    }
+
+
 def _core_picks(core_rows: list[dict[str, Any]], evaluation: dict[str, Any]) -> list[dict[str, Any]]:
     fwd = {p["code"]: p["return"] for p in evaluation.get("core_holdings_picks") or []}
     picks = []
     for rank, row in enumerate(core_rows, 1):
         held_rank = int(row.get("core_rank") or rank)
         picks.append(
-            {
-                "bucket": "core",
-                "rank": rank,
-                "code": row["code"],
-                "name": row["name"],
-                "theme": row["theme"],
-                "fund_type": row["fund_type"],
-                "baseline_score": row["baseline_score"],
-                "reason_text": core_reason.reason_text(row, held_rank, True),
-                "reason": core_reason.reason_json(row, held_rank, True),
-                "next_return": fwd.get(row["code"]),
-            }
+            _pick(
+                "core",
+                rank,
+                row,
+                fwd.get(row["code"]),
+                core_reason.reason_json(row, held_rank, True),
+                core_reason.reason_text(row, held_rank, True),
+            )
         )
     return picks
 
@@ -7633,18 +7762,7 @@ def _baseline_picks(candidates: list[dict[str, Any]], evaluation: dict[str, Any]
     for rank, row in enumerate(_baseline_rows(candidates, BASELINE_TOP), 1):
         flags = ["shrink_pullback"] if row.get("shrink_pullback") else []
         picks.append(
-            {
-                "bucket": "baseline",
-                "rank": rank,
-                "code": row["code"],
-                "name": row["name"],
-                "theme": row["theme"],
-                "fund_type": row["fund_type"],
-                "baseline_score": row["baseline_score"],
-                "reason_text": reason_text(row, rank),
-                "reason": reason_json(row, flags),
-                "next_return": fwd.get(row["code"]),
-            }
+            _pick("baseline", rank, row, fwd.get(row["code"]), reason_json(row, flags), reason_text(row, rank))
         )
     return picks
 
@@ -7667,29 +7785,16 @@ def build_day(
     plan: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """单个交易日: 切片 → 特征 → 评分 → 读节点持仓 → 事后结算。"""
-    sliced_daily = {}
-    for code, bars in daily_all.items():
-        part = slices.slice_bars(bars, daily_dates[code], signal, features.HISTORY_DAYS)
-        if part is not None:
-            sliced_daily[code] = part
-    sliced_shares = {}
-    for code, bars in shares_all.items():
-        part = slices.slice_points(bars, shares_dates[code], signal, slices.SHARES_SLICE_DAYS)
-        if part is not None:
-            sliced_shares[code] = part
+    sliced_daily, sliced_shares = slices.slice_universe(
+        daily_all, daily_dates, shares_all, shares_dates, signal, features.HISTORY_DAYS
+    )
     bench_idx = bisect_right(bench_dates, signal)
     bench_bars = bench_all[max(0, bench_idx - features.HISTORY_DAYS) : bench_idx]
     bench_map = {b["date"]: b["close"] for b in bench_bars}
 
     all_rows = features.build_features(signal, meta, sliced_daily, sliced_shares, bench_map)
     features.attach_macd(all_rows, signal, provider)
-    candidates = [
-        r
-        for r in all_rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= min_aum
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, bench_bars)
     features.score(candidates)
 
@@ -7744,11 +7849,7 @@ def rebuild(
     data_start = calendar[max(0, base - features.HISTORY_DAYS)]
     shares_start = calendar[max(0, base - features.SHARES_HISTORY_DAYS - 5)]
     meta = features.load_meta(conn)
-    scope = {
-        code
-        for code, m in meta.items()
-        if m.get("fund_type") == features.DOMESTIC_EQUITY and features.is_a_share(m.get("name"))
-    }
+    scope = features.equity_a_share_codes(meta)
     raw_daily = features.load_daily(conn, data_start, end)
     daily_all = {c: b for c, b in raw_daily.items() if c in scope}
     daily_dates = {c: [bar["date"] for bar in bars] for c, bars in daily_all.items()}
@@ -7811,6 +7912,8 @@ import sqlite3
 import statistics
 from typing import Any
 
+from services.scoring.ranks import average_ranks
+
 
 def forward_prices(conn: sqlite3.Connection, date: str) -> dict[str, float]:
     return {
@@ -7820,23 +7923,9 @@ def forward_prices(conn: sqlite3.Connection, date: str) -> dict[str, float]:
 
 
 def _spearman(xs: list[float], ys: list[float]) -> float:
-    def ranks(values: list[float]) -> list[float]:
-        order = sorted(range(len(values)), key=lambda i: values[i])
-        result = [0.0] * len(values)
-        i = 0
-        while i < len(order):
-            j = i
-            while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
-                j += 1
-            avg = (i + j) / 2 + 1
-            for k in range(i, j + 1):
-                result[order[k]] = avg
-            i = j + 1
-        return result
-
     if len(xs) < 3:
         return 0.0
-    rx, ry = ranks(xs), ranks(ys)
+    rx, ry = average_ranks(xs), average_ranks(ys)
     mx, my = statistics.fmean(rx), statistics.fmean(ry)
     num = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
     den = math.sqrt(sum((a - mx) ** 2 for a in rx) * sum((b - my) ** 2 for b in ry)) or 1e-9
@@ -7988,6 +8077,26 @@ def plans(
     return out
 
 
+def _collect_prices(
+    conn: sqlite3.Connection,
+    codes: Sequence[str],
+    where: str,
+    params: Sequence[str],
+) -> dict[str, dict[str, dict[str, float | None]]]:
+    """{code: {date: {open, close}}}; where 只拼日期条件, 代码条件由这里统一加。"""
+    if not codes:
+        return {}
+    code_marks = ",".join("?" * len(codes))
+    rows = conn.execute(
+        f"SELECT code, date, open, close FROM etf_daily WHERE code IN ({code_marks}) AND {where}",
+        (*codes, *params),
+    )
+    prices: dict[str, dict[str, dict[str, float | None]]] = {}
+    for row in rows:
+        prices.setdefault(row["code"], {})[row["date"]] = {"open": row["open"], "close": row["close"]}
+    return prices
+
+
 def load_prices(
     conn: sqlite3.Connection,
     codes: Sequence[str],
@@ -7996,19 +8105,24 @@ def load_prices(
     """{code: {date: {open, close}}}: 只取结算用到的日期, 缺行为空。"""
     if not codes or not days:
         return {}
-    code_marks = ",".join("?" * len(codes))
     day_marks = ",".join("?" * len(days))
-    rows = conn.execute(
-        f"SELECT code, date, open, close FROM etf_daily WHERE code IN ({code_marks}) AND date IN ({day_marks})",
-        (*codes, *days),
-    )
-    prices: dict[str, dict[str, dict[str, float | None]]] = {}
-    for row in rows:
-        prices.setdefault(row["code"], {})[row["date"]] = {"open": row["open"], "close": row["close"]}
-    return prices
+    return _collect_prices(conn, codes, f"date IN ({day_marks})", days)
 
 
-def _px(prices: dict[str, Any], code: str, day: str, field: str = "close") -> float | None:
+def load_price_range(
+    conn: sqlite3.Connection,
+    codes: Sequence[str],
+    start: str,
+    end: str,
+) -> dict[str, dict[str, dict[str, float | None]]]:
+    """同 load_prices, 但按 [start, end] 区间取(节点列表/时间线一次要读整段)。"""
+    return _collect_prices(conn, codes, "date BETWEEN ? AND ?", (start, end))
+
+
+def price_at(prices: Mapping[str, Any], code: str, day: str | None, field: str = "close") -> float | None:
+    """从 load_prices/load_price_range 的嵌套字典取价; 缺日或非正价一律视为缺价。"""
+    if day is None:
+        return None
     value = ((prices.get(code) or {}).get(day) or {}).get(field)
     return value if isinstance(value, (int, float)) and value > 0 else None
 
@@ -8023,15 +8137,15 @@ def period_returns(
     """单个区间的每只标的收益; 收盘卖出的仓位在区间起点已退出, 不产生收益。"""
     out: dict[str, float] = {}
     for code in plan["keep"]:
-        p0, p1 = _px(prices, code, entry_day), _px(prices, code, exit_day)
+        p0, p1 = price_at(prices, code, entry_day), price_at(prices, code, exit_day)
         if p0 and p1:
             out[code] = p1 / p0 - 1
     for code in plan["buy"]:
-        p0, p1 = _px(prices, code, open_day, "open"), _px(prices, code, exit_day)
+        p0, p1 = price_at(prices, code, open_day, "open"), price_at(prices, code, exit_day)
         if p0 and p1:
             out[code] = p1 / p0 - 1
     for code in plan["sell_open"]:
-        p0, p1 = _px(prices, code, entry_day), _px(prices, code, open_day, "open")
+        p0, p1 = price_at(prices, code, entry_day), price_at(prices, code, open_day, "open")
         if p0 and p1:
             out[code] = p1 / p0 - 1
     return out
@@ -8300,7 +8414,6 @@ def all_picks(
 from __future__ import annotations
 
 import contextlib
-import threading
 from datetime import datetime
 from typing import Any, Optional
 
@@ -8309,6 +8422,7 @@ from pydantic import BaseModel
 
 from data.store.database import get_conn
 from ops import core_backfill
+from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
 from pages.daily import nodes
 from pages.daily.live import context, preview
 from pages.daily.review import attribution, build, store
@@ -8317,11 +8431,9 @@ from services.scoring.core import store as core_store
 
 router = APIRouter(prefix="/api/dailypick", tags=["dailypick"])
 
-_LOCK = threading.Lock()
-_STATUS: dict[str, Any] = {"state": "idle"}
-
-_CORE_LOCK = threading.Lock()
-_CORE_STATUS: dict[str, Any] = {"state": "idle"}
+_TASKS = TaskRunner()
+RECORDS = "records"
+CORE = "core"
 
 
 class RebuildRequest(BaseModel):
@@ -8434,45 +8546,45 @@ def _warm_latest_screen() -> None:
         cache.warm(get_conn())
 
 
-def _run(req: RebuildRequest) -> None:
-    global _STATUS
-    conn = get_conn()
+def _records_work(req: RebuildRequest) -> WorkFn:
+    """日度记录重算: 连接必须在后台线程内取(每线程一条 SQLite 连接)。"""
 
-    def progress(done: int, total: int, msg: str) -> None:
-        global _STATUS
-        with _LOCK:
-            _STATUS = {"state": "running", "done": done, "total": total, "msg": msg}
-
-    try:
-        result = build.rebuild(
-            conn,
+    def work(progress: ProgressFn) -> dict[str, Any]:
+        return build.rebuild(
+            get_conn(),
             start_date=req.start_date or build.DEFAULT_START,
             end_date=req.end_date or datetime.now().strftime("%Y-%m-%d"),
             on_progress=progress,
         )
-        with _LOCK:
-            _STATUS = {"state": "done", "result": result}
-    except Exception as e:  # noqa: BLE001 - 后台任务失败要落状态而不是炸掉线程
-        with _LOCK:
-            _STATUS = {"state": "failed", "error": str(e)}
-    _warm_latest_screen()
+
+    return work
+
+
+def _core_work(req: RebuildRequest) -> WorkFn:
+    """换仓节点回填: 同上, 连接在后台线程内取。"""
+
+    def work(progress: ProgressFn) -> dict[str, Any]:
+        return core_backfill.rebuild(
+            get_conn(),
+            start=req.start_date,
+            end=req.end_date or datetime.now().strftime("%Y-%m-%d"),
+            on_progress=progress,
+        )
+
+    return work
 
 
 @router.post("/rebuild")
 def rebuild(req: RebuildRequest) -> dict[str, Any]:
-    global _STATUS
-    with _LOCK:
-        if _STATUS.get("state") == "running":
-            raise HTTPException(status_code=409, detail="日度记录正在重算")
-        _STATUS = {"state": "running", "done": 0, "total": 0, "msg": "启动中"}
-    threading.Thread(target=_run, args=(req,), daemon=True).start()
-    return {"state": "running"}
+    try:
+        return _TASKS.start(RECORDS, _records_work(req), on_finished=_warm_latest_screen)
+    except TaskBusy as error:
+        raise HTTPException(status_code=409, detail="日度记录正在重算") from error
 
 
 @router.get("/status")
 def rebuild_status() -> dict[str, Any]:
-    with _LOCK:
-        return dict(_STATUS)
+    return _TASKS.status(RECORDS)
 
 
 @router.get("/core")
@@ -8523,45 +8635,17 @@ def holding_timeline(
     return nodes.timeline(conn, start, end)
 
 
-def _run_core(req: RebuildRequest) -> None:
-    global _CORE_STATUS
-    conn = get_conn()
-
-    def progress(done: int, total: int, msg: str) -> None:
-        global _CORE_STATUS
-        with _CORE_LOCK:
-            _CORE_STATUS = {"state": "running", "done": done, "total": total, "msg": msg}
-
-    try:
-        result = core_backfill.rebuild(
-            conn,
-            start=req.start_date,
-            end=req.end_date or datetime.now().strftime("%Y-%m-%d"),
-            on_progress=progress,
-        )
-        with _CORE_LOCK:
-            _CORE_STATUS = {"state": "done", "result": result}
-    except Exception as e:  # noqa: BLE001 - 后台任务失败要落状态而不是炸掉线程
-        with _CORE_LOCK:
-            _CORE_STATUS = {"state": "failed", "error": str(e)}
-    _warm_latest_screen()
-
-
 @router.post("/core/rebuild")
 def core_rebuild(req: RebuildRequest) -> dict[str, Any]:
-    global _CORE_STATUS
-    with _CORE_LOCK:
-        if _CORE_STATUS.get("state") == "running":
-            raise HTTPException(status_code=409, detail="core8 换仓节点正在回填")
-        _CORE_STATUS = {"state": "running", "done": 0, "total": 0, "msg": "启动中"}
-    threading.Thread(target=_run_core, args=(req,), daemon=True).start()
-    return {"state": "running"}
+    try:
+        return _TASKS.start(CORE, _core_work(req), on_finished=_warm_latest_screen)
+    except TaskBusy as error:
+        raise HTTPException(status_code=409, detail="core8 换仓节点正在回填") from error
 
 
 @router.get("/core/status")
 def core_status() -> dict[str, Any]:
-    with _CORE_LOCK:
-        return dict(_CORE_STATUS)
+    return _TASKS.status(CORE)
 ```
 
 <a id="file-backend-pages-daily-screen-init-py"></a>
@@ -8786,17 +8870,14 @@ def _load(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
 
 
 def _slice(ctx: dict[str, Any], signal: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    daily: dict[str, list[dict[str, Any]]] = {}
-    for code, bars in ctx["daily_all"].items():
-        part = slices.slice_bars(bars, ctx["daily_dates"][code], signal, features.HISTORY_DAYS)
-        if part is not None:
-            daily[code] = part
-    shares: dict[str, list[dict[str, Any]]] = {}
-    for code, bars in ctx["shares_all"].items():
-        part = slices.slice_points(bars, ctx["shares_dates"][code], signal, slices.SHARES_SLICE_DAYS)
-        if part is not None:
-            shares[code] = part
-    return daily, shares
+    return slices.slice_universe(
+        ctx["daily_all"],
+        ctx["daily_dates"],
+        ctx["shares_all"],
+        ctx["shares_dates"],
+        signal,
+        features.HISTORY_DAYS,
+    )
 
 
 def _stage_key(
@@ -8863,6 +8944,27 @@ def _row(
     return item
 
 
+def _node_context(
+    conn: sqlite3.Connection,
+    signal: str,
+) -> tuple[str | None, set[str], dict[str, float]]:
+    """当日有效的换仓节点: (节点日, 持仓代码, 节点日收盘价)。
+
+    间隔期内沿用上一节点; 今日「节点涨跌」统一以节点日收盘为基准
+    (持有=本轮周期收益, 未持有=若节点买入至今)。
+    """
+    node = core_store.node_at(conn, signal)
+    if not node:
+        return None, set(), {}
+    holdings = (core_store.get_node(conn, node) or {}).get("holdings", [])
+    closes = {
+        row["code"]: row["close"]
+        for row in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
+        if row["close"] is not None
+    }
+    return node, {pick["code"] for pick in holdings}, closes
+
+
 def build(
     conn: sqlite3.Connection,
     signal: str,
@@ -8887,29 +8989,12 @@ def build(
     scope_rows = [r for r in all_rows if r["code"] in scope]
     shares_rows = [r for r in scope_rows if r["aum_yi"] is not None]
 
-    candidates = [
-        r
-        for r in all_rows
-        if r["fund_type"] == features.DOMESTIC_EQUITY
-        and (r["aum_yi"] or 0) >= min_aum
-        and features.is_a_share(r.get("name"))
-    ]
+    candidates = features.select_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
     core8 = {r["code"]: r for r in core.score_rows(candidates, daily, shares, ctx["provider"], signal)}
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
-    node = core_store.node_at(conn, signal)
-    held_codes = {p["code"] for p in (core_store.get_node(conn, node) or {}).get("holdings", [])} if node else set()
-    # 节点日收盘: 今日「节点涨跌」的统一基准(持有=本轮周期收益, 未持有=若节点买入至今)
-    node_closes = (
-        {
-            r["code"]: r["close"]
-            for r in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
-            if r["close"] is not None
-        }
-        if node
-        else {}
-    )
+    node, held_codes, node_closes = _node_context(conn, signal)
 
     counts = {
         "etfs": len(meta),
@@ -9387,18 +9472,17 @@ def indices() -> list[dict[str, Any]]:
 
 from __future__ import annotations
 
-import threading
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ops import bootstrap, jobs, scheduler
+from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
 
 router = APIRouter(prefix="/api/data", tags=["data"])
 
-_LOCK = threading.Lock()
-_STATUS: dict[str, dict[str, Any]] = {}
+_TASKS = TaskRunner()
 
 
 class JobRequest(BaseModel):
@@ -9407,28 +9491,11 @@ class JobRequest(BaseModel):
     end_date: Optional[str] = None  # noqa: UP045
 
 
-def _progress(job: str) -> Any:
-    def report(done: int, total: int, msg: str) -> None:
-        with _LOCK:
-            _STATUS[job] = {"state": "running", "done": done, "total": total, "msg": msg}
+def _work(name: str) -> WorkFn:
+    def run(progress: ProgressFn) -> dict:
+        return jobs.run_job(name, on_progress=progress)
 
-    return report
-
-
-def _execute(req: JobRequest) -> dict:
-    """按任务名显式分发(各任务签名不同, 不用统一 kwargs 硬塞)。"""
-    progress = _progress(req.job)
-    if req.job == "backfill_daily":
-        return jobs.backfill_daily(on_progress=progress)
-    if req.job == "backfill_shares":
-        return jobs.backfill_shares(on_progress=progress)
-    if req.job == "backfill_index":
-        return jobs.backfill_index(on_progress=progress)
-    if req.job == "refresh_etf_list":
-        return jobs.refresh_etf_list()
-    if req.job == "detect_share_conversions":
-        return jobs.detect_share_conversions(on_progress=progress)
-    return jobs.refresh_calendar()
+    return run
 
 
 @router.post("/jobs")
@@ -9437,28 +9504,16 @@ def start_job(req: JobRequest) -> dict:
         raise HTTPException(status_code=400, detail=f"未知任务 {req.job}, 可选: {sorted(jobs.JOB_FNS)}")
     if bootstrap.status()["state"] == "running":
         raise HTTPException(status_code=409, detail="一键准备正在运行, 请等待完成后再单独执行任务")
-    with _LOCK:
-        if _STATUS.get(req.job, {}).get("state") == "running":
-            raise HTTPException(status_code=409, detail=f"{req.job} 正在运行")
-        _STATUS[req.job] = {"state": "running", "done": 0, "total": 0, "msg": "启动中"}
-
-    def run() -> None:
-        try:
-            result = _execute(req)
-            with _LOCK:
-                _STATUS[req.job] = {"state": "done", "result": result}
-        except Exception as e:  # noqa: BLE001 - 任务失败要落状态而不是炸掉线程
-            with _LOCK:
-                _STATUS[req.job] = {"state": "failed", "error": str(e)}
-
-    threading.Thread(target=run, daemon=True).start()
+    try:
+        _TASKS.start(req.job, _work(req.job))
+    except TaskBusy as error:
+        raise HTTPException(status_code=409, detail=f"{req.job} 正在运行") from error
     return {"job": req.job, "state": "running"}
 
 
 @router.get("/jobs")
 def list_jobs() -> dict[str, dict[str, Any]]:
-    with _LOCK:
-        return dict(_STATUS)
+    return _TASKS.statuses()
 
 
 @router.get("/scheduler")
@@ -9470,8 +9525,7 @@ def scheduler_status() -> dict[str, Any]:
 @router.post("/bootstrap")
 def start_bootstrap() -> dict[str, Any]:
     """一键准备: 空库也能从零拉齐日度复盘所需数据(幂等, 重复执行只补缺口)。"""
-    with _LOCK:
-        busy = [job for job, st in _STATUS.items() if st.get("state") == "running"]
+    busy = _TASKS.running_keys()
     if busy:
         raise HTTPException(status_code=409, detail=f"任务 {busy[0]} 正在运行, 请等待完成后再一键准备")
     return bootstrap.start()
@@ -9894,6 +9948,74 @@ def build_day(
         held,
         plan,
     )
+```
+
+<a id="file-backend-tests-test-background-py"></a>
+
+#### `backend/tests/test_background.py`
+
+```python
+"""后台任务执行器: 状态流转、同 key 互斥与失败落状态。"""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+from ops.background import ProgressFn, TaskBusy, TaskRunner
+
+
+def _wait_state(runner: TaskRunner, key: str, state: str) -> dict:
+    """等后台线程把状态写到位(任务本身很短, 轮询几十毫秒即可)。"""
+    for _ in range(200):
+        status = runner.status(key)
+        if status["state"] == state:
+            return status
+        threading.Event().wait(0.01)
+    raise AssertionError(f"{key} 未进入 {state}, 当前 {runner.status(key)}")
+
+
+def test_start_runs_work_and_records_result() -> None:
+    runner = TaskRunner()
+    finished = threading.Event()
+
+    def work(progress: ProgressFn) -> dict:
+        progress(1, 2, "半程")
+        return {"days": 3}
+
+    runner.start("records", work, on_finished=finished.set)
+
+    status = _wait_state(runner, "records", "done")
+    assert status["result"] == {"days": 3}
+    assert finished.wait(1)
+    assert runner.is_running("records") is False
+    assert runner.status("records")["state"] == "done"
+
+
+def test_same_key_cannot_run_twice() -> None:
+    runner = TaskRunner()
+    gate = threading.Event()
+    runner.start("records", lambda progress: gate.wait(1) and {"ok": True})
+
+    with pytest.raises(TaskBusy):
+        runner.start("records", lambda progress: {"ok": True})
+
+    gate.set()
+    assert _wait_state(runner, "records", "done")["result"] == {"ok": True}
+
+
+def test_failure_is_captured_in_status() -> None:
+    runner = TaskRunner()
+
+    def boom(progress: ProgressFn) -> dict:
+        raise RuntimeError("数据库被锁")
+
+    runner.start("core", boom)
+
+    status = _wait_state(runner, "core", "failed")
+    assert status["error"] == "数据库被锁"
+    assert runner.status("unknown") == {"state": "idle"}
 ```
 
 <a id="file-backend-tests-test-bootstrap-py"></a>
@@ -12525,6 +12647,48 @@ def test_attach_forward_fills_missing_close() -> None:
     # 缺失收盘不产生 NaN 断层, 预热完成后 MACD 仍连续
     assert enriched[macd.MIN_BARS]["hist"] is not None
     assert enriched[-1]["dif"] is not None
+```
+
+<a id="file-backend-tests-test-ranks-py"></a>
+
+#### `backend/tests/test_ranks.py`
+
+```python
+"""截面秩: 并列取平均、乱序输入与小样本口径。"""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from services.scoring.core.score import rank_z
+from services.scoring.ranks import average_ranks
+
+
+def test_average_ranks_ties_share_mean_rank() -> None:
+    assert average_ranks([10.0, 20.0, 20.0, 30.0]) == [1.0, 2.5, 2.5, 4.0]
+
+
+def test_average_ranks_follows_value_order() -> None:
+    assert average_ranks([3.0, 1.0, 2.0]) == [3.0, 1.0, 2.0]
+
+
+def test_rank_z_is_monotone_and_neutral_for_missing() -> None:
+    values = [math.nan] + [float(i) for i in range(20)]
+
+    z = rank_z(values)
+
+    assert z[0] == 0.0
+    assert z[1] < z[20]
+    assert min(z[1:]) >= -1.0
+    assert max(z[1:]) <= 1.0
+
+
+def test_rank_z_centre_is_zero() -> None:
+    z = rank_z([float(i) for i in range(21)])
+
+    assert z[10] == pytest.approx(0.0)
 ```
 
 <a id="file-backend-tests-test-realtime-py"></a>
@@ -15548,9 +15712,9 @@ export default function HistoryTable({ rows }: Props) {
 import { Card, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import type { LiveHeldPick, RealtimeQuote } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
+import { codeColumn, nameColumn } from './linkColumns';
 import { quoteColumns } from './quoteColumns';
 
 interface Props {
@@ -15580,17 +15744,8 @@ export default function HoldingCard({ held, targetCodes, nodeLabel, quotes, rank
   }, [held, quotes]);
 
   const columns: ColumnsType<LiveHeldPick> = [
-    {
-      title: '代码',
-      dataIndex: 'code',
-      width: 84,
-      render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-    },
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (name: string | null, row) => <Link to={`/etf/${row.code}`}>{name ?? row.code}</Link>,
-    },
+    codeColumn<LiveHeldPick>(),
+    nameColumn<LiveHeldPick>(),
     {
       title: rankBounds ? (
         <Tooltip title="节点时排名 → 今日排名（盘中为实时, 收盘后为收盘快照）。跌出缓冲带下次节点会被换出; 今日走弱时重点看这一列">
@@ -15767,12 +15922,12 @@ export default function LiveKlinePanel({
 ```tsx
 import { Alert, Card, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { Link } from 'react-router-dom';
 import type { DailyNodeDetail, DailyNodePick } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import { ActionTag } from './actionTag';
 import ExpandedKline from './ExpandedKline';
 import FactorBreakdown from './FactorBreakdown';
+import { codeColumn, nameColumn } from './linkColumns';
 import { ruleVersionLabel } from './ruleLabel';
 
 interface Props {
@@ -15782,17 +15937,8 @@ interface Props {
 }
 
 const holdingColumns: ColumnsType<DailyNodePick> = [
-  {
-    title: '代码',
-    dataIndex: 'code',
-    width: 86,
-    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-  },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    render: (_: string | null, row) => <Link to={`/etf/${row.code}`}>{row.name ?? row.code}</Link>,
-  },
+  codeColumn<DailyNodePick>(86),
+  nameColumn<DailyNodePick>(),
   { title: '主题', dataIndex: 'theme', width: 96, render: (v: string | null) => v ?? '—' },
   {
     title: '排名',
@@ -15822,17 +15968,8 @@ const rankedColumns: ColumnsType<DailyNodePick> = [
     width: 70,
     render: (_, row) => <Tag color={row.core_rank <= 5 ? 'gold' : 'default'}>{row.core_rank}</Tag>,
   },
-  {
-    title: '代码',
-    dataIndex: 'code',
-    width: 90,
-    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-  },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    render: (_: string | null, row) => <Link to={`/etf/${row.code}`}>{row.name ?? row.code}</Link>,
-  },
+  codeColumn<DailyNodePick>(90),
+  nameColumn<DailyNodePick>(),
   { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
   { title: '策略分', width: 92, align: 'right', render: (_, row) => fmtNum(row.core_score) },
   { title: '动作', width: 104, render: (_, row) => (row.action === 'rank' ? '—' : <ActionTag action={row.action} />) },
@@ -16461,9 +16598,9 @@ export default function SummaryCards({ day }: Props) {
 import { Card, Input, Segmented, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import type { DailyHoldingSpell } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
+import { codeColumn, nameColumn } from './linkColumns';
 
 interface Props {
   spells: DailyHoldingSpell[];
@@ -16473,19 +16610,8 @@ interface Props {
 type Scope = 'all' | 'holding';
 
 const columns: ColumnsType<DailyHoldingSpell> = [
-  {
-    title: '代码',
-    dataIndex: 'code',
-    width: 86,
-    fixed: 'left',
-    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-  },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    width: 130,
-    render: (_: string | null, row) => <Link to={`/etf/${row.code}`}>{row.name ?? row.code}</Link>,
-  },
+  codeColumn<DailyHoldingSpell>(86, 'left'),
+  nameColumn<DailyHoldingSpell>(130),
   { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
   { title: '买入节点', dataIndex: 'entry', width: 110 },
   {
@@ -16658,7 +16784,7 @@ export default function TodayPanel() {
     [closeRanked],
   );
 
-  const picks = liveOn ? (live.data?.picks?.core ?? []) : [];
+  const picks = useMemo(() => (liveOn ? (live.data?.picks?.core ?? []) : []), [liveOn, live.data]);
   const held: LiveHeldPick[] = useMemo(
     () =>
       liveOn
@@ -16797,9 +16923,9 @@ export default function TodayPanel() {
 import { Card, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import type { LiveHeldPick, RealtimeQuote, TodayTopPick } from '../../api/types';
 import { fmtSignedPct, returnColor } from '../common/format';
+import { codeColumn, nameColumn } from './linkColumns';
 import { quoteColumns } from './quoteColumns';
 import { HOLD_BUFFER_RANK, HOLD_TOP, TODAY_TOP_N } from './rankBounds';
 
@@ -16863,17 +16989,8 @@ export default function TopRankCard({
         </Tag>
       ),
     },
-    {
-      title: '代码',
-      dataIndex: 'code',
-      width: 84,
-      render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-    },
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (name: string | null, row) => <Link to={`/etf/${row.code}`}>{name ?? row.code}</Link>,
-    },
+    codeColumn<TodayTopPick>(),
+    nameColumn<TodayTopPick>(),
     ...quoteColumns<TodayTopPick>(quotes),
     {
       title: (
@@ -17359,6 +17476,44 @@ export function buildGatedOption(window: DailyWindow): EChartsOption {
 }
 ```
 
+<a id="file-frontend-src-components-daily-linkcolumns-tsx"></a>
+
+#### `frontend/src/components/daily/linkColumns.tsx`
+
+```tsx
+import type { ColumnsType } from 'antd/es/table';
+import { Link } from 'react-router-dom';
+
+interface Linked {
+  code: string;
+  name?: string | null;
+}
+
+/**
+ * 代码/名称两列在日度复盘的多个表格里重复出现, 统一在这里生成:
+ * 宽度按各表需要传入, 链接目标始终是标的详情页。
+ */
+export function codeColumn<T extends { code: string }>(width = 84, fixed?: 'left'): ColumnsType<T>[number] {
+  return {
+    title: '代码',
+    dataIndex: 'code',
+    width,
+    ...(fixed ? { fixed } : {}),
+    render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
+  };
+}
+
+/** 名称缺失时回退显示代码, 避免表格出现空白单元格。 */
+export function nameColumn<T extends Linked>(width?: number): ColumnsType<T>[number] {
+  return {
+    title: '名称',
+    dataIndex: 'name',
+    ...(width ? { width } : {}),
+    render: (name: string | null | undefined, row: T) => <Link to={`/etf/${row.code}`}>{name ?? row.code}</Link>,
+  };
+}
+```
+
 <a id="file-frontend-src-components-daily-quotecolumns-tsx"></a>
 
 #### `frontend/src/components/daily/quoteColumns.tsx`
@@ -17435,6 +17590,7 @@ import { Link } from 'react-router-dom';
 import type { DailyScreenRow } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import { fmtContrib, fmtValue, fmtWeight, type FactorSpec } from './factorFormat';
+import { codeColumn } from './linkColumns';
 
 const STAGE_COLOR: Record<string, string> = {
   non_equity: 'default',
@@ -17533,12 +17689,7 @@ export function buildScreenColumns(
           },
         ]
       : []),
-    {
-      title: '代码',
-      dataIndex: 'code',
-      width: 84,
-      render: (code: string) => <Link to={`/etf/${code}`}>{code}</Link>,
-    },
+    codeColumn<DailyScreenRow>(),
     {
       title: '名称 / 筛选状态',
       dataIndex: 'name',
@@ -18475,4 +18626,3 @@ export default function Jobs() {
   );
 }
 ```
-
