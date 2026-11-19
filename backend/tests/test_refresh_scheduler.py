@@ -171,3 +171,27 @@ def test_warm_screen_reports_and_swallows_failure(monkeypatch: pytest.MonkeyPatc
 
     assert events[0] == ("screen", f"预热 {NODE_DAYS[-1]} 筛选快照")
     assert "预热失败" in (events[-1][1] or "")
+
+
+def test_tick_yields_to_running_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """一键准备运行期间自动链让路; 结束后同一槽位仍会补跑。"""
+    from ops import bootstrap
+
+    scheduler._DONE["shares"] = "2026-11-18"  # noqa: SLF001
+    calls: list[str] = []
+
+    def fake_chain(slot: str) -> dict:
+        calls.append(slot)
+        return {}
+
+    monkeypatch.setattr(scheduler, "run_chain", fake_chain)
+    monkeypatch.setattr(bootstrap, "status", lambda: {"state": "running"})
+
+    scheduler._tick(_at(19, 0))
+
+    assert calls == []
+
+    monkeypatch.setattr(bootstrap, "status", lambda: {"state": "idle"})
+    scheduler._tick(_at(19, 0))
+
+    assert calls == ["close"]

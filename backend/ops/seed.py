@@ -49,6 +49,23 @@ def _has_rows(conn: sqlite3.Connection, table: str) -> bool:
     return conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None
 
 
+def _missing_files(conn: sqlite3.Connection, info: dict[str, Any]) -> list[str]:
+    """清单里仍需装载却缺失的快照文件。
+
+    只检查库内还没有数据的表: 已有数据的表本来就会跳过, 缺文件不影响它。
+    文档/仓库只带 manifest 而没带 gzip 时(例如从文档还原的代码库), 这里返回非空,
+    调用方降级为在线全量拉取, 而不是在装载第一张表时抛 FileNotFoundError。
+    """
+    missing: list[str] = []
+    for table in TABLES:
+        meta = info["tables"].get(table)
+        if not meta or _has_rows(conn, table):
+            continue
+        if not (SEED_DIR / meta["file"]).is_file():
+            missing.append(meta["file"])
+    return missing
+
+
 def _convert(raw: str, decl: str) -> Any:
     if raw == "":
         return None
@@ -97,6 +114,9 @@ def restore(conn: sqlite3.Connection, on_rows: RowReport | None = None) -> dict[
         return {"skipped": "代码库未附带预热快照, 改为在线全量拉取"}
     core_store.ensure_schema(conn)
     daily_store.ensure_schema(conn)
+    missing = _missing_files(conn, m)
+    if missing:
+        return {"skipped": f"快照文件缺失({len(missing)} 个), 改为在线全量拉取"}
     restored: dict[str, int] = {}
     for table in TABLES:
         info = m["tables"].get(table)

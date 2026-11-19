@@ -103,7 +103,7 @@ npm run dev
 
 | 阶段 | key | 做什么 | 大致耗时 |
 |---|---|---|---|
-| 预热快照 | `seed` | 把 `backend/seed/*.csv.gz` 装进空库（库内有数据的表自动跳过） | 数十秒 |
+| 预热快照 | `seed` | 把 `backend/seed/*.csv.gz` 装进空库（库内有数据的表自动跳过）；只有 manifest 没有 gz 时自动改在线全量 | 数十秒 |
 | ETF 清单 | `etf_list` | 拉全市场 ETF，写入 `etfs` | 秒级 |
 | 交易日历 | `calendar` | 拉 A 股全部交易日，覆盖 `trade_calendar` | 秒级 |
 | 日线行情 | `daily` | 逐只补日 K（快照之后增量 / 缺失全历史），前复权 | 秒级~数十分钟 |
@@ -197,6 +197,7 @@ MAX_ATTEMPTS_PER_SLOT = 3      # 单槽位每晚最多 3 次
 - 周末跳过行情链；**周六 00:20 的份额槽位照常跑**（周五份额周六凌晨才发布）。
 - 失败不标记完成，冷却 30 分钟后重试；3 次仍失败则放弃当晚，下一槽位的链会自然补上。
 - 主链全程受请求级全局节流，正常约 10 分钟。
+- 「一键准备」运行期间自动链让路（避免两套全量拉取并发）；准备结束后未完成的槽位仍会按增量补跑。
 - 状态通过 `GET /api/data/scheduler` 暴露：`state/slot/stage/signal_date/started_at/finished_at/detail/next_run/done`。
 
 ### 3.3 收盘主链 `close_chain`（`ops/refresh_chain.py`）
@@ -939,7 +940,8 @@ kept = [已持有 c 且 rank(c) < HOLD_BUFFER_RANK][:HOLD_TOP]   # 最多 5 个�
 - 共 11 张表：7 张原始表 + 4 张派生表（`fitted_daily_screen` 不进快照，按需重算）；
 - **目标表已有数据就整表跳过**，因此重复执行安全；
 - 按 `PRAGMA table_info` 的声明类型转换数值，避免 REAL 被写成文本（否则排序退化为字符串比较）；
-- 派生表按 `signal_date <= cutoff` 截断，未来日期的空结算行不分发（否则增量重算会从日历末尾起算）。
+- 派生表按 `signal_date <= cutoff` 截断，未来日期的空结算行不分发（否则增量重算会从日历末尾起算）；
+- 清单存在但 gzip 文件缺失（例如从文档还原的代码库）时，装载直接降级为在线全量拉取，不抛 `FileNotFoundError`。
 
 ### 10.2 重新生成快照
 
@@ -1106,7 +1108,7 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 
 ## 14. 全量源码附录
 
-> 本节把仓库内全部**手写源码与配置**逐字收录，共 164 个文件、16116 行，与第 4 节的逐文件职责表一一对应（后者讲"为什么这么拆"，本节给"原文是什么"）。
+> 本节把仓库内全部**手写源码与配置**逐字收录，共 164 个文件、16192 行，与第 4 节的逐文件职责表一一对应（后者讲"为什么这么拆"，本节给"原文是什么"）。
 >
 > 收录范围：`git ls-files` 中的全部文本文件，包含后端 `backend/`（含 `tests/`）、前端 `frontend/src/`、前端构建配置与仓库根 `.gitignore`。
 >
@@ -1164,8 +1166,8 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/ops/core_backfill.py`](#file-backend-ops-core-backfill-py) — 186 行
 - [`backend/ops/jobs.py`](#file-backend-ops-jobs-py) — 264 行
 - [`backend/ops/refresh_chain.py`](#file-backend-ops-refresh-chain-py) — 232 行
-- [`backend/ops/scheduler.py`](#file-backend-ops-scheduler-py) — 175 行
-- [`backend/ops/seed.py`](#file-backend-ops-seed-py) — 139 行
+- [`backend/ops/scheduler.py`](#file-backend-ops-scheduler-py) — 188 行
+- [`backend/ops/seed.py`](#file-backend-ops-seed-py) — 159 行
 
 **后端 · 计算服务 backend/services/**（23）
 
@@ -1251,8 +1253,8 @@ curl -X POST http://127.0.0.1:8003/api/dailypick/rebuild \
 - [`backend/tests/test_macd.py`](#file-backend-tests-test-macd-py) — 115 行
 - [`backend/tests/test_ranks.py`](#file-backend-tests-test-ranks-py) — 35 行
 - [`backend/tests/test_realtime.py`](#file-backend-tests-test-realtime-py) — 168 行
-- [`backend/tests/test_refresh_scheduler.py`](#file-backend-tests-test-refresh-scheduler-py) — 173 行
-- [`backend/tests/test_seed.py`](#file-backend-tests-test-seed-py) — 133 行
+- [`backend/tests/test_refresh_scheduler.py`](#file-backend-tests-test-refresh-scheduler-py) — 197 行
+- [`backend/tests/test_seed.py`](#file-backend-tests-test-seed-py) — 152 行
 - [`backend/tests/test_store.py`](#file-backend-tests-test-store-py) — 55 行
 
 **前端 · 入口与构建配置**（5）
@@ -4110,8 +4112,21 @@ def _mark_done(slot: str, today: str) -> None:
         _DONE[slot] = today
 
 
+def _manual_bootstrap_running() -> bool:
+    """手动「一键准备」是空库初始化/全量补数的权威入口, 运行期间自动链让路。
+
+    两套全量拉取并发会重复请求并放大限流风险; 让路不丢事: 准备结束后下一个 tick
+    仍会发现槽位未完成, 自动链再按增量补一遍即可。
+    """
+    from ops import bootstrap  # 延迟导入: 页面域反向依赖调度器, 模块级导入容易成环
+
+    return bool(bootstrap.status()["state"] == "running")
+
+
 def _tick(now: datetime) -> None:
     _set(next_run=_next_run(now))
+    if _manual_bootstrap_running():
+        return
     slot = _due_slot(now)
     if slot is None:
         return
@@ -4213,6 +4228,23 @@ def _has_rows(conn: sqlite3.Connection, table: str) -> bool:
     return conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None
 
 
+def _missing_files(conn: sqlite3.Connection, info: dict[str, Any]) -> list[str]:
+    """清单里仍需装载却缺失的快照文件。
+
+    只检查库内还没有数据的表: 已有数据的表本来就会跳过, 缺文件不影响它。
+    文档/仓库只带 manifest 而没带 gzip 时(例如从文档还原的代码库), 这里返回非空,
+    调用方降级为在线全量拉取, 而不是在装载第一张表时抛 FileNotFoundError。
+    """
+    missing: list[str] = []
+    for table in TABLES:
+        meta = info["tables"].get(table)
+        if not meta or _has_rows(conn, table):
+            continue
+        if not (SEED_DIR / meta["file"]).is_file():
+            missing.append(meta["file"])
+    return missing
+
+
 def _convert(raw: str, decl: str) -> Any:
     if raw == "":
         return None
@@ -4261,6 +4293,9 @@ def restore(conn: sqlite3.Connection, on_rows: RowReport | None = None) -> dict[
         return {"skipped": "代码库未附带预热快照, 改为在线全量拉取"}
     core_store.ensure_schema(conn)
     daily_store.ensure_schema(conn)
+    missing = _missing_files(conn, m)
+    if missing:
+        return {"skipped": f"快照文件缺失({len(missing)} 个), 改为在线全量拉取"}
     restored: dict[str, int] = {}
     for table in TABLES:
         info = m["tables"].get(table)
@@ -13044,6 +13079,30 @@ def test_warm_screen_reports_and_swallows_failure(monkeypatch: pytest.MonkeyPatc
 
     assert events[0] == ("screen", f"预热 {NODE_DAYS[-1]} 筛选快照")
     assert "预热失败" in (events[-1][1] or "")
+
+
+def test_tick_yields_to_running_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """一键准备运行期间自动链让路; 结束后同一槽位仍会补跑。"""
+    from ops import bootstrap
+
+    scheduler._DONE["shares"] = "2026-11-18"  # noqa: SLF001
+    calls: list[str] = []
+
+    def fake_chain(slot: str) -> dict:
+        calls.append(slot)
+        return {}
+
+    monkeypatch.setattr(scheduler, "run_chain", fake_chain)
+    monkeypatch.setattr(bootstrap, "status", lambda: {"state": "running"})
+
+    scheduler._tick(_at(19, 0))
+
+    assert calls == []
+
+    monkeypatch.setattr(bootstrap, "status", lambda: {"state": "idle"})
+    scheduler._tick(_at(19, 0))
+
+    assert calls == ["close"]
 ```
 
 <a id="file-backend-tests-test-seed-py"></a>
@@ -13184,6 +13243,25 @@ def test_manifest_reports_table_rows(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert info["tables"]["fitted_daily_pick"]["rows"] == 1
     assert info["derived_cutoff"] == "2026-11-18"
     assert "columns" in info["tables"]["etf_daily"]
+
+
+def test_restore_degrades_when_snapshot_files_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """只带 manifest 没带 gzip(从文档还原的代码库): 降级在线拉取, 不能抛 FileNotFoundError。"""
+    out = _built(tmp_path, monkeypatch)
+    (out / "etf_daily.csv.gz").unlink()
+    conn = _target(tmp_path / "target.db")
+    result = seed.restore(conn)
+    assert result["skipped"] == "快照文件缺失(1 个), 改为在线全量拉取"
+    assert conn.execute("SELECT COUNT(*) FROM etfs").fetchone()[0] == 0
+
+
+def test_missing_snapshot_files_ignored_for_tables_with_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = _built(tmp_path, monkeypatch)
+    conn = _target(tmp_path / "target.db")
+    seed.restore(conn)
+    (out / "etf_daily.csv.gz").unlink()
+    again = seed.restore(conn)
+    assert again["skipped"] == "库内已有数据, 无需装载快照"
 ```
 
 <a id="file-backend-tests-test-store-py"></a>

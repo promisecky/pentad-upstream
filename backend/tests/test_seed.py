@@ -131,3 +131,22 @@ def test_manifest_reports_table_rows(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert info["tables"]["fitted_daily_pick"]["rows"] == 1
     assert info["derived_cutoff"] == "2026-11-18"
     assert "columns" in info["tables"]["etf_daily"]
+
+
+def test_restore_degrades_when_snapshot_files_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """只带 manifest 没带 gzip(从文档还原的代码库): 降级在线拉取, 不能抛 FileNotFoundError。"""
+    out = _built(tmp_path, monkeypatch)
+    (out / "etf_daily.csv.gz").unlink()
+    conn = _target(tmp_path / "target.db")
+    result = seed.restore(conn)
+    assert result["skipped"] == "快照文件缺失(1 个), 改为在线全量拉取"
+    assert conn.execute("SELECT COUNT(*) FROM etfs").fetchone()[0] == 0
+
+
+def test_missing_snapshot_files_ignored_for_tables_with_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = _built(tmp_path, monkeypatch)
+    conn = _target(tmp_path / "target.db")
+    seed.restore(conn)
+    (out / "etf_daily.csv.gz").unlink()
+    again = seed.restore(conn)
+    assert again["skipped"] == "库内已有数据, 无需装载快照"

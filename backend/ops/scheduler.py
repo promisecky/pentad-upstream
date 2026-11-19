@@ -128,8 +128,21 @@ def _mark_done(slot: str, today: str) -> None:
         _DONE[slot] = today
 
 
+def _manual_bootstrap_running() -> bool:
+    """手动「一键准备」是空库初始化/全量补数的权威入口, 运行期间自动链让路。
+
+    两套全量拉取并发会重复请求并放大限流风险; 让路不丢事: 准备结束后下一个 tick
+    仍会发现槽位未完成, 自动链再按增量补一遍即可。
+    """
+    from ops import bootstrap  # 延迟导入: 页面域反向依赖调度器, 模块级导入容易成环
+
+    return bool(bootstrap.status()["state"] == "running")
+
+
 def _tick(now: datetime) -> None:
     _set(next_run=_next_run(now))
+    if _manual_bootstrap_running():
+        return
     slot = _due_slot(now)
     if slot is None:
         return
