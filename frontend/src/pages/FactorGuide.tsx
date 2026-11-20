@@ -4,7 +4,7 @@ import FactorPanel from '../components/daily/FactorPanel';
 const PIPELINE = [
   { title: '取数', description: '只读 ≤ 信号日 T 的日K、份额与指数' },
   { title: '漏斗', description: '指数型股票 → A股 → ≥62根K线 → 有份额 → 规模≥2亿' },
-  { title: '评分', description: '8 因子当日截面 rank_z 加权求和' },
+  { title: '评分', description: '启用因子当日截面 rank_z 加权求和' },
   { title: '换仓', description: '每 5 个交易日一个节点；前 15 名内继续持有' },
   { title: '结算', description: '周四收盘卖、周五开盘买卖，日度按 T+1 收盘跟踪' },
 ];
@@ -62,7 +62,7 @@ export default function FactorGuide() {
         description={
           <Space direction="vertical" size={2}>
             <span>· 2015-2017 年候选池常低于 20 只，rank_z 会全员归零，这三年不作为有效样本；回测从 2018 起。</span>
-            <span>· 8 因子权重在 2022-2026 上固定，2018-2021 只能算伪样本外。</span>
+            <span>· 当前策略分为 6 因子；权重在 2022-2026 上固定，2018-2021 只能算伪样本外。</span>
             <span>· 年化单边换手约 25 倍；扣 10-20bp 成本后年化约 13-16%，未计冲击成本。</span>
             <span>· 容量受持仓 ETF 流动性硬约束（保守估计百万级）；放大规模前必须先加流动性过滤。</span>
           </Space>

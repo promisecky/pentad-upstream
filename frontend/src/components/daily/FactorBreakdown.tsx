@@ -34,7 +34,7 @@ interface Props {
   scored?: number | null;
 }
 
-/** 策略分构成: 8 因子原始值 → 截面分位 → 权重 → 贡献, 命中高位高波时另附扣分行。 */
+/** 策略分构成: 6 因子原始值 → 截面分位 → 权重 → 贡献, 命中高位高波时另附扣分行。 */
 export default function FactorBreakdown({ factors, total, date, scored }: Props) {
   if (!factors || factors.length === 0) {
     return <Typography.Text type="secondary">该记录没有因子拆解(旧节点需重新回填)。</Typography.Text>;

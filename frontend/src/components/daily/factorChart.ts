@@ -41,10 +41,6 @@ export function buildPriceOption(meta: FactorMeta, bars: KlineBar[], interactive
     lines.push({ yAxis: base.close, lineStyle: { color: MARK, type: 'dashed', width: 1 }, label: { formatter: `20日前 ${(base.close as number).toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 9 } });
     areas.push([{ xAxis: win[0].date, itemStyle: { color: 'rgba(22,119,255,0.06)' } }, { xAxis: win[win.length - 1].date, label: { show: true, formatter: '近20日', position: 'insideTop', color: MARK, fontSize: 9 } }]);
   }
-  if (meta.key === 'vol20' && shown.length >= 20) {
-    const win = shown.slice(-20);
-    areas.push([{ xAxis: win[0].date, itemStyle: { color: 'rgba(22,119,255,0.08)' } }, { xAxis: win[win.length - 1].date, label: { show: true, formatter: '近20日波动窗口', position: 'insideTop', color: MARK, fontSize: 9 } }]);
-  }
   if (meta.key === 'r250' && shown.length >= 251) {
     const base = shown[shown.length - 251];
     const win = shown.slice(-251);
@@ -162,7 +158,7 @@ export function buildMacdOption(meta: FactorMeta, bars: KlineBar[], compact = fa
   const markLines: Record<string, unknown>[] = [
     { yAxis: 0, lineStyle: { color: '#bfbfbf', type: 'dashed' }, label: { show: false } },
   ];
-  if ((meta.key === 'hist_norm' || meta.key === 'zero_cross_age') && cross) {
+  if (meta.key === 'zero_cross_age' && cross) {
     markLines.push({ xAxis: cross, lineStyle: { color: MARK, type: 'dashed' }, label: { formatter: '穿轴', color: MARK, fontSize: 8 } });
   }
   return {
@@ -198,61 +194,5 @@ export function buildMacdOption(meta: FactorMeta, bars: KlineBar[], compact = fa
             style: { text: cross ? `最近穿轴 ${cross}` : '60 根内未穿轴', fontSize: 9, fill: cross ? MARK : MUTED },
           },
         ],
-  } as EChartsOption;
-}
-
-/** 20 日滚动年化波动率: vol20 因子的主图。 */
-export function buildVolatilityOption(bars: KlineBar[]): EChartsOption {
-  const valid = validBars(bars);
-  if (valid.length < 22) return emptyChart();
-  const shown = valid.slice(-90);
-  const closes = shown.map((b) => b.close as number);
-  const dates = shown.map((b) => b.date);
-  const vols = closes.map((_, i) => {
-    if (i < 20) return null;
-    const rets: number[] = [];
-    for (let j = i - 19; j <= i; j += 1) rets.push(closes[j] / closes[j - 1] - 1);
-    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-    const sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / rets.length);
-    return sd * Math.sqrt(252);
-  });
-  const latest = [...vols].reverse().find((v): v is number => v != null) ?? null;
-  return {
-    animation: false,
-    tooltip: { trigger: 'axis', valueFormatter: (v) => `${(Number(v) * 100).toFixed(1)}%` },
-    grid: { left: 46, right: 18, top: 18, bottom: 30 },
-    xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 9, hideOverlap: true } },
-    yAxis: {
-      min: 0,
-      max: 0.5,
-      interval: 0.1,
-      name: '年化波动率',
-      nameTextStyle: { fontSize: 9, color: MUTED },
-      axisLabel: { fontSize: 9, formatter: (v: number) => `${(v * 100).toFixed(0)}%` },
-    },
-    series: [
-      {
-        type: 'line',
-        name: '20日年化波动',
-        data: vols,
-        showSymbol: false,
-        lineStyle: { width: 1.8, color: MARK },
-        areaStyle: { color: 'rgba(22,119,255,0.10)' },
-        markLine: {
-          silent: true,
-          symbol: 'none',
-          data: [
-            { yAxis: 0.45, lineStyle: { color: DOWN, type: 'dashed' }, label: { formatter: '45% 高位阈值', color: DOWN, fontSize: 9, position: 'insideEndTop' } },
-          ],
-        },
-        markPoint: latest == null ? undefined : {
-          symbol: 'circle',
-          symbolSize: 7,
-          itemStyle: { color: MARK },
-          label: { formatter: `${(latest * 100).toFixed(1)}%`, color: MARK, fontSize: 9, position: 'top' },
-          data: [{ coord: [dates[vols.lastIndexOf(latest)], latest] }],
-        },
-      },
-    ],
   } as EChartsOption;
 }

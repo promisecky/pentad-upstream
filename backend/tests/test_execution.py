@@ -9,8 +9,8 @@ from pages.daily.review import execution
 
 def test_sell_at_splits_by_buffer_rank() -> None:
     assert execution.sell_at(None) == execution.SELL_CLOSE  # 掉出候选池, 收盘就能确定
-    assert execution.sell_at(15) == execution.SELL_CLOSE
-    assert execution.sell_at(14) == execution.SELL_OPEN
+    assert execution.sell_at(16) == execution.SELL_CLOSE
+    assert execution.sell_at(15) == execution.SELL_OPEN
 
 
 def test_legs_split_one_rebalance_into_four() -> None:

@@ -115,38 +115,33 @@ def _macd_inputs(n: int = 70, cross_at: int | None = None) -> tuple[Any, list[di
     return SimpleNamespace(labels=labels, dif=dif, dea=dea, hist=hist), bars, days[-1]
 
 
-def test_macd_shape_hist_norm_and_cross_age() -> None:
+def test_macd_shape_cross_age() -> None:
     window_pos = 57  # 观察窗第 58 根上穿 -> 距今 2 个交易日
     series, bars, signal = _macd_inputs(cross_at=70 - core.MACD_BARS + window_pos)
     out: dict[str, float] = {}
-    core._macd_shape(out, bars, series, signal, 0.2)
-    assert out["hist_norm"] == pytest.approx(0.002 / (0.2 / math.sqrt(252)))
+    core._macd_shape(out, series, signal)
     assert out["zero_cross_age"] == pytest.approx(2.0)
 
 
 def test_macd_shape_no_cross_reports_full_window() -> None:
     series, bars, signal = _macd_inputs()
     out: dict[str, float] = {}
-    core._macd_shape(out, bars, series, signal, 0.2)
+    core._macd_shape(out, series, signal)
     assert out["zero_cross_age"] == pytest.approx(float(core.MACD_BARS))
 
 
 def test_macd_shape_guards_missing_series_and_history() -> None:
     series, bars, signal = _macd_inputs()
     out: dict[str, float] = {}
-    core._macd_shape(out, bars, None, signal, 0.2)
+    core._macd_shape(out, None, signal)
     assert out == {}
-    core._macd_shape(out, bars, series, "1999-01-01", 0.2)
+    core._macd_shape(out, series, "1999-01-01")
     assert out == {}, "MACD 序列未覆盖信号日时不出值"
 
     short_series, short_bars, short_signal = _macd_inputs(n=core.MACD_BARS)
     out = {}
-    core._macd_shape(out, short_bars, short_series, short_signal, 0.2)
+    core._macd_shape(out, short_series, short_signal)
     assert out == {}, "不足一个观察窗不参与打分"
-
-    out = {}
-    core._macd_shape(out, bars, series, signal, 0.0)
-    assert out == {}, "无波动率无法归一"
 
 
 # ---------------------------------------------------------------- describe
@@ -178,7 +173,6 @@ def test_describe_z20_and_flow_guards() -> None:
     assert out["r250"] == pytest.approx(0.2)
     assert math.isnan(out["amount_z_60"]), "成交额无波动时不给分, 由 rank_z 转中性"
     assert math.isnan(out["flow_z_60"]), "份额增长率无波动时不给分"
-    assert math.isnan(out["hist_norm"]), "无 MACD 序列时不参与"
 
 
 def test_describe_flow_z_with_varying_shares() -> None:

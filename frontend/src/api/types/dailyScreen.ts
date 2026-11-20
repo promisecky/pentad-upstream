@@ -39,7 +39,7 @@ export interface DailyScreenRow {
   core8_score: number | null;
   /** 所属换仓节点日收盘价: 「节点涨跌」的统一基准(信号日当天即节点日时等于当日收盘)。 */
   node_close?: number | null;
-  /** 策略分 8 因子拆解(仅在评分池内)。 */
+  /** 策略分 6 因子拆解(仅在评分池内)。 */
   core_factors: CoreFactor[] | null;
   reason: DailyScreenReason | null;
   reason_text: string | null;
@@ -71,7 +71,7 @@ export interface DailyCorePick {
   action: 'hold' | 'buy' | 'sell' | 'rank';
   /** 换仓节点日收盘价: 持仓期涨跌幅基准。 */
   node_close?: number | null;
-  /** 换仓当日的 8 因子拆解; 旧节点重算前为 null。 */
+  /** 换仓当日的 6 因子拆解; 旧节点重算前为 null。 */
   factors: CoreFactor[] | null;
 }
 

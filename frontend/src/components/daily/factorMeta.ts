@@ -1,12 +1,10 @@
-/** 策略分 8 因子的展示元数据: 与 services/scoring/core/score.py 的 CORE_WEIGHTS 保持一致。 */
+/** 策略分 6 因子的展示元数据: 与 services/scoring/core/score.py 的 CORE_WEIGHTS 保持一致。 */
 export type FactorKey =
   | 'dd60'
   | 'z20'
   | 'r250'
-  | 'vol20'
   | 'flow_z_60'
   | 'amount_z_60'
-  | 'hist_norm'
   | 'zero_cross_age';
 
 export type FactorChart = 'price60' | 'price20' | 'price250' | 'returns' | 'shares' | 'amount' | 'macd';
@@ -95,28 +93,6 @@ export const FACTORS: FactorMeta[] = [
     relation: '与 z20 互补（短/长）；与 dd60 同向但口径不同；三者同时为正，才是比较完整的趋势确认。',
   },
   {
-    key: 'vol20',
-    label: '20日年化波动',
-    weight: -0.15,
-    direction: '反向',
-    chart: 'returns',
-    formula: '近 20 个日收益标准差 × √252',
-    window: '近 20 个日收益',
-    desc: '权重为负，波动越低越加分。45% 以上还会叠加“高位高波”扣分（另算）。',
-    why: '低波动异象：高波动 ETF 回撤更深、持有体验更差；负权重把风险预算往低波倾斜，并与“高位高波”扣分配合，控制尾部风险。',
-    read: [
-      '年化波动 10% 算低，80% 算极高；半导体设备这类主题 ETF 常见 70-100%。',
-      'z=−0.9 表示原始波动率在全池最低约 5%；权重 −0.15 → 贡献 +0.135（负负得正）。',
-      '图中柱是近 60 个日收益，虚线是近 20 日 ±1σ；柱子越分散，波动越高。',
-    ],
-    caveat: [
-      '单边暴涨时低波会跑输；波动率有聚集性，昨天低波不代表明天低波。',
-      '成交清淡的 ETF 可能因做市/停牌出现“假低波”；45% 以上另有高位高波扣分。',
-      '它同时出现在 z20 和 hist_norm 的分母里，高波会被多处惩罚，注意不要重复解读。',
-    ],
-    relation: '与 z20、hist_norm 共用波动率分母；与 dd60 组成“低位低波”组合，是策略偏防守的一端。',
-  },
-  {
     key: 'flow_z_60',
     label: '5日份额拥挤',
     weight: -0.15,
@@ -158,29 +134,7 @@ export const FACTORS: FactorMeta[] = [
       'ETF 做市、申赎、停牌半天都会干扰；放量可能是突破，也可能是出货。',
       '单看放量容易误判，要和价格方向、vol20、flow_z 一起看。',
     ],
-    relation: '与 flow_z、vol20 同属拥挤/情绪，三者同高时扣分叠加；与 hist_norm 可能矛盾（趋势强 vs 短期过热）。',
-  },
-  {
-    key: 'hist_norm',
-    label: 'MACD柱体强度',
-    weight: 0.1,
-    direction: '正向',
-    chart: 'macd',
-    formula: 'MACD柱体 / 收盘价 / (vol20/√252)',
-    window: '60 根 MACD 观察窗',
-    desc: '柱体先除以价格，再除以日波动。权重为正，红柱相对强度越高越加分。',
-    why: 'MACD 柱体衡量趋势动能；除以价格和日波动，使不同价格、不同波动的 ETF 可比；正柱扩张代表多头动能增强。',
-    read: [
-      'hist_norm=0.615 = 最新柱体相当于 0.615 个日波动；正柱越强越加分，负柱越深越扣分。',
-      'z=+0.92 → 贡献 +0.092；图中上格是 K 线，下格是 MACD 柱与 DIF/DEA。',
-      '柱体是“动能变化”，不是价格位置；要和 DIF/DEA 在水上还是水下一起看。',
-    ],
-    caveat: [
-      'MACD 滞后；震荡市金叉死叉频繁，柱体容易反复。',
-      '拆分/复权、停牌会影响柱体；不足 60 根观察窗时因子缺失。',
-      '柱体强不等于价格一定涨，尤其在放量滞涨时可能是背离。',
-    ],
-    relation: '与 zero_cross_age 同源（强度 vs 持续性）；与 z20、r250 同向；与 amount/flow 的“过热扣分”可能相反。',
+    relation: '与 flow_z 同属拥挤/情绪，二者同高时扣分叠加。',
   },
   {
     key: 'zero_cross_age',
@@ -202,7 +156,7 @@ export const FACTORS: FactorMeta[] = [
       '震荡市 age 频繁归零；60 根窗口以外的穿轴看不到；MACD 本身滞后。',
       '刚穿轴（age=0）在这个因子里是低分，和“刚金叉应该买”的直觉相反。',
     ],
-    relation: '与 hist_norm 一起看：强柱 + 大 age = 稳定上涨；弱柱 + 大 age = 持续下跌；与 r250 同向时趋势确认更强。',
+    relation: '与 r250 同向时趋势确认更强；不区分金叉/死叉，只看趋势是否稳定。',
   },
 ];
 

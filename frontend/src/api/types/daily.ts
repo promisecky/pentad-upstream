@@ -47,7 +47,7 @@ export interface PickReason {
   /** core8 持仓会带: 节点上的 core8 截面名次与分数。 */
   core8_rank?: number | null;
   core8_score?: number | null;
-  /** 策略分 8 因子拆解; 仅日度策略记录带。 */
+  /** 策略分 6 因子拆解; 仅日度策略记录带。 */
   core_factors?: CoreFactor[] | null;
   rank_r5: number | null;
   rank_r20: number | null;

@@ -1,11 +1,13 @@
 """core8 日频核心分 + 排名缓冲带: 每日评分, 每 5 个交易日换仓, 跌出前 15 才卖。
 
 核心认知(2022-01..2026-11, 236 个五日采样日, A股指数型-股票 + 规模≥2亿):
-- 15 个窗口描述子做岭回归定权没有样本外效果(扩张窗口 OOS 为负); 固定符号的 8 因子
+- 15 个窗口描述子做岭回归定权没有样本外效果(扩张窗口 OOS 为负); 固定符号的因子
   在 2022-2026 每年截面 IC 为正, 权重不随年份调整。
-- 因子方向: 深回撤(dd60)、短期超跌(z20)、长动量(r250)为正; 高波动、份额拥挤
-  (flow_z_60)与放量(amount_z_60)为负; MACD 柱体相对日波动(hist_norm)为正,
-  穿轴天数(zero_cross_age)为正。份额拥挤是"反向"因子: 净流入越多, 后续越弱。
+- 2026-11 最终修复: 删除 vol20 与 hist_norm 两个因子。前者 IC 不显著、低波五分位
+  长期跑输; 后者与 z20 截面相关约 0.55, 控制 z20 后边际贡献为负。当前策略分为 6 因子。
+- 因子方向: 深回撤(dd60)、短期超跌(z20)、长动量(r250)为正; 份额拥挤
+  (flow_z_60)与放量(amount_z_60)为负; 穿轴天数(zero_cross_age)为正。
+  份额拥挤是"反向"因子: 净流入越多, 后续越弱。
 - 5 日全换: 毛 11.8%/年、回撤 25.1%; 扣一跳价差 + 万1.5 佣金后净 6.8%、回撤 27.9%。
 - 排名缓冲带: 已持有名字跌出前 15 才卖, 每期换出 3.79/5 -> 2.90/5, 净 8.7%/年、
   回撤 25.3%; 毛收益同时从 68.5% 升到 74.1%, 不是单纯省成本。
@@ -43,13 +45,13 @@ CORE_ANCHOR = "2015-01-05"  # 换仓日网格锚点: 第 1/6/11... 个交易日;
 # 否则 fitted_core_* 里会并存两套网格的节点。周度层不受影响的原因是
 # weekly/records 以 min(节点日) 截断起点(2022-01-07)。
 CORE_WEIGHTS: dict[str, float] = {
+    # 2026-11 修复: vol20 与 hist_norm 已从因子列表中删除。
+    # 高波尾部风险仍由 high_vol_penalty 单独承担。
     "dd60": 0.20,
     "z20": 0.20,
     "r250": 0.10,
-    "vol20": -0.15,
     "flow_z_60": -0.15,
     "amount_z_60": -0.10,
-    "hist_norm": 0.10,
     "zero_cross_age": 0.10,
 }
 CORE_FEATURES: tuple[str, ...] = tuple(CORE_WEIGHTS)  # 顺序与权重表一致
@@ -57,20 +59,16 @@ FACTOR_LABELS: dict[str, str] = {
     "dd60": "60日回撤",
     "z20": "20日超跌",
     "r250": "250日动量",
-    "vol20": "20日年化波动",
     "flow_z_60": "5日份额拥挤",
     "amount_z_60": "5日放量",
-    "hist_norm": "MACD柱体强度",
     "zero_cross_age": "MACD穿轴天数",
 }
 FACTOR_KINDS: dict[str, str] = {  # 前端格式化用: pct 百分比 / num 纯数值 / days 天数
     "dd60": "pct",
     "z20": "num",
     "r250": "pct",
-    "vol20": "pct",
     "flow_z_60": "num",
     "amount_z_60": "num",
-    "hist_norm": "num",
     "zero_cross_age": "days",
 }
 MACD_BARS = 60  # 柱体形状与穿轴天数的观察窗
@@ -108,14 +106,9 @@ def rank_z(values: Sequence[float]) -> list[float]:
     return out
 
 
-def _macd_shape(
-    out: dict[str, float],
-    bars: Sequence[dict[str, Any]],
-    series: Any,
-    signal: str,
-    vol20: float,
-) -> None:
-    if series is None or not math.isfinite(vol20) or vol20 <= 0:
+def _macd_shape(out: dict[str, float], series: Any, signal: str) -> None:
+    """只保留穿轴年龄; MACD 柱体强度已从因子列表删除。"""
+    if series is None:
         return
     key = int(signal.replace("-", ""))
     labels = series.labels
@@ -123,20 +116,10 @@ def _macd_shape(
     if idx < MACD_BARS or idx >= len(labels) or labels[idx] != key:
         return
     lo = idx - MACD_BARS + 1
-    hist = [_finite(series.hist[i]) for i in range(lo, idx + 1)]
     dif = [_finite(series.dif[i]) for i in range(lo, idx + 1)]
     dea = [_finite(series.dea[i]) for i in range(lo, idx + 1)]
-    if any(not math.isfinite(v) for v in hist[-6:]) or any(not math.isfinite(v) for v in dif + dea):
+    if any(not math.isfinite(v) for v in dif + dea):
         return
-    dates = [_key_date(int(labels[i])) for i in range(lo, idx + 1)]
-    close_map = {b["date"]: float(b["close"]) for b in bars}
-    if any(d not in close_map for d in dates):
-        return
-    sig_d = vol20 / math.sqrt(252)
-    if sig_d <= 0:
-        return
-    hrel = [hist[i] / close_map[dates[i]] for i in range(MACD_BARS)]
-    out["hist_norm"] = hrel[-1] / sig_d
     age = float(MACD_BARS)
     for i in range(MACD_BARS - 1, 0, -1):
         if (dif[i] - dea[i] > 0) != (dif[i - 1] - dea[i - 1] > 0):
@@ -193,12 +176,12 @@ def describe(
         peak = max(float(b["close"]) for b in bars[-HIGH_POS_WINDOW:])
         if peak:
             out["dd250"] = float(bars[-1]["close"]) / peak - 1
-    _macd_shape(out, bars, series, signal, vol20)
+    _macd_shape(out, series, signal)
     return out
 
 
 def factor_rows(features: dict[str, float], z: dict[str, float]) -> list[dict[str, Any]]:
-    """单只标的的 8 因子拆解 + 命中时的扣分行, 供页面展示公式构成与合计。"""
+    """单只标的的 6 因子拆解 + 命中时的扣分行, 供页面展示公式构成与合计。"""
     out = []
     for name in CORE_FEATURES:
         value = _finite(features.get(name))
@@ -239,7 +222,7 @@ def score_rows(
     provider: macd_states.MacdStateProvider,
     signal: str,
 ) -> list[dict[str, Any]]:
-    """截面评分: 8 因子秩变换后按固定符号加权, 返回按分降序的行(附 core_rank)。"""
+    """截面评分: 6 因子秩变换后按固定符号加权, 返回按分降序的行(附 core_rank)。"""
     desc = {
         r["code"]: describe(
             r,

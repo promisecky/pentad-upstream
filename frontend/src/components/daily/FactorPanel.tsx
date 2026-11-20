@@ -6,7 +6,7 @@ import type { CoreFactor, DailyScreenRow, KlineBar, SharesPoint } from '../../ap
 import { useKline, useShares } from '../../hooks/useEtfs';
 import { useDailyDays, useDailyScreen } from '../../hooks/useDailyPick';
 import { fmtSignedNum, fmtSignedPct } from '../common/format';
-import { buildMacdOption, buildPriceOption, buildSharesOption, buildVolatilityOption, buildVolumeOption } from './factorChart';
+import { buildMacdOption, buildPriceOption, buildSharesOption, buildVolumeOption } from './factorChart';
 import { buildExample } from './factorExample';
 import { buildMockCase, mockZ } from './mockCases';
 import { FACTORS, FACTOR_BY_KEY, type FactorKey, type FactorMeta } from './factorMeta';
@@ -24,7 +24,8 @@ function initialFactor(): FactorKey {
 }
 
 function weightText(weight: number): string {
-  return `${weight > 0 ? '+' : '−'}${Math.abs(weight).toFixed(2)}`;
+  const sign = weight > 0 ? '+' : weight < 0 ? '−' : '';
+  return `${sign}${Math.abs(weight).toFixed(2)}`;
 }
 
 function mockHint(meta: FactorMeta, favorable: boolean): string {
@@ -32,10 +33,8 @@ function mockHint(meta: FactorMeta, favorable: boolean): string {
     dd60: ['贴近 60 日高点，回撤很浅', '深度回撤，离 60 日高点很远'],
     z20: ['20 日强势上行，风险调整后收益高', '20 日走弱，风险调整后收益为负'],
     r250: ['长期上行趋势', '长期下行趋势'],
-    vol20: ['低波动，走势平滑', '高波动，日内大起大落'],
     flow_z_60: ['份额持续流出，拥挤度低', '份额快速流入，拥挤度高'],
     amount_z_60: ['近期缩量，成交额低于 60 日均', '近期放量，成交额远高于 60 日均'],
-    hist_norm: ['MACD 红柱扩张，动能增强', 'MACD 绿柱加深，动能走弱'],
     zero_cross_age: ['长期未穿轴，趋势稳定', '频繁穿轴，趋势反复'],
   };
   return hints[meta.key]?.[favorable ? 0 : 1] ?? '';
@@ -43,7 +42,7 @@ function mockHint(meta: FactorMeta, favorable: boolean): string {
 
 function mockRawText(meta: FactorMeta, value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  if (meta.key === 'dd60' || meta.key === 'r250' || meta.key === 'vol20') return fmtSignedPct(value, 2);
+  if (meta.key === 'dd60' || meta.key === 'r250') return fmtSignedPct(value, 2);
   if (meta.key === 'zero_cross_age') return `${Math.round(value)} 天`;
   return fmtSignedNum(value, 3);
 }
@@ -59,10 +58,9 @@ interface CaseChartsProps {
 /** 只画当前因子真正依赖的那一张图, 不再把所有面板都堆上来。 */
 function CaseCharts({ meta, bars, shares, interactive = false, height }: CaseChartsProps) {
   const option = useMemo(() => {
-    if (meta.key === 'vol20') return buildVolatilityOption(bars);
     if (meta.key === 'flow_z_60') return buildSharesOption(meta, shares);
     if (meta.key === 'amount_z_60') return buildVolumeOption(meta, bars);
-    if (meta.key === 'hist_norm' || meta.key === 'zero_cross_age') return buildMacdOption(meta, bars);
+    if (meta.key === 'zero_cross_age') return buildMacdOption(meta, bars);
     return buildPriceOption(meta, bars, interactive);
   }, [meta, bars, shares, interactive]);
   return <ReactECharts option={option} style={{ height }} notMerge />;
@@ -166,11 +164,14 @@ export default function FactorPanel() {
       title: '权重',
       width: 66,
       align: 'right',
-      render: (_, r) => (
-        <Typography.Text type={r.meta.weight > 0 ? 'danger' : 'success'} style={{ fontSize: 12 }}>
-          {weightText(r.meta.weight)}
-        </Typography.Text>
-      ),
+      render: (_, r) => {
+        const w = r.factor?.weight ?? r.meta.weight;
+        return (
+          <Typography.Text type={w > 0 ? 'danger' : 'success'} style={{ fontSize: 12 }}>
+            {weightText(w)}
+          </Typography.Text>
+        );
+      },
     },
     { title: '原始值', width: 92, align: 'right', render: (_, r) => rawText(r.factor) },
     {
@@ -197,12 +198,12 @@ export default function FactorPanel() {
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Typography.Text strong>策略分公式</Typography.Text>
           <Typography.Paragraph style={{ margin: 0, fontFamily: 'monospace', fontSize: 12 }} copyable={false}>
-            0.20×z(60日回撤) + 0.20×z(20日超跌) + 0.10×z(250日动量) − 0.15×z(20日波动)
+            0.20×z(60日回撤) + 0.20×z(20日超跌) + 0.10×z(250日动量)
             <br />
-            − 0.15×z(5日份额拥挤) − 0.10×z(5日放量) + 0.10×z(MACD柱体强度) + 0.10×z(MACD穿轴天数)
+            − 0.15×z(5日份额拥挤) − 0.10×z(5日放量) + 0.10×z(MACD穿轴天数)
           </Typography.Paragraph>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            原始值 → 当日全池排名 → 截面 z（−1~+1）→ 权重 × z = 贡献；另：vol20 ≥ 45% 且距 250 日最高价 ≤ 3% 时，总分再 −0.10（只减不加）。
+            原始值 → 当日全池排名 → 截面 z（−1~+1）→ 权重 × z = 贡献；另外 vol20 ≥ 45% 且距 250 日最高价 ≤ 3% 时，总分再 −0.10（只减不加）。
           </Typography.Text>
           <Alert
             type="warning"
@@ -238,7 +239,7 @@ export default function FactorPanel() {
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={10}>
           <div className="factor-sticky">
-          <Card size="small" title="八因子拆解" extra={<Typography.Text type="secondary">点行切换</Typography.Text>}>
+          <Card size="small" title="六因子拆解" extra={<Typography.Text type="secondary">点行切换</Typography.Text>}>
             <Table<FactorRow>
               size="small"
               rowKey="key"
@@ -269,14 +270,6 @@ export default function FactorPanel() {
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Typography.Text type="secondary">{meta.formula}</Typography.Text>
               <CaseCharts meta={meta} bars={kline.data?.bars ?? []} shares={shareRows} interactive height={340} />
-              {meta.key === 'vol20' && (
-                <Alert
-                  type="info"
-                  showIcon
-                  message="纵轴是 20 日年化波动率；真实、正面、负面三张图共用 0-50% 坐标，方便直接比较。"
-                  description={`当前 ${factor?.value == null ? '—' : `${(factor.value * 100).toFixed(1)}%`}，低波因权重为负反而加分；45% 以上还会另外扣 0.10。`}
-                />
-              )}
 
               <Row gutter={[8, 8]}>
                 <Col xs={24}>

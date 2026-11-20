@@ -6,7 +6,7 @@
 3. descriptors/factors.py  单标的趋势/风险因子; profile.py 成交画像
 4. descriptors/cross_section.py + themes.py  截面分位与主题强度
 5. features.py             总装成候选行
-6. core/score.py           八因子横截面打分
+6. core/score.py           六因子横截面打分
 7. core/rebalance.py       五日换仓网格与缓冲带
 8. core/data.py            取数 + 单日评分(回填用)
 9. core/store.py           节点/持仓持久化

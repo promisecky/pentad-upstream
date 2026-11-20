@@ -54,19 +54,11 @@ function basePath(meta: FactorMeta, favorable: boolean): number[] {
       p = 1.0 + 0.0002 * i + 0.003 * Math.sin(i / 6) + 0.006 * noise(i, 6) + drift;
     } else if (meta.key === 'r250') {
       p = favorable ? 0.75 + 0.0015 * i : 1.5 - 0.0018 * i;
-    } else if (meta.key === 'vol20') {
-      p = favorable
-        ? 1.0 + 0.0002 * i + 0.002 * Math.sin(i / 7) + 0.004 * noise(i, 1)
-        : 1.0 + 0.0001 * i + 0.05 * Math.sin(i / 2.5) + 0.02 * noise(i, 1);
     } else if (meta.key === 'flow_z_60') {
       const turn = i > n - 20 ? (i - (n - 20)) * (favorable ? 0.002 : -0.006) : 0;
       p = 1.0 + 0.0002 * i + 0.004 * Math.sin(i / 6) + 0.002 * noise(i, 2) + turn;
     } else if (meta.key === 'amount_z_60') {
       p = favorable ? 0.9 + 0.0005 * i + 0.003 * Math.sin(i / 6) : 0.9 + 0.0012 * i + 0.003 * Math.sin(i / 6);
-    } else if (meta.key === 'hist_norm') {
-      p = favorable
-        ? 0.9 + 0.0005 * i + 0.000002 * i * i + 0.001 * Math.sin(i / 8)
-        : 1.3 - 0.0005 * i - 0.000002 * i * i + 0.001 * Math.sin(i / 8);
     } else {
       // zero_cross_age: 正面=长期单边, 负面=频繁震荡
       p = favorable ? 0.9 + 0.0004 * i + 0.0000035 * i * i + 0.001 * Math.sin(i / 6) : 1.0 + 0.0001 * i + 0.03 * Math.sin(i / 3);

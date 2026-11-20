@@ -26,7 +26,7 @@ SELL_OPEN = "open"
 
 def sell_at(pre_rank: int | None, buffer: int = core.HOLD_BUFFER_RANK) -> str:
     """预备排名缺失(已掉出候选池)按收盘卖: 周四收盘就能确定它进不了完整目标。"""
-    return SELL_CLOSE if pre_rank is None or pre_rank >= buffer else SELL_OPEN
+    return SELL_CLOSE if pre_rank is None or pre_rank > buffer else SELL_OPEN
 
 
 def legs(

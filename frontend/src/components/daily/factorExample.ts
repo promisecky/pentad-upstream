@@ -66,23 +66,6 @@ export function buildExample(meta: FactorMeta, bars: KlineBar[], shares: SharesP
     return { raw, lines: [`收盘 ${num(last, 3)} / 251根前收盘 ${num(base, 3)} − 1 = ${pct(raw)}`] };
   }
 
-  if (meta.key === 'vol20') {
-    const vol20 = dailyVol20(valid);
-    if (vol20 == null) return { raw: null, lines: [], note: '不足 21 根 K 线，因子缺失。' };
-    const rets = [];
-    for (let i = closes.length - 20; i < closes.length; i += 1) rets.push(closes[i] / closes[i - 1] - 1);
-    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-    const sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / rets.length);
-    return {
-      raw: vol20,
-      lines: [
-        `近20日日收益标准差 σ = ${(sd * 100).toFixed(2)}%`,
-        `vol20 = σ × √252 = ${(vol20 * 100).toFixed(2)}%`,
-        `权重 −0.15：波动越低，分位越低（负 z），负负得正 → 加分。`,
-      ],
-    };
-  }
-
   if (meta.key === 'flow_z_60') {
     const pts = shares.filter((p) => Number.isFinite(p.shares_yi)).slice(-60);
     if (pts.length < 21) return { raw: null, lines: [], note: '份额点不足 21 个，因子缺失。' };
@@ -116,21 +99,6 @@ export function buildExample(meta: FactorMeta, bars: KlineBar[], shares: SharesP
         `近5日均额 ${mean5.toFixed(2)} 亿 vs 近60日均额 ${mean.toFixed(2)} 亿`,
         `标准差 ${sd.toFixed(2)} 亿 → amount_z = ${num(raw)}`,
         '权重 −0.10：近期放量越明显，越扣分。',
-      ],
-    };
-  }
-
-  if (meta.key === 'hist_norm') {
-    const bar = valid[valid.length - 1];
-    const vol20 = dailyVol20(valid);
-    if (bar?.hist == null || vol20 == null || vol20 <= 0) return { raw: null, lines: [], note: 'MACD 柱体或波动率缺失。' };
-    const raw = bar.hist / (bar.close as number) / (vol20 / Math.sqrt(252));
-    return {
-      raw,
-      lines: [
-        `最新 MACD 柱体 ${bar.hist.toFixed(4)} / 收盘 ${num(bar.close, 3)} = ${((bar.hist / (bar.close as number)) * 100).toFixed(3)}%`,
-        `日波动 = ${(vol20 / Math.sqrt(252) * 100).toFixed(3)}%`,
-        `hist_norm = ${((bar.hist / (bar.close as number)) * 100).toFixed(3)}% / ${(vol20 / Math.sqrt(252) * 100).toFixed(3)}% = ${num(raw, 3)}`,
       ],
     };
   }
