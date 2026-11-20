@@ -6,8 +6,9 @@ import type { CoreFactor, DailyScreenRow } from '../../api/types';
 import { useKline, useShares } from '../../hooks/useEtfs';
 import { useDailyDays, useDailyScreen } from '../../hooks/useDailyPick';
 import { fmtSignedNum, fmtSignedPct } from '../common/format';
-import { buildFactorChart } from './factorChart';
+import { buildFactorChart, buildStaticKlineOption } from './factorChart';
 import { buildExample } from './factorExample';
+import { buildMockCase, mockZ } from './mockCases';
 import { FACTORS, FACTOR_BY_KEY, type FactorKey, type FactorMeta } from './factorMeta';
 
 function rawText(factor: CoreFactor | undefined): string {
@@ -24,6 +25,27 @@ function initialFactor(): FactorKey {
 
 function weightText(weight: number): string {
   return `${weight > 0 ? '+' : '−'}${Math.abs(weight).toFixed(2)}`;
+}
+
+function mockHint(meta: FactorMeta, favorable: boolean): string {
+  const hints: Record<string, [string, string]> = {
+    dd60: ['贴近 60 日高点，回撤很浅', '深度回撤，离 60 日高点很远'],
+    z20: ['20 日强势上行，风险调整后收益高', '20 日走弱，风险调整后收益为负'],
+    r250: ['长期上行趋势', '长期下行趋势'],
+    vol20: ['低波动，走势平滑', '高波动，日内大起大落'],
+    flow_z_60: ['份额持续流出，拥挤度低', '份额快速流入，拥挤度高'],
+    amount_z_60: ['近期缩量，成交额低于 60 日均', '近期放量，成交额远高于 60 日均'],
+    hist_norm: ['MACD 红柱扩张，动能增强', 'MACD 绿柱加深，动能走弱'],
+    zero_cross_age: ['长期未穿轴，趋势稳定', '频繁穿轴，趋势反复'],
+  };
+  return hints[meta.key]?.[favorable ? 0 : 1] ?? '';
+}
+
+function mockRawText(meta: FactorMeta, value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (meta.key === 'dd60' || meta.key === 'r250' || meta.key === 'vol20') return fmtSignedPct(value, 2);
+  if (meta.key === 'zero_cross_age') return `${Math.round(value)} 天`;
+  return fmtSignedNum(value, 3);
 }
 
 interface FactorRow {
@@ -77,6 +99,20 @@ export default function FactorPanel() {
     () => buildFactorChart(meta.chart, kline.data?.bars ?? [], shareRows),
     [meta, kline.data, shareRows],
   );
+  const positive = useMemo(() => buildMockCase(meta, true), [meta]);
+  const negative = useMemo(() => buildMockCase(meta, false), [meta]);
+  const positiveExample = useMemo(
+    () => buildExample(meta, positive.bars, positive.shares),
+    [meta, positive],
+  );
+  const negativeExample = useMemo(
+    () => buildExample(meta, negative.bars, negative.shares),
+    [meta, negative],
+  );
+  const positiveChart = useMemo(() => buildStaticKlineOption(positive.bars), [positive]);
+  const negativeChart = useMemo(() => buildStaticKlineOption(negative.bars), [negative]);
+  const positiveZ = mockZ(meta, true);
+  const negativeZ = mockZ(meta, false);
 
   if (!latest) {
     return <Empty description="还没有可用的日度评分结果，先运行「重算全部」" />;
@@ -204,15 +240,59 @@ export default function FactorPanel() {
             size="small"
             title={`${meta.label} · 权重 ${weightText(meta.weight)}`}
             extra={
-              <Typography.Text type="secondary">
-                {row.code} · {row.name}
-              </Typography.Text>
+              <Space size={4}>
+                <Tag color="blue">真实案例 · 可缩放</Tag>
+                <Typography.Text type="secondary">
+                  {row.code} · {row.name}
+                </Typography.Text>
+              </Space>
             }
             loading={kline.isLoading || shares.isLoading}
           >
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Typography.Text type="secondary">{meta.formula}</Typography.Text>
               <ReactECharts option={chart} style={{ height: 360 }} notMerge />
+
+              <Row gutter={[8, 8]}>
+                <Col xs={24} sm={12}>
+                  <Card
+                    size="small"
+                    type="inner"
+                    title={<Typography.Text type="danger">正面案例（mock）</Typography.Text>}
+                    extra={<Tag color="red">贡献 {fmtSignedNum(meta.weight * positiveZ, 3)}</Tag>}
+                  >
+                    <ReactECharts option={positiveChart} style={{ height: 160 }} notMerge />
+                    <Space direction="vertical" size={1} style={{ marginTop: 4 }}>
+                      <Typography.Text style={{ fontSize: 12 }}>原始值 {mockRawText(meta, positiveExample.raw)}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>{mockHint(meta, true)}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        mock 截面 z {fmtSignedNum(positiveZ, 2)} × 权重 {weightText(meta.weight)} = {fmtSignedNum(meta.weight * positiveZ, 3)}
+                      </Typography.Text>
+                    </Space>
+                  </Card>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Card
+                    size="small"
+                    type="inner"
+                    title={<Typography.Text type="success">负面案例（mock）</Typography.Text>}
+                    extra={<Tag color="green">贡献 {fmtSignedNum(meta.weight * negativeZ, 3)}</Tag>}
+                  >
+                    <ReactECharts option={negativeChart} style={{ height: 160 }} notMerge />
+                    <Space direction="vertical" size={1} style={{ marginTop: 4 }}>
+                      <Typography.Text style={{ fontSize: 12 }}>原始值 {mockRawText(meta, negativeExample.raw)}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>{mockHint(meta, false)}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        mock 截面 z {fmtSignedNum(negativeZ, 2)} × 权重 {weightText(meta.weight)} = {fmtSignedNum(meta.weight * negativeZ, 3)}
+                      </Typography.Text>
+                    </Space>
+                  </Card>
+                </Col>
+              </Row>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                后两张为合成数据，仅用于演示该因子“什么形态算好/算坏”；卡片里的“贡献”= 权重 × mock 截面 z（±0.90 为演示值），是单因子得分，不是总分。真实分数以左侧表格和「本例计算」为准。
+              </Typography.Text>
+
               <Typography.Paragraph style={{ margin: 0 }}>{meta.desc}</Typography.Paragraph>
 
               <Card size="small" type="inner" title="本例计算">
