@@ -43,3 +43,20 @@ def test_quote_bar_requires_today_timestamp() -> None:
     assert context.quote_bar(quote, "2026-11-17") is not None
     assert context.quote_bar({**quote, "time": "2026-11-14 15:00:00"}, "2026-11-17") is None
     assert context.quote_bar({**quote, "time": None}, "2026-11-17") is None
+
+
+def test_fill_auction_volume_uses_previous_day() -> None:
+    """09:25 前集合竞价没有成交量, 用上一交易日成交量占位, 否则整池被成交量校验剔除。"""
+    bar = {"date": "2026-11-20", "close": 1.2, "volume": 0.0}
+    history = [{"date": "2026-11-19", "volume": 1234.0}]
+
+    filled = context.fill_auction_volume(bar, history)
+
+    assert filled["volume"] == 1234.0
+    assert filled["close"] == 1.2
+    assert bar["volume"] == 0.0  # 不修改入参
+
+
+def test_fill_auction_volume_keeps_real_volume() -> None:
+    bar = {"date": "2026-11-20", "volume": 50.0}
+    assert context.fill_auction_volume(bar, [{"volume": 999.0}])["volume"] == 50.0

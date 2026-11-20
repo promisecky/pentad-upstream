@@ -85,6 +85,7 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
         bar = context.quote_bar(quote, day)
         if bar is None:
             continue
+        bar = context.fill_auction_volume(bar, ctx["daily_all"].get(code) or [])
         live_bars[code] = bar
         stamp = str(quote.get("time") or "")
         if stamp and (as_of is None or stamp > as_of):

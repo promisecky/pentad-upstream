@@ -64,6 +64,22 @@ def quote_bar(quote: dict[str, Any], today: str) -> dict[str, Any] | None:
     return synthetic_bar(today, quote) if stamp.startswith(today) else None
 
 
+def fill_auction_volume(bar: dict[str, Any], history: list[dict[str, Any]]) -> dict[str, Any]:
+    """集合竞价 09:25 撮合前成交量为 0, 用上一交易日的成交量占位。
+
+    不占位会被 build_features 的"近 20 日成交量必须有效"整池剔除, 结果今日预演
+    在 09:15-09:25 没有任何排名。占位只用于盘中预演, 不落库, 9:25 后行情自带成交量。
+    """
+    if bar.get("volume"):
+        return bar
+    if not history:
+        return bar
+    last = history[-1].get("volume")
+    if last and last > 0:
+        bar = {**bar, "volume": float(last)}
+    return bar
+
+
 def node_closes(conn: sqlite3.Connection, day: str | None, codes: list[str]) -> dict[str, float]:
     """节点日收盘价 {code: close}: 持仓期涨跌幅的基准。"""
     if not day or not codes:
