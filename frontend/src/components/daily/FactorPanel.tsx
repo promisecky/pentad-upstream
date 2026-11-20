@@ -292,6 +292,7 @@ export default function FactorPanel() {
 
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={10}>
+          <div className="factor-sticky">
           <Card size="small" title="八因子拆解" extra={<Typography.Text type="secondary">点行切换</Typography.Text>}>
             <Table<FactorRow>
               size="small"
@@ -304,6 +305,7 @@ export default function FactorPanel() {
             />
             <style>{`.factor-row-active td { background: #e6f4ff !important; }`}</style>
           </Card>
+          </div>
         </Col>
         <Col xs={24} lg={14}>
           <Card
@@ -426,6 +428,15 @@ export default function FactorPanel() {
           </Card>
         </Col>
       </Row>
+      <style>{`
+        @media (min-width: 992px) {
+          .factor-sticky {
+            position: sticky;
+            top: 12px;
+            z-index: 2;
+          }
+        }
+      `}</style>
     </Space>
   );
 }
