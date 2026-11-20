@@ -97,8 +97,12 @@ export function buildMockCase(meta: FactorMeta, favorable: boolean): MockCase {
 
   attachMacd(bars);
 
-  const shares: SharesPoint[] = [];
+  const shares: SharesPoint[] = dates.map((date, i) => ({
+    date,
+    shares_yi: 10 * (1 + 0.03 * Math.sin(i / 30) + 0.01 * noise(i, 7)),
+  }));
   if (meta.key === 'flow_z_60') {
+    shares.length = 0;
     for (let j = 0; j < 60; j += 1) {
       const trend = favorable ? 1 - 0.0006 * j : 1 + 0.0006 * j;
       const lastFive = j >= 55 ? (favorable ? 1 - 0.01 * (j - 54) : 1 + 0.01 * (j - 54)) : 1;

@@ -2,11 +2,11 @@ import { Alert, Card, Col, Empty, Row, Select, Space, Table, Tag, Typography } f
 import type { ColumnsType } from 'antd/es/table';
 import ReactECharts from 'echarts-for-react';
 import { useMemo, useState } from 'react';
-import type { CoreFactor, DailyScreenRow } from '../../api/types';
+import type { CoreFactor, DailyScreenRow, KlineBar, SharesPoint } from '../../api/types';
 import { useKline, useShares } from '../../hooks/useEtfs';
 import { useDailyDays, useDailyScreen } from '../../hooks/useDailyPick';
 import { fmtSignedNum, fmtSignedPct } from '../common/format';
-import { buildFactorChart, buildStaticKlineOption } from './factorChart';
+import { buildMacdOption, buildPriceOption, buildSharesOption, buildVolumeOption } from './factorChart';
 import { buildExample } from './factorExample';
 import { buildMockCase, mockZ } from './mockCases';
 import { FACTORS, FACTOR_BY_KEY, type FactorKey, type FactorMeta } from './factorMeta';
@@ -46,6 +46,47 @@ function mockRawText(meta: FactorMeta, value: number | null): string {
   if (meta.key === 'dd60' || meta.key === 'r250' || meta.key === 'vol20') return fmtSignedPct(value, 2);
   if (meta.key === 'zero_cross_age') return `${Math.round(value)} 天`;
   return fmtSignedNum(value, 3);
+}
+
+interface CaseChartsProps {
+  meta: FactorMeta;
+  bars: KlineBar[];
+  shares: SharesPoint[];
+  interactive?: boolean;
+  priceHeight: number;
+  miniHeight: number;
+}
+
+function CaseCharts({ meta, bars, shares, interactive = false, priceHeight, miniHeight }: CaseChartsProps) {
+  const price = useMemo(() => buildPriceOption(meta, bars, interactive), [meta, bars, interactive]);
+  const volume = useMemo(() => buildVolumeOption(meta, bars), [meta, bars]);
+  const share = useMemo(() => buildSharesOption(meta, shares), [meta, shares]);
+  const macd = useMemo(() => buildMacdOption(meta, bars), [meta, bars]);
+  const mini = [
+    { title: meta.key === 'amount_z_60' ? '成交额' : '成交量', option: volume, active: meta.key === 'amount_z_60' },
+    { title: 'ETF 份额', option: share, active: meta.key === 'flow_z_60' },
+    { title: 'MACD', option: macd, active: meta.key === 'hist_norm' || meta.key === 'zero_cross_age' },
+  ];
+  return (
+    <Space direction="vertical" size={6} style={{ width: '100%' }}>
+      <ReactECharts option={price} style={{ height: priceHeight }} notMerge />
+      <Row gutter={[6, 6]}>
+        {mini.map((p) => (
+          <Col span={8} key={p.title}>
+            <div style={{ border: '1px solid #f0f0f0', borderRadius: 6, padding: '4px 4px 0', background: p.active ? '#f0f7ff' : '#fafafa' }}>
+              <Space size={4} style={{ paddingLeft: 2 }}>
+                <Typography.Text strong={p.active} style={{ fontSize: 11 }}>
+                  {p.title}
+                </Typography.Text>
+                {p.active && <Tag color="blue" style={{ fontSize: 9, lineHeight: '16px', marginInlineEnd: 0 }}>本因子</Tag>}
+              </Space>
+              <ReactECharts option={p.option} style={{ height: miniHeight }} notMerge />
+            </div>
+          </Col>
+        ))}
+      </Row>
+    </Space>
+  );
 }
 
 interface FactorRow {
@@ -95,10 +136,6 @@ export default function FactorPanel() {
     () => buildExample(meta, kline.data?.bars ?? [], shareRows),
     [meta, kline.data, shareRows],
   );
-  const chart = useMemo(
-    () => buildFactorChart(meta.chart, kline.data?.bars ?? [], shareRows),
-    [meta, kline.data, shareRows],
-  );
   const positive = useMemo(() => buildMockCase(meta, true), [meta]);
   const negative = useMemo(() => buildMockCase(meta, false), [meta]);
   const positiveExample = useMemo(
@@ -109,8 +146,6 @@ export default function FactorPanel() {
     () => buildExample(meta, negative.bars, negative.shares),
     [meta, negative],
   );
-  const positiveChart = useMemo(() => buildStaticKlineOption(positive.bars), [positive]);
-  const negativeChart = useMemo(() => buildStaticKlineOption(negative.bars), [negative]);
   const positiveZ = mockZ(meta, true);
   const negativeZ = mockZ(meta, false);
 
@@ -251,17 +286,17 @@ export default function FactorPanel() {
           >
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Typography.Text type="secondary">{meta.formula}</Typography.Text>
-              <ReactECharts option={chart} style={{ height: 360 }} notMerge />
+              <CaseCharts meta={meta} bars={kline.data?.bars ?? []} shares={shareRows} interactive priceHeight={340} miniHeight={140} />
 
               <Row gutter={[8, 8]}>
-                <Col xs={24} sm={12}>
+                <Col xs={24}>
                   <Card
                     size="small"
                     type="inner"
                     title={<Typography.Text type="danger">正面案例（mock）</Typography.Text>}
                     extra={<Tag color="red">贡献 {fmtSignedNum(meta.weight * positiveZ, 3)}</Tag>}
                   >
-                    <ReactECharts option={positiveChart} style={{ height: 160 }} notMerge />
+                    <CaseCharts meta={meta} bars={positive.bars} shares={positive.shares} priceHeight={200} miniHeight={110} />
                     <Space direction="vertical" size={1} style={{ marginTop: 4 }}>
                       <Typography.Text style={{ fontSize: 12 }}>原始值 {mockRawText(meta, positiveExample.raw)}</Typography.Text>
                       <Typography.Text type="secondary" style={{ fontSize: 11 }}>{mockHint(meta, true)}</Typography.Text>
@@ -271,14 +306,14 @@ export default function FactorPanel() {
                     </Space>
                   </Card>
                 </Col>
-                <Col xs={24} sm={12}>
+                <Col xs={24}>
                   <Card
                     size="small"
                     type="inner"
                     title={<Typography.Text type="success">负面案例（mock）</Typography.Text>}
                     extra={<Tag color="green">贡献 {fmtSignedNum(meta.weight * negativeZ, 3)}</Tag>}
                   >
-                    <ReactECharts option={negativeChart} style={{ height: 160 }} notMerge />
+                    <CaseCharts meta={meta} bars={negative.bars} shares={negative.shares} priceHeight={200} miniHeight={110} />
                     <Space direction="vertical" size={1} style={{ marginTop: 4 }}>
                       <Typography.Text style={{ fontSize: 12 }}>原始值 {mockRawText(meta, negativeExample.raw)}</Typography.Text>
                       <Typography.Text type="secondary" style={{ fontSize: 11 }}>{mockHint(meta, false)}</Typography.Text>

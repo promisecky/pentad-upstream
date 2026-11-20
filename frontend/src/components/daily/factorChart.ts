@@ -1,6 +1,6 @@
 import type { EChartsOption } from 'echarts';
 import type { KlineBar, SharesPoint } from '../../api/types';
-import type { FactorChart } from './factorMeta';
+import type { FactorMeta } from './factorMeta';
 
 const UP = '#f5222d';
 const DOWN = '#52c41a';
@@ -11,7 +11,7 @@ const MARK = '#1677ff';
 
 function emptyChart(text = '数据不足'): EChartsOption {
   return {
-    title: { text, left: 'center', top: 'middle', textStyle: { color: MUTED, fontSize: 13, fontWeight: 'normal' } },
+    title: { text, left: 'center', top: 'middle', textStyle: { color: MUTED, fontSize: 12, fontWeight: 'normal' } },
   } as EChartsOption;
 }
 
@@ -19,271 +19,93 @@ function validBars(bars: KlineBar[]): KlineBar[] {
   return bars.filter((b) => b.open != null && b.close != null && b.high != null && b.low != null);
 }
 
-function basePriceChart(bars: KlineBar[], mode: 'price60' | 'price20' | 'price250' | 'vol20'): EChartsOption {
+/** 价格 K 线: 真实案例可缩放; 正/负案例静态。 */
+export function buildPriceOption(meta: FactorMeta, bars: KlineBar[], interactive: boolean): EChartsOption {
   const valid = validBars(bars);
   if (valid.length < 2) return emptyChart();
-  const limit = mode === 'price250' ? 320 : 90;
-  const shown = valid.slice(-limit);
+  const shown = valid.slice(-(interactive ? (meta.key === 'r250' ? 320 : 120) : 80));
   const dates = shown.map((b) => b.date);
   const candles = shown.map((b) => [b.open, b.close, b.low, b.high]);
 
-  const markLines: Record<string, unknown>[] = [];
-  const markAreas: unknown[] = [];
-  if (mode === 'price60' && shown.length >= 60) {
-    const window = shown.slice(-60);
-    const high = Math.max(...window.map((b) => b.close as number));
-    markLines.push({
-      yAxis: high,
-      lineStyle: { color: MARK, type: 'dashed', width: 1.1 },
-      label: { formatter: `60日最高 ${high.toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 10 },
-    });
-    markAreas.push([
-      { xAxis: window[0].date, itemStyle: { color: 'rgba(22,119,255,0.06)' } },
-      { xAxis: window[window.length - 1].date, label: { show: true, formatter: '近60日窗口', position: 'insideTop', color: MARK, fontSize: 10 } },
-    ]);
+  const lines: Record<string, unknown>[] = [];
+  const areas: unknown[] = [];
+  if (meta.key === 'dd60' && shown.length >= 60) {
+    const win = shown.slice(-60);
+    const high = Math.max(...win.map((b) => b.close as number));
+    lines.push({ yAxis: high, lineStyle: { color: MARK, type: 'dashed', width: 1 }, label: { formatter: `60日最高 ${high.toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 9 } });
+    areas.push([{ xAxis: win[0].date, itemStyle: { color: 'rgba(22,119,255,0.06)' } }, { xAxis: win[win.length - 1].date, label: { show: true, formatter: '近60日', position: 'insideTop', color: MARK, fontSize: 9 } }]);
   }
-  if (mode === 'price20' && shown.length >= 21) {
+  if (meta.key === 'z20' && shown.length >= 21) {
     const base = shown[shown.length - 21];
-    const window = shown.slice(-20);
-    markLines.push({
-      yAxis: base.close,
-      lineStyle: { color: MARK, type: 'dashed', width: 1.1 },
-      label: { formatter: `20日前收盘 ${(base.close as number).toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 10 },
-    });
-    markAreas.push([
-      { xAxis: window[0].date, itemStyle: { color: 'rgba(22,119,255,0.06)' } },
-      { xAxis: window[window.length - 1].date, label: { show: true, formatter: '近20日', position: 'insideTop', color: MARK, fontSize: 10 } },
-    ]);
+    const win = shown.slice(-20);
+    lines.push({ yAxis: base.close, lineStyle: { color: MARK, type: 'dashed', width: 1 }, label: { formatter: `20日前 ${(base.close as number).toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 9 } });
+    areas.push([{ xAxis: win[0].date, itemStyle: { color: 'rgba(22,119,255,0.06)' } }, { xAxis: win[win.length - 1].date, label: { show: true, formatter: '近20日', position: 'insideTop', color: MARK, fontSize: 9 } }]);
   }
-  if (mode === 'vol20' && shown.length >= 20) {
-    const window = shown.slice(-20);
-    markAreas.push([
-      { xAxis: window[0].date, itemStyle: { color: 'rgba(22,119,255,0.08)' } },
-      { xAxis: window[window.length - 1].date, label: { show: true, formatter: '近20日波动窗口', position: 'insideTop', color: MARK, fontSize: 10 } },
-    ]);
+  if (meta.key === 'vol20' && shown.length >= 20) {
+    const win = shown.slice(-20);
+    areas.push([{ xAxis: win[0].date, itemStyle: { color: 'rgba(22,119,255,0.08)' } }, { xAxis: win[win.length - 1].date, label: { show: true, formatter: '近20日波动窗口', position: 'insideTop', color: MARK, fontSize: 9 } }]);
   }
-  if (mode === 'price250' && shown.length >= 251) {
+  if (meta.key === 'r250' && shown.length >= 251) {
     const base = shown[shown.length - 251];
-    const window = shown.slice(-251);
-    markLines.push({
-      yAxis: base.close,
-      lineStyle: { color: MARK, type: 'dashed', width: 1.1 },
-      label: { formatter: `251根前收盘 ${(base.close as number).toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 10 },
-    });
-    markAreas.push([
-      { xAxis: window[0].date, itemStyle: { color: 'rgba(22,119,255,0.04)' } },
-      { xAxis: window[window.length - 1].date, label: { show: true, formatter: '近251日窗口', position: 'insideTop', color: MARK, fontSize: 10 } },
-    ]);
+    const win = shown.slice(-251);
+    lines.push({ yAxis: base.close, lineStyle: { color: MARK, type: 'dashed', width: 1 }, label: { formatter: `251根前 ${(base.close as number).toFixed(3)}`, position: 'insideEndTop', color: MARK, fontSize: 9 } });
+    areas.push([{ xAxis: win[0].date, itemStyle: { color: 'rgba(22,119,255,0.04)' } }, { xAxis: win[win.length - 1].date, label: { show: true, formatter: '近251日', position: 'insideTop', color: MARK, fontSize: 9 } }]);
   }
 
   return {
     animation: false,
     tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-    grid: { left: 54, right: 96, top: 28, bottom: 58 },
-    xAxis: { type: 'category', data: dates, boundaryGap: true, axisLabel: { fontSize: 10, hideOverlap: true } },
-    yAxis: { scale: true, splitNumber: 4, axisLabel: { fontSize: 10 } },
-    dataZoom: [
-      { type: 'inside', xAxisIndex: 0 },
-      { type: 'slider', xAxisIndex: 0, height: 14, bottom: 6 },
-    ],
+    grid: { left: 50, right: 16, top: 16, bottom: interactive ? 46 : 24 },
+    xAxis: { type: 'category', data: dates, boundaryGap: true, axisLabel: { fontSize: 9, hideOverlap: true } },
+    yAxis: { scale: true, splitNumber: 3, axisLabel: { fontSize: 9 } },
+    dataZoom: interactive
+      ? [{ type: 'inside', xAxisIndex: 0 }, { type: 'slider', xAxisIndex: 0, height: 12, bottom: 4 }]
+      : undefined,
     series: [
       {
         type: 'candlestick',
         name: '日K',
         data: candles,
         itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
-        markLine: markLines.length ? { silent: true, symbol: 'none', data: markLines } : undefined,
-        markArea: markAreas.length ? { silent: true, data: markAreas } : undefined,
-        markPoint: {
-          symbol: 'pin',
-          symbolSize: 34,
-          itemStyle: { color: MARK },
-          label: { fontSize: 9, color: '#fff' },
-          data: [{ type: 'max', name: '最高' }],
-        },
+        markLine: lines.length ? { silent: true, symbol: 'none', data: lines } : undefined,
+        markArea: areas.length ? { silent: true, data: areas } : undefined,
       },
     ],
   } as EChartsOption;
 }
 
-function macdChart(bars: KlineBar[]): EChartsOption {
-  const valid = validBars(bars);
-  if (valid.length < 2) return emptyChart();
-  const shown = valid.slice(-120);
-  const dates = shown.map((b) => b.date);
-  const candles = shown.map((b) => [b.open, b.close, b.low, b.high]);
-  const hist = shown.map((b) => b.hist);
-  const dif = shown.map((b) => b.dif);
-  const dea = shown.map((b) => b.dea);
-
-  let crossDate: string | null = null;
-  const scan = shown.slice(-60);
-  for (let i = scan.length - 1; i > 0; i -= 1) {
-    const a = (scan[i].dif ?? 0) - (scan[i].dea ?? 0);
-    const b = (scan[i - 1].dif ?? 0) - (scan[i - 1].dea ?? 0);
-    if (a === 0 || b === 0) continue;
-    if (Math.sign(a) !== Math.sign(b)) {
-      crossDate = scan[i].date;
-      break;
-    }
-  }
-
-  return {
-    animation: false,
-    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-    axisPointer: { link: [{ xAxisIndex: 'all' }] },
-    grid: [
-      { left: 54, right: 18, top: 24, height: '44%' },
-      { left: 54, right: 18, top: '58%', height: '22%' },
-    ],
-    xAxis: [
-      { type: 'category', data: dates, boundaryGap: true, axisLabel: { show: false } },
-      { type: 'category', data: dates, boundaryGap: true, gridIndex: 1, axisLabel: { fontSize: 10, hideOverlap: true } },
-    ],
-    yAxis: [
-      { scale: true, splitNumber: 3, axisLabel: { fontSize: 10 } },
-      { scale: true, splitNumber: 2, gridIndex: 1, axisLabel: { fontSize: 10 } },
-    ],
-    dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1] },
-      { type: 'slider', xAxisIndex: [0, 1], height: 14, bottom: 6 },
-    ],
-    series: [
-      {
-        type: 'candlestick',
-        name: '日K',
-        data: candles,
-        itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
-        markLine: crossDate
-          ? {
-              silent: true,
-              symbol: 'none',
-              data: [{ xAxis: crossDate, lineStyle: { color: MARK, type: 'dashed' }, label: { formatter: '最近穿轴', color: MARK, fontSize: 10 } }],
-            }
-          : undefined,
-      },
-      {
-        type: 'bar',
-        name: 'MACD柱',
-        xAxisIndex: 1,
-        yAxisIndex: 1,
-        data: hist.map((v) => ({ value: v, itemStyle: { color: (v ?? 0) >= 0 ? UP : DOWN } })),
-      },
-      { type: 'line', name: 'DIF', xAxisIndex: 1, yAxisIndex: 1, data: dif, showSymbol: false, lineStyle: { width: 1.2, color: DIF } },
-      { type: 'line', name: 'DEA', xAxisIndex: 1, yAxisIndex: 1, data: dea, showSymbol: false, lineStyle: { width: 1.2, color: DEA } },
-    ],
-  } as EChartsOption;
-}
-
-function sharesKlineChart(bars: KlineBar[], points: SharesPoint[]): EChartsOption {
-  const valid = validBars(bars);
-  if (valid.length < 2 || points.length < 6) return emptyChart('份额数据不足');
-  const shown = valid.slice(-90);
-  const dates = shown.map((b) => b.date);
-  const shareMap = new Map(points.map((p) => [p.date, p.shares_yi]));
-  const shares = dates.map((d) => shareMap.get(d) ?? null);
-  const candles = shown.map((b) => [b.open, b.close, b.low, b.high]);
-  const shownShares = points.filter((p) => dates.includes(p.date)).slice(-60);
-
-  return {
-    animation: false,
-    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-    axisPointer: { link: [{ xAxisIndex: 'all' }] },
-    grid: [
-      { left: 54, right: 18, top: 24, height: '44%' },
-      { left: 54, right: 18, top: '58%', height: '22%' },
-    ],
-    xAxis: [
-      { type: 'category', data: dates, boundaryGap: true, axisLabel: { show: false } },
-      { type: 'category', data: dates, boundaryGap: true, gridIndex: 1, axisLabel: { fontSize: 10, hideOverlap: true } },
-    ],
-    yAxis: [
-      { scale: true, splitNumber: 3, axisLabel: { fontSize: 10 } },
-      { scale: true, splitNumber: 2, gridIndex: 1, axisLabel: { fontSize: 10, formatter: '{value} 亿' } },
-    ],
-    dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1] },
-      { type: 'slider', xAxisIndex: [0, 1], height: 14, bottom: 6 },
-    ],
-    series: [
-      {
-        type: 'candlestick',
-        name: '日K',
-        data: candles,
-        itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
-      },
-      {
-        type: 'line',
-        name: '份额',
-        xAxisIndex: 1,
-        yAxisIndex: 1,
-        data: shares,
-        showSymbol: false,
-        connectNulls: true,
-        lineStyle: { width: 1.5, color: MARK },
-        areaStyle: { color: 'rgba(22,119,255,0.08)' },
-        markArea: shownShares.length >= 6
-          ? {
-              silent: true,
-              data: [
-                [{ xAxis: shownShares[shownShares.length - 6].date, itemStyle: { color: 'rgba(250,140,22,0.12)' } }, { xAxis: shownShares[shownShares.length - 1].date, label: { show: true, formatter: '近5日', position: 'insideTop', color: DEA, fontSize: 10 } }],
-              ],
-            }
-          : undefined,
-      },
-    ],
-  } as EChartsOption;
-}
-
-function amountKlineChart(bars: KlineBar[]): EChartsOption {
-  const valid = validBars(bars).filter((b) => b.volume != null).slice(-90);
-  if (valid.length < 5) return emptyChart('成交额数据不足');
+/** 成交量/成交额面板: 5 日均与 60 日均。amount 因子显示成交额, 其他显示成交量。 */
+export function buildVolumeOption(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
+  const valid = validBars(bars).filter((b) => b.volume != null).slice(-60);
+  if (valid.length < 5) return emptyChart();
+  const isAmount = meta.key === 'amount_z_60';
   const dates = valid.map((b) => b.date);
-  const candles = valid.map((b) => [b.open, b.close, b.low, b.high]);
-  const amounts = valid.map((b) => ((b.volume as number) * 100 * (b.close as number)) / 1e8);
-  const mean5 = amounts.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, amounts.length);
-  const mean60 = amounts.reduce((a, b) => a + b, 0) / amounts.length;
-
+  const values = valid.map((b) => (isAmount ? ((b.volume as number) * 100 * (b.close as number)) / 1e8 : b.volume as number));
+  const mean60 = values.reduce((a, b) => a + b, 0) / values.length;
+  const mean5 = values.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, values.length);
   return {
     animation: false,
-    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-    axisPointer: { link: [{ xAxisIndex: 'all' }] },
-    grid: [
-      { left: 54, right: 54, top: 24, height: '44%' },
-      { left: 54, right: 54, top: '58%', height: '22%' },
-    ],
-    xAxis: [
-      { type: 'category', data: dates, boundaryGap: true, axisLabel: { show: false } },
-      { type: 'category', data: dates, boundaryGap: true, gridIndex: 1, axisLabel: { fontSize: 10, hideOverlap: true } },
-    ],
-    yAxis: [
-      { scale: true, splitNumber: 3, axisLabel: { fontSize: 10 } },
-      { scale: true, splitNumber: 2, gridIndex: 1, axisLabel: { fontSize: 10 } },
-    ],
-    dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1] },
-      { type: 'slider', xAxisIndex: [0, 1], height: 14, bottom: 6 },
-    ],
+    tooltip: { trigger: 'axis' },
+    grid: { left: 46, right: 10, top: 10, bottom: 22 },
+    xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 8, hideOverlap: true } },
+    yAxis: {
+      scale: true,
+      splitNumber: 1,
+      axisLabel: {
+        fontSize: 8,
+        formatter: isAmount ? (v: number) => Number(v).toFixed(1) : (v: number) => (Math.abs(v) >= 1e8 ? `${(v / 1e8).toFixed(1)}亿` : `${(v / 1e4).toFixed(0)}万`),
+      },
+    },
     series: [
       {
-        type: 'candlestick',
-        name: '日K',
-        data: candles,
-        itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
-      },
-      {
         type: 'bar',
-        name: '成交额',
-        xAxisIndex: 1,
-        yAxisIndex: 1,
-        data: amounts,
-        itemStyle: { color: 'rgba(22,119,255,0.45)' },
+        data: values.map((v) => ({ value: v, itemStyle: { color: v >= mean60 ? 'rgba(22,119,255,0.55)' : 'rgba(22,119,255,0.28)' } })),
         markLine: {
           silent: true,
           symbol: 'none',
           data: [
-            { yAxis: mean60, lineStyle: { color: MUTED, type: 'dashed' }, label: { formatter: `60日均 ${mean60.toFixed(2)}亿`, color: MUTED, fontSize: 10 } },
-            { yAxis: mean5, lineStyle: { color: DEA, type: 'solid' }, label: { formatter: `5日均 ${mean5.toFixed(2)}亿`, color: DEA, fontSize: 10 } },
+            { yAxis: mean60, lineStyle: { color: MUTED, type: 'dashed' } },
+            { yAxis: mean5, lineStyle: { color: DEA, type: 'solid' } },
           ],
         },
       },
@@ -291,32 +113,78 @@ function amountKlineChart(bars: KlineBar[]): EChartsOption {
   } as EChartsOption;
 }
 
-/** 正面/负面案例用的静态 K 线: 不缩放、不联动, 只展示价格路径。 */
-export function buildStaticKlineOption(bars: KlineBar[]): EChartsOption {
-  const valid = validBars(bars).slice(-80);
-  if (valid.length < 2) return emptyChart();
-  const dates = valid.map((b) => b.date);
-  const candles = valid.map((b) => [b.open, b.close, b.low, b.high]);
+/** ETF 份额线: 高亮最近 5 日。 */
+export function buildSharesOption(meta: FactorMeta, shares: SharesPoint[]): EChartsOption {
+  const points = shares.filter((p) => Number.isFinite(p.shares_yi)).slice(-60);
+  if (points.length < 5) return emptyChart('无份额数据');
+  const dates = points.map((p) => p.date);
+  const values = points.map((p) => p.shares_yi);
   return {
     animation: false,
-    tooltip: { show: false },
-    grid: { left: 44, right: 14, top: 14, bottom: 28 },
-    xAxis: { type: 'category', data: dates, boundaryGap: true, axisLabel: { fontSize: 9, hideOverlap: true } },
-    yAxis: { scale: true, splitNumber: 3, axisLabel: { fontSize: 9 } },
+    tooltip: { trigger: 'axis' },
+    grid: { left: 46, right: 10, top: 10, bottom: 22 },
+    xAxis: { type: 'category', data: dates, boundaryGap: false, axisLabel: { fontSize: 8, hideOverlap: true } },
+    yAxis: { scale: true, splitNumber: 1, axisLabel: { fontSize: 8, formatter: (v: number) => Number(v).toFixed(1) } },
     series: [
       {
-        type: 'candlestick',
-        data: candles,
-        itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
+        type: 'line',
+        data: values,
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: meta.key === 'flow_z_60' ? MARK : MUTED },
+        areaStyle: { color: meta.key === 'flow_z_60' ? 'rgba(22,119,255,0.10)' : 'rgba(140,140,140,0.06)' },
+        markArea: {
+          silent: true,
+          data: [[{ xAxis: dates[dates.length - 5], itemStyle: { color: 'rgba(250,140,22,0.12)' } }, { xAxis: dates[dates.length - 1], label: { show: true, formatter: '近5日', position: 'insideTop', color: DEA, fontSize: 8 } }]],
+        },
       },
     ],
   } as EChartsOption;
 }
 
-export function buildFactorChart(kind: FactorChart, bars: KlineBar[], shares: SharesPoint[]): EChartsOption {
-  if (kind === 'shares') return sharesKlineChart(bars, shares);
-  if (kind === 'amount') return amountKlineChart(bars);
-  if (kind === 'returns') return basePriceChart(bars, 'vol20');
-  if (kind === 'macd') return macdChart(bars);
-  return basePriceChart(bars, kind);
+/** MACD: 柱体 + DIF/DEA, 标最近穿轴。 */
+export function buildMacdOption(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
+  const valid = validBars(bars).slice(-60);
+  if (valid.length < 2) return emptyChart();
+  const dates = valid.map((b) => b.date);
+  const hist = valid.map((b) => b.hist);
+  const dif = valid.map((b) => b.dif);
+  const dea = valid.map((b) => b.dea);
+  let cross: string | null = null;
+  for (let i = valid.length - 1; i > 0; i -= 1) {
+    const a = (valid[i].dif ?? 0) - (valid[i].dea ?? 0);
+    const b = (valid[i - 1].dif ?? 0) - (valid[i - 1].dea ?? 0);
+    if (a === 0 || b === 0) continue;
+    if (Math.sign(a) !== Math.sign(b)) {
+      cross = valid[i].date;
+      break;
+    }
+  }
+  return {
+    animation: false,
+    tooltip: { trigger: 'axis' },
+    grid: { left: 46, right: 10, top: 10, bottom: 22 },
+    xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 8, hideOverlap: true } },
+    yAxis: { scale: true, splitNumber: 1, axisLabel: { fontSize: 8, formatter: (v: number) => Number(v).toFixed(2) } },
+    series: [
+      {
+        type: 'bar',
+        data: hist.map((v) => ({ value: v, itemStyle: { color: (v ?? 0) >= 0 ? UP : DOWN } })),
+        markLine: (meta.key === 'hist_norm' || meta.key === 'zero_cross_age') && cross
+          ? { silent: true, symbol: 'none', data: [{ xAxis: cross, lineStyle: { color: MARK, type: 'dashed' }, label: { formatter: '穿轴', color: MARK, fontSize: 8 } }] }
+          : undefined,
+      },
+      { type: 'line', data: dif, showSymbol: false, lineStyle: { width: 1, color: DIF } },
+      { type: 'line', data: dea, showSymbol: false, lineStyle: { width: 1, color: DEA } },
+    ],
+  } as EChartsOption;
+}
+
+/** 兼容旧调用: 真实案例用可交互价格 K。 */
+export function buildFactorChart(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
+  return buildPriceOption(meta, bars, true);
+}
+
+/** 兼容旧调用: 静态价格 K。 */
+export function buildStaticKlineOption(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
+  return buildPriceOption(meta, bars, false);
 }
