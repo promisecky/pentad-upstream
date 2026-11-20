@@ -222,7 +222,14 @@ export function buildVolatilityOption(bars: KlineBar[]): EChartsOption {
     tooltip: { trigger: 'axis', valueFormatter: (v) => `${(Number(v) * 100).toFixed(1)}%` },
     grid: { left: 46, right: 18, top: 18, bottom: 30 },
     xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 9, hideOverlap: true } },
-    yAxis: { scale: true, axisLabel: { fontSize: 9, formatter: (v: number) => `${(v * 100).toFixed(0)}%` } },
+    yAxis: {
+      min: 0,
+      max: 0.5,
+      interval: 0.1,
+      name: '年化波动率',
+      nameTextStyle: { fontSize: 9, color: MUTED },
+      axisLabel: { fontSize: 9, formatter: (v: number) => `${(v * 100).toFixed(0)}%` },
+    },
     series: [
       {
         type: 'line',

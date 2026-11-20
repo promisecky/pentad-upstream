@@ -269,6 +269,14 @@ export default function FactorPanel() {
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Typography.Text type="secondary">{meta.formula}</Typography.Text>
               <CaseCharts meta={meta} bars={kline.data?.bars ?? []} shares={shareRows} interactive height={340} />
+              {meta.key === 'vol20' && (
+                <Alert
+                  type="info"
+                  showIcon
+                  message="纵轴是 20 日年化波动率；真实、正面、负面三张图共用 0-50% 坐标，方便直接比较。"
+                  description={`当前 ${factor?.value == null ? '—' : `${(factor.value * 100).toFixed(1)}%`}，低波因权重为负反而加分；45% 以上还会另外扣 0.10。`}
+                />
+              )}
 
               <Row gutter={[8, 8]}>
                 <Col xs={24}>
