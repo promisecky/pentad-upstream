@@ -1,0 +1,241 @@
+import { Alert, Card, Col, Empty, Row, Select, Space, Table, Tag, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import ReactECharts from 'echarts-for-react';
+import { useMemo, useState } from 'react';
+import type { CoreFactor, DailyScreenRow } from '../../api/types';
+import { useKline, useShares } from '../../hooks/useEtfs';
+import { useDailyDays, useDailyScreen } from '../../hooks/useDailyPick';
+import { fmtSignedNum, fmtSignedPct } from '../common/format';
+import { buildFactorChart } from './factorChart';
+import { buildExample } from './factorExample';
+import { FACTORS, FACTOR_BY_KEY, type FactorKey, type FactorMeta } from './factorMeta';
+
+function rawText(factor: CoreFactor | undefined): string {
+  if (!factor || factor.value == null) return '—';
+  if (factor.kind === 'pct') return fmtSignedPct(factor.value, 2);
+  if (factor.kind === 'days') return `${Math.round(factor.value)} 天`;
+  return fmtSignedNum(factor.value, 3);
+}
+
+function initialFactor(): FactorKey {
+  const value = new URLSearchParams(window.location.search).get('factor') as FactorKey | null;
+  return value && FACTORS.some((f) => f.key === value) ? value : 'dd60';
+}
+
+function weightText(weight: number): string {
+  return `${weight > 0 ? '+' : '−'}${Math.abs(weight).toFixed(2)}`;
+}
+
+interface FactorRow {
+  key: FactorKey;
+  meta: FactorMeta;
+  factor?: CoreFactor;
+}
+
+export default function FactorPanel() {
+  const days = useDailyDays();
+  const latest = useMemo(
+    () => [...(days.data ?? [])].reverse().find((d) => (d.scored ?? 0) > 0),
+    [days.data],
+  );
+  const screen = useDailyScreen(latest?.signal_date);
+  const rows = useMemo(() => screen.data?.rows ?? [], [screen.data]);
+  const scored = useMemo(() => rows.filter((r) => r.core_factors && r.core8_rank != null), [rows]);
+
+  const candidates = useMemo(() => {
+    const byCode = new Map(scored.map((r) => [r.code, r]));
+    const held = (screen.data?.core_codes ?? [])
+      .map((code) => byCode.get(code))
+      .filter((r): r is DailyScreenRow => Boolean(r));
+    const top = [...scored]
+      .sort((a, b) => (a.core8_rank ?? 9999) - (b.core8_rank ?? 9999))
+      .slice(0, 30);
+    return [...held, ...top].filter((r, i, arr) => arr.findIndex((x) => x.code === r.code) === i);
+  }, [scored, screen.data]);
+
+  const [pickedCode, setPickedCode] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get('etf') ?? undefined,
+  );
+  const [factorKey, setFactorKey] = useState<FactorKey>(initialFactor);
+  const selectedCode = pickedCode ?? candidates[0]?.code ?? '';
+  const row = scored.find((r) => r.code === selectedCode);
+  const meta = FACTOR_BY_KEY[factorKey];
+  const factor = row?.core_factors?.find((f) => f.key === factorKey);
+  const penalty = row?.core_factors?.find((f) => f.key === 'high_vol_penalty');
+
+  const kline = useKline(selectedCode, 'day', 320, false, latest?.signal_date);
+  const shares = useShares(selectedCode, 80);
+  const shareRows = useMemo(
+    () => (shares.data?.rows ?? []).filter((p) => !latest?.signal_date || p.date <= latest.signal_date),
+    [shares.data, latest],
+  );
+  const example = useMemo(
+    () => buildExample(meta, kline.data?.bars ?? [], shareRows),
+    [meta, kline.data, shareRows],
+  );
+  const chart = useMemo(
+    () => buildFactorChart(meta.chart, kline.data?.bars ?? [], shareRows),
+    [meta, kline.data, shareRows],
+  );
+
+  if (!latest) {
+    return <Empty description="还没有可用的日度评分结果，先运行「重算全部」" />;
+  }
+  if (screen.isLoading) {
+    return <Card size="small" loading />;
+  }
+  if (screen.isError) {
+    return <Alert type="error" showIcon message="筛选快照加载失败" description={String(screen.error)} />;
+  }
+  if (!row) {
+    return <Empty description="该日没有进入评分池的标的" />;
+  }
+
+  const tableRows: FactorRow[] = FACTORS.map((item) => ({
+    key: item.key,
+    meta: item,
+    factor: row.core_factors?.find((f) => f.key === item.key),
+  }));
+
+  const columns: ColumnsType<FactorRow> = [
+    {
+      title: '因子',
+      dataIndex: ['meta', 'label'],
+      width: 150,
+      render: (_, r) => (
+        <Space direction="vertical" size={0}>
+          <Typography.Text strong={r.key === factorKey}>{r.meta.label}</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            {r.meta.direction} · {r.meta.window}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: '权重',
+      width: 66,
+      align: 'right',
+      render: (_, r) => (
+        <Typography.Text type={r.meta.weight > 0 ? 'danger' : 'success'} style={{ fontSize: 12 }}>
+          {weightText(r.meta.weight)}
+        </Typography.Text>
+      ),
+    },
+    { title: '原始值', width: 92, align: 'right', render: (_, r) => rawText(r.factor) },
+    {
+      title: '截面 z',
+      width: 82,
+      align: 'right',
+      render: (_, r) => (r.factor?.z == null ? '—' : fmtSignedNum(r.factor.z, 3)),
+    },
+    {
+      title: '贡献',
+      width: 82,
+      align: 'right',
+      render: (_, r) => (
+        <Typography.Text type={(r.factor?.contrib ?? 0) >= 0 ? 'danger' : 'success'}>
+          {r.factor ? fmtSignedNum(r.factor.contrib, 4) : '—'}
+        </Typography.Text>
+      ),
+    },
+  ];
+
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Card size="small">
+        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          <Typography.Text strong>策略分公式</Typography.Text>
+          <Typography.Paragraph style={{ margin: 0, fontFamily: 'monospace', fontSize: 12 }} copyable={false}>
+            0.20×z(60日回撤) + 0.20×z(20日超跌) + 0.10×z(250日动量) − 0.15×z(20日波动)
+            <br />
+            − 0.15×z(5日份额拥挤) − 0.10×z(5日放量) + 0.10×z(MACD柱体强度) + 0.10×z(MACD穿轴天数)
+          </Typography.Paragraph>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            另：vol20 ≥ 45% 且距 250 日最高价 ≤ 3% 时，总分再 −0.10（只减不加）。
+          </Typography.Text>
+          <Alert
+            type="warning"
+            showIcon
+            message="分位是 rank_z ∈ [-1, +1]，不是 0~100 的百分位；缺失记 0，单因子有效样本 <20 只时全员记 0。"
+            description="dd60、z20、zero_cross_age 的名称与实际方向相反：这套代码实际是“贴近高点 + 短期强势 + 趋势稳定”加分，不是深回撤/超跌的均值回复。"
+          />
+          <Space wrap>
+            <Tag color="gold">策略第 {row.core8_rank} 名</Tag>
+            <Tag>策略分 {row.core8_score?.toFixed(4)}</Tag>
+            <Tag>候选池 {screen.data?.scored} 只</Tag>
+            <Tag>信号日 {screen.data?.signal_date}</Tag>
+            {penalty && <Tag color="red">高位高波 {fmtSignedNum(penalty.contrib, 2)}</Tag>}
+          </Space>
+        </Space>
+      </Card>
+
+      <Card size="small">
+        <Space wrap>
+          <Typography.Text type="secondary">示例标的</Typography.Text>
+          <Select
+            style={{ width: 320 }}
+            value={selectedCode}
+            onChange={setPickedCode}
+            options={candidates.map((r) => ({ value: r.code, label: `${r.code} · ${r.name ?? ''}` }))}
+            showSearch
+            optionFilterProp="label"
+          />
+          <Typography.Text type="secondary">选一个标的，逐项看它的原始值、截面分位和贡献</Typography.Text>
+        </Space>
+      </Card>
+
+      <Row gutter={[12, 12]}>
+        <Col xs={24} lg={10}>
+          <Card size="small" title="八因子拆解" extra={<Typography.Text type="secondary">点行切换</Typography.Text>}>
+            <Table<FactorRow>
+              size="small"
+              rowKey="key"
+              columns={columns}
+              dataSource={tableRows}
+              pagination={false}
+              onRow={(r) => ({ onClick: () => setFactorKey(r.key) })}
+              rowClassName={(r) => (r.key === factorKey ? 'factor-row-active' : '')}
+            />
+            <style>{`.factor-row-active td { background: #e6f4ff !important; }`}</style>
+          </Card>
+        </Col>
+        <Col xs={24} lg={14}>
+          <Card
+            size="small"
+            title={`${meta.label} · 权重 ${weightText(meta.weight)}`}
+            extra={
+              <Typography.Text type="secondary">
+                {row.code} · {row.name}
+              </Typography.Text>
+            }
+            loading={kline.isLoading || shares.isLoading}
+          >
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Typography.Text type="secondary">{meta.formula}</Typography.Text>
+              <ReactECharts option={chart} style={{ height: 360 }} notMerge />
+              <Typography.Text>{meta.desc}</Typography.Text>
+              <Card size="small" type="inner" title="本例计算">
+                {example.note ? (
+                  <Typography.Text type="warning">{example.note}</Typography.Text>
+                ) : (
+                  <Space direction="vertical" size={2}>
+                    {example.lines.map((line) => (
+                      <Typography.Text key={line} style={{ fontSize: 12 }}>
+                        · {line}
+                      </Typography.Text>
+                    ))}
+                  </Space>
+                )}
+              </Card>
+              <Space wrap>
+                <Tag>原始值 {rawText(factor)}</Tag>
+                <Tag>截面 z {factor?.z == null ? '—' : fmtSignedNum(factor.z, 3)}</Tag>
+                <Tag>贡献 {factor ? fmtSignedNum(factor.contrib, 4) : '—'}</Tag>
+              </Space>
+            </Space>
+          </Card>
+        </Col>
+      </Row>
+    </Space>
+  );
+}

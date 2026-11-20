@@ -15,6 +15,7 @@ export function useShares(code: string, limit: number) {
   return useQuery({
     queryKey: ['shares', code, limit],
     queryFn: () => fetchShares(code, limit),
+    enabled: Boolean(code),
     retry: false,
   });
 }
@@ -30,6 +31,7 @@ export function useKline(
   return useQuery({
     queryKey: ['kline', code, period, limit, live, end ?? null],
     queryFn: () => fetchKline(code, period, limit, live, end),
+    enabled: Boolean(code),
     retry: false,
     refetchInterval: live ? 30_000 : false,
   });
