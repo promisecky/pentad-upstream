@@ -93,7 +93,7 @@ export function buildVolumeOption(meta: FactorMeta, bars: KlineBar[]): EChartsOp
       splitNumber: 1,
       axisLabel: {
         fontSize: 8,
-        formatter: isAmount ? (v: number) => Number(v).toFixed(1) : (v: number) => (Math.abs(v) >= 1e8 ? `${(v / 1e8).toFixed(1)}亿` : `${(v / 1e4).toFixed(0)}万`),
+        formatter: isAmount ? (v: number) => `${Number(v).toFixed(1)}亿` : (v: number) => (Math.abs(v) >= 1e8 ? `${(v / 1e8).toFixed(1)}亿` : `${(v / 1e4).toFixed(0)}万`),
       },
     },
     series: [
@@ -201,12 +201,51 @@ export function buildMacdOption(meta: FactorMeta, bars: KlineBar[], compact = fa
   } as EChartsOption;
 }
 
-/** 兼容旧调用: 真实案例用可交互价格 K。 */
-export function buildFactorChart(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
-  return buildPriceOption(meta, bars, true);
-}
-
-/** 兼容旧调用: 静态价格 K。 */
-export function buildStaticKlineOption(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
-  return buildPriceOption(meta, bars, false);
+/** 20 日滚动年化波动率: vol20 因子的主图。 */
+export function buildVolatilityOption(bars: KlineBar[]): EChartsOption {
+  const valid = validBars(bars);
+  if (valid.length < 22) return emptyChart();
+  const shown = valid.slice(-90);
+  const closes = shown.map((b) => b.close as number);
+  const dates = shown.map((b) => b.date);
+  const vols = closes.map((_, i) => {
+    if (i < 20) return null;
+    const rets: number[] = [];
+    for (let j = i - 19; j <= i; j += 1) rets.push(closes[j] / closes[j - 1] - 1);
+    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / rets.length);
+    return sd * Math.sqrt(252);
+  });
+  const latest = [...vols].reverse().find((v): v is number => v != null) ?? null;
+  return {
+    animation: false,
+    tooltip: { trigger: 'axis', valueFormatter: (v) => `${(Number(v) * 100).toFixed(1)}%` },
+    grid: { left: 46, right: 18, top: 18, bottom: 30 },
+    xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 9, hideOverlap: true } },
+    yAxis: { scale: true, axisLabel: { fontSize: 9, formatter: (v: number) => `${(v * 100).toFixed(0)}%` } },
+    series: [
+      {
+        type: 'line',
+        name: '20日年化波动',
+        data: vols,
+        showSymbol: false,
+        lineStyle: { width: 1.8, color: MARK },
+        areaStyle: { color: 'rgba(22,119,255,0.10)' },
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          data: [
+            { yAxis: 0.45, lineStyle: { color: DOWN, type: 'dashed' }, label: { formatter: '45% 高位阈值', color: DOWN, fontSize: 9, position: 'insideEndTop' } },
+          ],
+        },
+        markPoint: latest == null ? undefined : {
+          symbol: 'circle',
+          symbolSize: 7,
+          itemStyle: { color: MARK },
+          label: { formatter: `${(latest * 100).toFixed(1)}%`, color: MARK, fontSize: 9, position: 'top' },
+          data: [{ coord: [dates[vols.lastIndexOf(latest)], latest] }],
+        },
+      },
+    ],
+  } as EChartsOption;
 }
