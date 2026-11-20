@@ -9,20 +9,20 @@ import NodeDetailCard from './NodeDetailCard';
 
 const REBALANCE_EVERY = 5;
 
-/** 换仓节点: 每次换仓的完整交易计划(买/继续持有/卖), 默认展开最新节点。 */
+/** 展开行内的节点明细: 独立组件持有 hooks, 只在该节点展开时挂载与请求。 */
+function NodeRowDetail({ signalDate }: { signalDate: string }) {
+  const detail = useDailyNode(signalDate);
+  return <NodeDetailCard detail={detail.data} loading={detail.isLoading} error={detail.error} />;
+}
+
+/** 换仓节点: 每次换仓的完整交易计划(买/继续持有/卖), 默认就地展开最新节点。 */
 export default function NodePanel() {
   const nodes = useDailyNodes();
-  const [selected, setSelected] = useState<string>();
   const rows = useMemo(() => [...(nodes.data ?? [])].reverse(), [nodes.data]);
-  const active = selected ?? rows[0]?.signal_date;
-  const detail = useDailyNode(active);
-  const detailRef = useRef<HTMLDivElement>(null);
-
-  // 明细在节点表下方, 点日期后滚过去, 否则看不到选中结果
-  const pick = (date: string) => {
-    setSelected(date);
-    detailRef.current?.scrollIntoView({ block: 'start' });
-  };
+  // undefined = 尚未手动操作, 默认展开最新节点; null = 用户主动全部收起
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const expanded = picked === undefined ? (rows[0]?.signal_date ?? null) : picked;
+  const toggle = (date: string) => setPicked(date === expanded ? null : date);
 
   const status = useDailyCoreStatus();
   const rebuild = useRebuildDailyCore();
@@ -45,11 +45,7 @@ export default function NodePanel() {
       dataIndex: 'signal_date',
       width: 120,
       fixed: 'left',
-      render: (date: string) => (
-        <Button type="link" size="small" style={{ padding: 0 }} onClick={() => pick(date)}>
-          {date}
-        </Button>
-      ),
+      render: (date: string) => <Typography.Text strong>{date}</Typography.Text>,
     },
     { title: '下次换仓', dataIndex: 'next_rebalance', width: 110, render: (v: string | null) => v ?? '—' },
     {
@@ -123,6 +119,7 @@ export default function NodePanel() {
             所以「持有中」的日子没有新记录；节点收益按混合执行价结算：周四收盘卖、周五开盘买与顺延卖，
             其余按节点收盘，等权、不扣费用。「前10等权」是同一节点评分前 10 名持有到下一节点的收盘收益，
             「沪深300」是同区间指数涨跌，两者都不含成本，用来对照集中到 5 只划不划算、涨跌里有多少是市场给的。
+            点任意节点行就地展开该节点明细，同一时间只展开一个。
           </Typography.Text>
           {running && (
             <Progress
@@ -145,16 +142,18 @@ export default function NodePanel() {
               scroll={{ x: 1150 }}
               sticky
               pagination={{ defaultPageSize: 20, showSizeChanger: true, pageSizeOptions: [20, 50, 100] }}
-              rowClassName={(row) => (row.signal_date === active ? 'daily-row-active' : '')}
-              onRow={(row) => ({ onClick: () => pick(row.signal_date), style: { cursor: 'pointer' } })}
+              rowClassName={(row) => (row.signal_date === expanded ? 'daily-row-active' : '')}
+              onRow={(row) => ({ onClick: () => toggle(row.signal_date), style: { cursor: 'pointer' } })}
+              expandable={{
+                expandedRowKeys: expanded ? [expanded] : [],
+                onExpand: (isOpen, row) => setPicked(isOpen ? row.signal_date : null),
+                expandedRowRender: (row) => <NodeRowDetail signalDate={row.signal_date} />,
+              }}
             />
           )}
         </Space>
       </Card>
 
-      <div ref={detailRef}>
-        <NodeDetailCard detail={detail.data} loading={detail.isLoading} error={detail.error} />
-      </div>
     </Space>
   );
 }

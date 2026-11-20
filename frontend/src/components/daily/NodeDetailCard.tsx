@@ -145,7 +145,7 @@ export default function NodeDetailCard({ detail, loading, error }: Props) {
           rowKey="code"
           columns={rankedColumns}
           dataSource={detail.ranked}
-          pagination={false}
+          pagination={{ defaultPageSize: 5, pageSizeOptions: [5, 10, 20], showSizeChanger: true, size: 'small' }}
           scroll={{ x: 720 }}
           onRow={(row) => ({ style: { background: held.has(row.code) ? '#f0f7ff' : undefined } })}
         />
