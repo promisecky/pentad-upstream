@@ -151,7 +151,7 @@ export default function FactorPanel() {
             − 0.15×z(5日份额拥挤) − 0.10×z(5日放量) + 0.10×z(MACD柱体强度) + 0.10×z(MACD穿轴天数)
           </Typography.Paragraph>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            另：vol20 ≥ 45% 且距 250 日最高价 ≤ 3% 时，总分再 −0.10（只减不加）。
+            原始值 → 当日全池排名 → 截面 z（−1~+1）→ 权重 × z = 贡献；另：vol20 ≥ 45% 且距 250 日最高价 ≤ 3% 时，总分再 −0.10（只减不加）。
           </Typography.Text>
           <Alert
             type="warning"
@@ -213,7 +213,8 @@ export default function FactorPanel() {
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Typography.Text type="secondary">{meta.formula}</Typography.Text>
               <ReactECharts option={chart} style={{ height: 360 }} notMerge />
-              <Typography.Text>{meta.desc}</Typography.Text>
+              <Typography.Paragraph style={{ margin: 0 }}>{meta.desc}</Typography.Paragraph>
+
               <Card size="small" type="inner" title="本例计算">
                 {example.note ? (
                   <Typography.Text type="warning">{example.note}</Typography.Text>
@@ -227,10 +228,49 @@ export default function FactorPanel() {
                   </Space>
                 )}
               </Card>
+
+              <Card size="small" type="inner" title="为什么用这个因子">
+                <Typography.Paragraph style={{ margin: 0 }}>{meta.why}</Typography.Paragraph>
+              </Card>
+
+              <Card size="small" type="inner" title="怎么读这个数">
+                <Space direction="vertical" size={3}>
+                  {meta.read.map((line) => (
+                    <Typography.Text key={line} style={{ fontSize: 12 }}>
+                      · {line}
+                    </Typography.Text>
+                  ))}
+                </Space>
+              </Card>
+
+              <Card size="small" type="inner" title="什么时候会失效 / 注意">
+                <Space direction="vertical" size={3}>
+                  {meta.caveat.map((line) => (
+                    <Typography.Text key={line} type="secondary" style={{ fontSize: 12 }}>
+                      · {line}
+                    </Typography.Text>
+                  ))}
+                </Space>
+              </Card>
+
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                和别的因子：{meta.relation}
+              </Typography.Text>
+
               <Space wrap>
                 <Tag>原始值 {rawText(factor)}</Tag>
                 <Tag>截面 z {factor?.z == null ? '—' : fmtSignedNum(factor.z, 3)}</Tag>
                 <Tag>贡献 {factor ? fmtSignedNum(factor.contrib, 4) : '—'}</Tag>
+                {factor?.z != null && factor.weight != null && (
+                  <Tag color="blue">
+                    {weightText(factor.weight)} × {fmtSignedNum(factor.z, 3)} = {fmtSignedNum(factor.contrib, 4)}
+                  </Tag>
+                )}
+                {factor?.z != null && factor.value != null && (
+                  <Tag color="purple">
+                    原始值在全池第 {Math.min(100, Math.max(0, (factor.z / 2 + 0.5) * 100)).toFixed(1)} 百分位
+                  </Tag>
+                )}
               </Space>
             </Space>
           </Card>

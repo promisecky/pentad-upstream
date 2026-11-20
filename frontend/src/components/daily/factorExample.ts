@@ -84,7 +84,7 @@ export function buildExample(meta: FactorMeta, bars: KlineBar[], shares: SharesP
   }
 
   if (meta.key === 'flow_z_60') {
-    const pts = shares.filter((p) => Number.isFinite(p.shares_yi));
+    const pts = shares.filter((p) => Number.isFinite(p.shares_yi)).slice(-60);
     if (pts.length < 21) return { raw: null, lines: [], note: '份额点不足 21 个，因子缺失。' };
     const flow5 = pts[pts.length - 1].shares_yi / pts[pts.length - 6].shares_yi - 1;
     const growths: number[] = [];
