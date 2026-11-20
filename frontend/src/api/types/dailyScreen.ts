@@ -116,8 +116,12 @@ export interface DailyNodePick extends DailyCorePick {
   price: number | null;
   /** 实际入场价: 买入按次日开盘, 继续持有按节点收盘; 非持仓为 null。 */
   entry_price: number | null;
+  /** 实际买入日: 新买入为节点次日, 继续持有为节点日; 非持仓为 null。 */
+  entry_date: string | null;
   /** 持仓的出场价: 下一节点收盘。 */
   next_price: number | null;
+  /** 实际卖出日: 下一节点收盘, 顺延卖出为次日开盘; 非持仓为 null。 */
+  exit_date: string | null;
   /** 卖出时点: close=周四收盘卖, open=周五开盘顺延卖; 非卖出席位为 null。 */
   sell_at: 'close' | 'open' | null;
   return: number | null;

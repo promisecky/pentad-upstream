@@ -146,6 +146,7 @@ export default function NodePanel() {
               sticky
               pagination={{ defaultPageSize: 20, showSizeChanger: true, pageSizeOptions: [20, 50, 100] }}
               rowClassName={(row) => (row.signal_date === active ? 'daily-row-active' : '')}
+              onRow={(row) => ({ onClick: () => pick(row.signal_date), style: { cursor: 'pointer' } })}
             />
           )}
         </Space>

@@ -1,4 +1,5 @@
 import type { EChartsOption } from 'echarts';
+import { buysHtml } from './buysTooltip';
 import type { DailyWindow } from './window';
 import { drawdowns } from './window';
 
@@ -93,7 +94,7 @@ function gatedTooltip(window: DailyWindow) {
       `${gateText(point.gate)} · 当日执行 ${signedPct(applied)}` +
       `（${CORE_ALL_LABEL} ${signedPct(coreDay)}）`;
     const body = [netRows, ddRows].filter(Boolean).join('<div style="height:6px"></div>');
-    return wrap(first.axisValue, `${head}<br/>${body}`);
+    return wrap(first.axisValue, `${head}<br/>${body}${buysHtml(point.buys)}`);
   };
 }
 

@@ -148,6 +148,19 @@ export interface DailyDetail {
   picks: { core: DailyPick[]; baseline: DailyPick[] };
 }
 
+/** 历史走势 tooltip: 当日新买入的 core8 持仓与份额变化(原始口径, 亿份)。 */
+export interface DailyBuyFlow {
+  code: string;
+  name: string | null;
+  shares_yi: number | null;
+  /** 较前一交易日的份额变化; 前日无数据为 null。 */
+  delta_yi: number | null;
+  /** 5 日份额变化比例(评分复权口径)。 */
+  flow_5d: number | null;
+  /** 5 日内发生折算时为 1, 份额跳变不代表真实申赎。 */
+  share_split_5d: number;
+}
+
 export interface DailyCumulative {
   signal_date: string;
   next_signal: string | null;
@@ -159,6 +172,8 @@ export interface DailyCumulative {
   gate: 'above' | 'below' | null;
   /** 仅年线上承受当日 core8 收益后的累计净值(空仓段沿用最后净值画平线)。 */
   gated: number | null;
+  /** 当日新买入的 core8 持仓; 非换仓节点为空数组。 */
+  buys?: DailyBuyFlow[];
 }
 
 export interface DailyOverallBlock {

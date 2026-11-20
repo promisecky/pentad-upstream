@@ -6,6 +6,7 @@ const DOWN_COLOR = '#52c41a';
 const DIF_COLOR = '#1677ff';
 const DEA_COLOR = '#fa8c16';
 const MUTED_COLOR = '#8c8c8c';
+const SELL_COLOR = '#1677ff';
 
 function fmtPrice(value: number | null | undefined): string {
   return value == null ? '—' : value.toFixed(3);
@@ -22,8 +23,47 @@ function tooltipRow(label: string, value: string, color = '#262626'): string {
   );
 }
 
+interface RangeMark {
+  date: string;
+  label: string;
+  color: string;
+  position: 'insideStartTop' | 'insideEndTop' | 'insideEndBottom';
+  dashed?: boolean;
+}
+
+/** 竖线标记: 节点灰虚线 / 买入红实线 / 卖出蓝实线; 标签自带日期, 悬停不依赖图例。 */
+function markItem(mark: RangeMark): Record<string, unknown> {
+  return {
+    xAxis: mark.date,
+    lineStyle: { color: mark.color, type: mark.dashed ? 'dashed' : 'solid', width: 1.2 },
+    label: {
+      formatter: `${mark.label} ${mark.date.slice(5)}`,
+      position: mark.position,
+      color: mark.color,
+      fontSize: 10,
+    },
+  };
+}
+
+function rangeMarks(
+  nodeDate?: string | null,
+  entryDate?: string | null,
+  exitDate?: string | null,
+): Record<string, unknown>[] {
+  const marks: RangeMark[] = [];
+  if (nodeDate) marks.push({ date: nodeDate, label: '节点', color: MUTED_COLOR, position: 'insideEndTop', dashed: true });
+  if (entryDate) marks.push({ date: entryDate, label: '买入', color: UP_COLOR, position: 'insideStartTop' });
+  if (exitDate) marks.push({ date: exitDate, label: '卖出', color: SELL_COLOR, position: 'insideEndBottom' });
+  return marks.map(markItem);
+}
+
 /** 蜡烛图 + 成交量 + MACD 三联图; 不足 2 根返回 null 由组件降级展示。 */
-export function buildCandleOption(bars: KlineBar[], nodeDate?: string | null): EChartsOption | null {
+export function buildCandleOption(
+  bars: KlineBar[],
+  nodeDate?: string | null,
+  entryDate?: string | null,
+  exitDate?: string | null,
+): EChartsOption | null {
   const valid = bars.filter((b) => b.open != null && b.close != null && b.high != null && b.low != null);
   if (valid.length < 2) return null;
 
@@ -130,18 +170,12 @@ export function buildCandleOption(bars: KlineBar[], nodeDate?: string | null): E
           borderColor: UP_COLOR,
           borderColor0: DOWN_COLOR,
         },
-        // 换仓节点竖线: 始终定义为对象, 无节点时空数组即清除(merge 模式防残留)。
+        // 换仓节点/买卖点竖线: 始终定义为对象, 无标记时空数组即清除(merge 模式防残留)。
         markLine: {
           silent: true,
           symbol: 'none',
-          lineStyle: { color: MUTED_COLOR, type: 'dashed', width: 1 },
-          label: {
-            formatter: nodeDate ? `节点 ${nodeDate.slice(5)}` : '',
-            position: 'insideEndTop',
-            color: MUTED_COLOR,
-            fontSize: 10,
-          },
-          data: nodeDate ? [{ xAxis: nodeDate }] : [],
+          label: { show: true },
+          data: rangeMarks(nodeDate, entryDate, exitDate),
         },
       },
       {

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 import statistics
@@ -140,6 +141,53 @@ def _overall(
     return result
 
 
+def _share_snapshot(conn: sqlite3.Connection, code: str, day: str) -> tuple[float | None, float | None]:
+    """(当日份额, 较前一交易日变化): 直接读原始份额表, 两日同口径, 不用评分时的折算值。"""
+    rows = conn.execute(
+        "SELECT date, shares_yi FROM etf_shares WHERE code = ? AND date <= ? ORDER BY date DESC LIMIT 2",
+        (code, day),
+    ).fetchall()
+    if not rows or rows[0]["date"] != day or rows[0]["shares_yi"] is None:
+        return None, None
+    cur = float(rows[0]["shares_yi"])
+    prev = rows[1]["shares_yi"] if len(rows) > 1 else None
+    return round(cur, 4), (round(cur - float(prev), 4) if prev is not None else None)
+
+
+def _core_buys(conn: sqlite3.Connection, core_picks: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """{信号日: 当日新买入的 core8 持仓}: 与前一交易日持仓取差集即节点新买入。
+
+    换仓节点之间持仓不变, 所以差集只在节点日非空。附带当日份额与较前日增减(原始口径),
+    5 日资金流沿用评分时的复权与折算标记, 供历史走势 tooltip 解释买了谁、份额怎么动。
+    """
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for pick in core_picks:
+        by_day.setdefault(pick["signal_date"], []).append(pick)
+    out: dict[str, list[dict[str, Any]]] = {}
+    prev_codes: set[str] = set()
+    for day in sorted(by_day):
+        picks = sorted(by_day[day], key=lambda p: p["pick_rank"])
+        buys: list[dict[str, Any]] = []
+        for pick in picks:
+            if pick["code"] in prev_codes:
+                continue
+            reason = json.loads(pick["reason_json"]) if pick.get("reason_json") else {}
+            shares, delta = _share_snapshot(conn, pick["code"], day)
+            buys.append(
+                {
+                    "code": pick["code"],
+                    "name": pick["name"],
+                    "shares_yi": shares,
+                    "delta_yi": delta,
+                    "flow_5d": reason.get("flow_5d"),
+                    "share_split_5d": int(reason.get("share_split_5d") or 0),
+                }
+            )
+        out[day] = buys
+        prev_codes = {p["code"] for p in picks}
+    return out
+
+
 def build(
     conn: sqlite3.Connection,
     start: str | None = None,
@@ -162,8 +210,12 @@ def build(
     last = max((d["next_signal"] or d["signal_date"] for d in days), default="")
     dates, closes = _hs300_series(conn, last)
     gates = _gate_states(dates, closes, days)
+    points = _compound(series, gates)
+    buys = _core_buys(conn, core_picks)
+    for point in points:
+        point["buys"] = buys.get(point["signal_date"], [])
     return {
         "days": days,
-        "cumulative": _compound(series, gates),
+        "cumulative": points,
         "overall": _overall(series, core_picks, gates),
     }

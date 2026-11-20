@@ -1,4 +1,5 @@
 import type { EChartsOption } from 'echarts';
+import { buysHtml } from './buysTooltip';
 import type { DailySeriesKey, DailyWindow } from './window';
 
 const SERIES: ReadonlyArray<{ key: DailySeriesKey; name: string; color: string }> = [
@@ -44,18 +45,18 @@ function cumulativeTooltip(window: DailyWindow) {
         return `${p.marker}${p.seriesName}&nbsp;&nbsp;累计 <b>${fmtPct(p.value)}</b> · 当日 ${fmtSignedPct(daily)}`;
       })
       .join('<br/>');
-    return `<b>${first.axisValue}</b><br/>${rows}`;
+    return `<b>${first.axisValue}</b><br/>${rows}${buysHtml(window.points[first.dataIndex]?.buys)}`;
   };
 }
 
 /** 每日涨跌视图 tooltip。 */
-function dailyTooltip() {
+function dailyTooltip(window: DailyWindow) {
   return (raw: unknown): string => {
     const params = raw as TooltipParam[];
     const first = params[0];
     if (!first) return '';
     const rows = params.map((p) => `${p.marker}${p.seriesName}&nbsp;&nbsp;<b>${fmtPct(p.value)}</b>`).join('<br/>');
-    return `<b>${first.axisValue}</b><br/>${rows}`;
+    return `<b>${first.axisValue}</b><br/>${rows}${buysHtml(window.points[first.dataIndex]?.buys)}`;
   };
 }
 
@@ -110,7 +111,7 @@ export function buildDailyBarsOption(window: DailyWindow): EChartsOption {
   });
   return {
     ...baseOption(window),
-    tooltip: { trigger: 'axis', formatter: dailyTooltip() },
+    tooltip: { trigger: 'axis', formatter: dailyTooltip(window) },
     series: [
       {
         name: '策略持仓',

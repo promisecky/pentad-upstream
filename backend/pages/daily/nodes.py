@@ -145,7 +145,7 @@ def list_nodes(
 
 
 def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
-    """单个节点: 持仓/卖出的成交价与区间收益, 以及评分前 20。"""
+    """单个节点: 持仓/卖出的成交价、真实买卖日与区间收益, 以及评分前 20。"""
     node = core_store.get_node(conn, signal)
     if node is None:
         raise ValueError(f"{signal} 不是换仓节点")
@@ -166,12 +166,14 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         row = dict(pick)
         code = pick["code"]
         sell_at = execution.sell_at(pick["pre_rank"]) if pick.get("action") == "sell" else None
+        entry_date = exit_date = None
         if pick.get("held"):
-            entry = price_at(prices, code, open_day, "open") if code in buys else price_at(prices, code, signal)
-            if next_marks.get(code) == execution.SELL_OPEN:
-                exit_ = price_at(prices, code, open_exit, "open")
-            else:
-                exit_ = price_at(prices, code, settle)
+            # 真实成交日: 新买入在次日开盘, 顺延卖出在下一节点次日开盘, 其余按节点收盘。
+            entry_date = open_day if code in buys else signal
+            entry = price_at(prices, code, entry_date, "open") if code in buys else price_at(prices, code, signal)
+            sell_open = next_marks.get(code) == execution.SELL_OPEN
+            exit_date = open_exit if sell_open else settle
+            exit_ = price_at(prices, code, exit_date, "open") if sell_open else price_at(prices, code, settle)
             ret = exit_ / entry - 1 if entry and exit_ else None
         elif sell_at == "close":
             entry = price_at(prices, code, signal)
@@ -190,6 +192,8 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         row["price"] = price_at(prices, code, signal)
         row["entry_price"] = entry if pick.get("held") else None
         row["next_price"] = exit_ if pick.get("held") else None
+        row["entry_date"] = entry_date
+        row["exit_date"] = exit_date
         row["return"] = ret
         return row
 
