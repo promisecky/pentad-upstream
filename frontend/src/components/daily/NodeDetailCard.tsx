@@ -1,4 +1,5 @@
 import { Alert, Card, Space, Table, Tag, Typography } from 'antd';
+import { useState } from 'react';
 import type { ColumnsType } from 'antd/es/table';
 import type { DailyNodeDetail, DailyNodePick } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
@@ -69,6 +70,8 @@ const rankedColumns: ColumnsType<DailyNodePick> = [
 ];
 
 export default function NodeDetailCard({ detail, loading, error }: Props) {
+  // 同一时间只展开一个标的; 行点击与行首箭头共用这一份状态。
+  const [expanded, setExpanded] = useState<string | null>(null);
   if (error) {
     return <Alert type="error" showIcon message="节点明细加载失败" description={String(error)} />;
   }
@@ -96,8 +99,8 @@ export default function NodeDetailCard({ detail, loading, error }: Props) {
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           每 5 个交易日换仓一次：周四收盘先卖出预备排名掉出前 15 的持仓（当天份额只到 T-1），周四份额落地后按完整排名重算，
           周五开盘买足前 5 名、并卖出仍被挤出缓冲带的持仓。买入与顺延卖按次日开盘成交，其余按节点收盘计价；
-          收盘卖出当日收益记 0，等权、不扣费用，与日度归因同口径。点任意一行看该节点明细；点行首箭头看该标的 K 线
-          （红色=买入日、蓝色=卖出日、灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
+          收盘卖出当日收益记 0，等权、不扣费用，与日度归因同口径。上方列表点任意一行看该节点明细；下方持仓点任意行或行首箭头
+          展开该标的 K 线（红色=买入日、蓝色=卖出日、灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
         </Typography.Text>
 
         <Table<DailyNodePick>
@@ -107,7 +110,14 @@ export default function NodeDetailCard({ detail, loading, error }: Props) {
           dataSource={detail.holdings}
           pagination={false}
           scroll={{ x: 1040 }}
+          rowClassName={(row) => (row.code === expanded ? 'daily-row-active' : '')}
+          onRow={(row) => ({
+            onClick: () => setExpanded((cur) => (cur === row.code ? null : row.code)),
+            style: { cursor: 'pointer' },
+          })}
           expandable={{
+            expandedRowKeys: expanded ? [expanded] : [],
+            onExpand: (isOpen, row) => setExpanded(isOpen ? row.code : null),
             expandedRowRender: (row) => (
               <Space direction="vertical" size={12} style={{ width: '100%' }}>
                 <ExpandedKline
