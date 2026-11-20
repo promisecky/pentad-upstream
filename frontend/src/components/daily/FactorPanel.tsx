@@ -1,5 +1,6 @@
 import { Alert, Card, Col, Empty, Row, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import type { EChartsOption } from 'echarts';
 import ReactECharts from 'echarts-for-react';
 import { useMemo, useState } from 'react';
 import type { CoreFactor, DailyScreenRow, KlineBar, SharesPoint } from '../../api/types';
@@ -55,36 +56,70 @@ interface CaseChartsProps {
   interactive?: boolean;
   priceHeight: number;
   miniHeight: number;
+  activeHeight?: number;
 }
 
-function CaseCharts({ meta, bars, shares, interactive = false, priceHeight, miniHeight }: CaseChartsProps) {
+function MiniPanel({ title, active, height, option }: { title: string; active?: boolean; height: number; option: EChartsOption }) {
+  return (
+    <div style={{ border: '1px solid #f0f0f0', borderRadius: 6, padding: '4px 4px 0', background: active ? '#f0f7ff' : '#fafafa' }}>
+      <Space size={4} style={{ paddingLeft: 2 }}>
+        <Typography.Text strong={active} style={{ fontSize: 11 }}>
+          {title}
+        </Typography.Text>
+        {active && <Tag color="blue" style={{ fontSize: 9, lineHeight: '16px', marginInlineEnd: 0 }}>本因子</Tag>}
+      </Space>
+      <ReactECharts option={option} style={{ height }} notMerge />
+    </div>
+  );
+}
+
+function CaseCharts({ meta, bars, shares, interactive = false, priceHeight, miniHeight, activeHeight = 190 }: CaseChartsProps) {
   const price = useMemo(() => buildPriceOption(meta, bars, interactive), [meta, bars, interactive]);
+  const isMacd = meta.key === 'hist_norm' || meta.key === 'zero_cross_age';
+  const isFlow = meta.key === 'flow_z_60';
+  const isAmount = meta.key === 'amount_z_60';
   const volume = useMemo(() => buildVolumeOption(meta, bars), [meta, bars]);
   const share = useMemo(() => buildSharesOption(meta, shares), [meta, shares]);
-  const macd = useMemo(() => buildMacdOption(meta, bars), [meta, bars]);
-  const mini = [
-    { title: meta.key === 'amount_z_60' ? '成交额' : '成交量', option: volume, active: meta.key === 'amount_z_60' },
-    { title: 'ETF 份额', option: share, active: meta.key === 'flow_z_60' },
-    { title: 'MACD', option: macd, active: meta.key === 'hist_norm' || meta.key === 'zero_cross_age' },
-  ];
+  const macd = useMemo(() => buildMacdOption(meta, bars, !isMacd), [meta, bars, isMacd]);
+
+  const volumePanel = <MiniPanel title={isAmount ? '成交额' : '成交量'} active={isAmount} height={miniHeight} option={volume} />;
+  const sharePanel = <MiniPanel title="ETF 份额" active={isFlow} height={miniHeight} option={share} />;
+  const macdPanel = <MiniPanel title="MACD" active={isMacd} height={miniHeight} option={macd} />;
+
   return (
     <Space direction="vertical" size={6} style={{ width: '100%' }}>
       <ReactECharts option={price} style={{ height: priceHeight }} notMerge />
-      <Row gutter={[6, 6]}>
-        {mini.map((p) => (
-          <Col span={8} key={p.title}>
-            <div style={{ border: '1px solid #f0f0f0', borderRadius: 6, padding: '4px 4px 0', background: p.active ? '#f0f7ff' : '#fafafa' }}>
-              <Space size={4} style={{ paddingLeft: 2 }}>
-                <Typography.Text strong={p.active} style={{ fontSize: 11 }}>
-                  {p.title}
-                </Typography.Text>
-                {p.active && <Tag color="blue" style={{ fontSize: 9, lineHeight: '16px', marginInlineEnd: 0 }}>本因子</Tag>}
-              </Space>
-              <ReactECharts option={p.option} style={{ height: miniHeight }} notMerge />
-            </div>
-          </Col>
-        ))}
-      </Row>
+      {isMacd ? (
+        <>
+          <Row gutter={[6, 6]}>
+            <Col span={12}>{volumePanel}</Col>
+            <Col span={12}>{sharePanel}</Col>
+          </Row>
+          <MiniPanel title="MACD（本因子核心）" active height={activeHeight} option={macd} />
+        </>
+      ) : isFlow ? (
+        <>
+          <Row gutter={[6, 6]}>
+            <Col span={12}>{volumePanel}</Col>
+            <Col span={12}>{macdPanel}</Col>
+          </Row>
+          <MiniPanel title="ETF 份额（本因子核心）" active height={activeHeight} option={share} />
+        </>
+      ) : isAmount ? (
+        <>
+          <Row gutter={[6, 6]}>
+            <Col span={12}>{sharePanel}</Col>
+            <Col span={12}>{macdPanel}</Col>
+          </Row>
+          <MiniPanel title="成交量 / 成交额（本因子核心）" active height={activeHeight} option={volume} />
+        </>
+      ) : (
+        <Row gutter={[6, 6]}>
+          <Col span={8}>{volumePanel}</Col>
+          <Col span={8}>{sharePanel}</Col>
+          <Col span={8}>{macdPanel}</Col>
+        </Row>
+      )}
     </Space>
   );
 }
@@ -296,7 +331,7 @@ export default function FactorPanel() {
                     title={<Typography.Text type="danger">正面案例（mock）</Typography.Text>}
                     extra={<Tag color="red">贡献 {fmtSignedNum(meta.weight * positiveZ, 3)}</Tag>}
                   >
-                    <CaseCharts meta={meta} bars={positive.bars} shares={positive.shares} priceHeight={200} miniHeight={110} />
+                    <CaseCharts meta={meta} bars={positive.bars} shares={positive.shares} priceHeight={200} miniHeight={110} activeHeight={170} />
                     <Space direction="vertical" size={1} style={{ marginTop: 4 }}>
                       <Typography.Text style={{ fontSize: 12 }}>原始值 {mockRawText(meta, positiveExample.raw)}</Typography.Text>
                       <Typography.Text type="secondary" style={{ fontSize: 11 }}>{mockHint(meta, true)}</Typography.Text>
@@ -313,7 +348,7 @@ export default function FactorPanel() {
                     title={<Typography.Text type="success">负面案例（mock）</Typography.Text>}
                     extra={<Tag color="green">贡献 {fmtSignedNum(meta.weight * negativeZ, 3)}</Tag>}
                   >
-                    <CaseCharts meta={meta} bars={negative.bars} shares={negative.shares} priceHeight={200} miniHeight={110} />
+                    <CaseCharts meta={meta} bars={negative.bars} shares={negative.shares} priceHeight={200} miniHeight={110} activeHeight={170} />
                     <Space direction="vertical" size={1} style={{ marginTop: 4 }}>
                       <Typography.Text style={{ fontSize: 12 }}>原始值 {mockRawText(meta, negativeExample.raw)}</Typography.Text>
                       <Typography.Text type="secondary" style={{ fontSize: 11 }}>{mockHint(meta, false)}</Typography.Text>

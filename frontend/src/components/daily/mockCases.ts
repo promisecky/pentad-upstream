@@ -69,7 +69,7 @@ function basePath(meta: FactorMeta, favorable: boolean): number[] {
         : 1.3 - 0.0005 * i - 0.000002 * i * i + 0.001 * Math.sin(i / 8);
     } else {
       // zero_cross_age: 正面=长期单边, 负面=频繁震荡
-      p = favorable ? 0.9 + 0.0008 * i : 1.0 + 0.0001 * i + 0.03 * Math.sin(i / 3);
+      p = favorable ? 0.9 + 0.0004 * i + 0.0000035 * i * i + 0.001 * Math.sin(i / 6) : 1.0 + 0.0001 * i + 0.03 * Math.sin(i / 3);
     }
     out.push(Math.max(0.2, p));
   }

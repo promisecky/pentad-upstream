@@ -141,8 +141,8 @@ export function buildSharesOption(meta: FactorMeta, shares: SharesPoint[]): ECha
   } as EChartsOption;
 }
 
-/** MACD: 柱体 + DIF/DEA, 标最近穿轴。 */
-export function buildMacdOption(meta: FactorMeta, bars: KlineBar[]): EChartsOption {
+/** MACD: 柱体 + DIF/DEA; 双轴让柱体和线都看得清, 标最近穿轴。 */
+export function buildMacdOption(meta: FactorMeta, bars: KlineBar[], compact = false): EChartsOption {
   const valid = validBars(bars).slice(-60);
   if (valid.length < 2) return emptyChart();
   const dates = valid.map((b) => b.date);
@@ -159,23 +159,45 @@ export function buildMacdOption(meta: FactorMeta, bars: KlineBar[]): EChartsOpti
       break;
     }
   }
+  const markLines: Record<string, unknown>[] = [
+    { yAxis: 0, lineStyle: { color: '#bfbfbf', type: 'dashed' }, label: { show: false } },
+  ];
+  if ((meta.key === 'hist_norm' || meta.key === 'zero_cross_age') && cross) {
+    markLines.push({ xAxis: cross, lineStyle: { color: MARK, type: 'dashed' }, label: { formatter: '穿轴', color: MARK, fontSize: 8 } });
+  }
   return {
     animation: false,
     tooltip: { trigger: 'axis' },
-    grid: { left: 46, right: 10, top: 10, bottom: 22 },
+    legend: compact
+      ? undefined
+      : { data: ['MACD柱', 'DIF', 'DEA'], top: 2, left: 0, itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 9 } },
+    grid: { left: 42, right: compact ? 8 : 40, top: compact ? 10 : 26, bottom: 22 },
     xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 8, hideOverlap: true } },
-    yAxis: { scale: true, splitNumber: 1, axisLabel: { fontSize: 8, formatter: (v: number) => Number(v).toFixed(2) } },
+    yAxis: [
+      { scale: true, splitNumber: 1, axisLabel: { fontSize: 8, formatter: (v: number) => Number(v).toFixed(2) } },
+      { scale: true, splitNumber: 1, axisLabel: { show: !compact, fontSize: 8, formatter: (v: number) => Number(v).toFixed(2) }, splitLine: { show: false } },
+    ],
     series: [
       {
         type: 'bar',
+        name: 'MACD柱',
         data: hist.map((v) => ({ value: v, itemStyle: { color: (v ?? 0) >= 0 ? UP : DOWN } })),
-        markLine: (meta.key === 'hist_norm' || meta.key === 'zero_cross_age') && cross
-          ? { silent: true, symbol: 'none', data: [{ xAxis: cross, lineStyle: { color: MARK, type: 'dashed' }, label: { formatter: '穿轴', color: MARK, fontSize: 8 } }] }
-          : undefined,
+        barWidth: '62%',
+        markLine: { silent: true, symbol: 'none', data: markLines },
       },
-      { type: 'line', data: dif, showSymbol: false, lineStyle: { width: 1, color: DIF } },
-      { type: 'line', data: dea, showSymbol: false, lineStyle: { width: 1, color: DEA } },
+      { type: 'line', name: 'DIF', yAxisIndex: 1, data: dif, showSymbol: false, lineStyle: { width: 1.2, color: DIF } },
+      { type: 'line', name: 'DEA', yAxisIndex: 1, data: dea, showSymbol: false, lineStyle: { width: 1.2, color: DEA } },
     ],
+    graphic: compact
+      ? undefined
+      : [
+          {
+            type: 'text',
+            right: 6,
+            top: 4,
+            style: { text: cross ? `最近穿轴 ${cross}` : '60 根内未穿轴', fontSize: 9, fill: cross ? MARK : MUTED },
+          },
+        ],
   } as EChartsOption;
 }
 
