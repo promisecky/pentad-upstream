@@ -123,6 +123,7 @@ export default function ScreenRanking({ rows, loading, heldCodes, signalDate, li
         dataSource={filtered}
         loading={loading}
         scroll={{ x: 1700 }}
+        sticky
         pagination={{
           defaultPageSize: 50,
           showSizeChanger: true,
