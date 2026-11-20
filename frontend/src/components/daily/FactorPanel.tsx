@@ -157,7 +157,7 @@ export default function FactorPanel() {
             type="warning"
             showIcon
             message="分位是 rank_z ∈ [-1, +1]，不是 0~100 的百分位；缺失记 0，单因子有效样本 <20 只时全员记 0。"
-            description="dd60、z20、zero_cross_age 的名称与实际方向相反：这套代码实际是“贴近高点 + 短期强势 + 趋势稳定”加分，不是深回撤/超跌的均值回复。"
+            description="dd60、z20、zero_cross_age 的名称与实际方向相反：这套代码实际是“贴近高点 + 短期强势 + 趋势稳定”加分，不是深回撤/超跌的均值回复。分数只在当日截面内有意义，不能跨日直接比较。"
           />
           <Space wrap>
             <Tag color="gold">策略第 {row.core8_rank} 名</Tag>

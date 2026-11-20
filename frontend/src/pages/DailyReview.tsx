@@ -1,15 +1,14 @@
 import { Alert, Button, Card, Popconfirm, Progress, Space, Tabs, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import FactorPanel from '../components/daily/FactorPanel';
 import HistoryPanel from '../components/daily/HistoryPanel';
 import NodePanel from '../components/daily/NodePanel';
 import TodayPanel from '../components/daily/TodayPanel';
 import { useDailyDays, useDailyStatus, useRebuildDaily } from '../hooks/useDailyPick';
 
-type TabKey = 'today' | 'nodes' | 'history' | 'factors';
+type TabKey = 'today' | 'nodes' | 'history';
 
-const TAB_KEYS: TabKey[] = ['today', 'nodes', 'history', 'factors'];
+const TAB_KEYS: TabKey[] = ['today', 'nodes', 'history'];
 
 function initialTab(): TabKey {
   const value = new URLSearchParams(window.location.search).get('tab') as TabKey | null;
@@ -20,7 +19,6 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'today', label: '今日' },
   { key: 'nodes', label: '节点' },
   { key: 'history', label: '历史' },
-  { key: 'factors', label: '因子说明' },
 ];
 
 export default function DailyReview() {
@@ -84,10 +82,8 @@ export default function DailyReview() {
               <TodayPanel />
             ) : item.key === 'nodes' ? (
               <NodePanel />
-            ) : item.key === 'history' ? (
-              <HistoryPanel />
             ) : (
-              <FactorPanel />
+              <HistoryPanel />
             ),
         }))}
       />
