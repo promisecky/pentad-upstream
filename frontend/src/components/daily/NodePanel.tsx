@@ -249,15 +249,14 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       width: 112,
       align: 'right',
       render: (v: number | null, row) => {
-        if (row.kind === 'event') return <span style={{ color: '#8c8c8c' }}>—</span>;
         const node = nodeMap.get(row.signal_date);
-        let value = v;
-        if (node) value = node.return;
+        let value = row.kind === 'event' ? v : node?.return ?? v;
         if (strategy === 'gated' && node && !node.gate) value = 0;
+        const end = row.kind === 'event' ? row.event?.return_end : node?.return_end;
         return (
           <div>
             <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>
-            {node?.return_end && <div style={{ color: '#8c8c8c', fontSize: 10 }}>至 {node.return_end}</div>}
+            {end && <div style={{ color: '#8c8c8c', fontSize: 10 }}>至 {end}</div>}
           </div>
         );
       },
