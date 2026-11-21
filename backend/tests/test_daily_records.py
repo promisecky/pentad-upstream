@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 
 from data.store.database import get_conn
-from pages.daily.review import attribution, build, store
+from pages.daily.review import attribution, build, defense, store
 from services.scoring.descriptors import slices
 from tests.daily_seed import rebuild_last3 as _rebuild_last3
 from tests.daily_seed import seed as _seed
@@ -266,3 +266,17 @@ def test_attribution_gate_keys_none_when_ma_not_warmed_up() -> None:
     assert data["overall"]["gate_on_days"] == 0
     assert data["overall"]["gate_off_days"] == 0
     assert data["overall"]["gated_cumulative"] is None
+
+
+def test_defense_weights_sum_and_cap() -> None:
+    weights = defense._weights(["A", "B", "C"], {"A": 0.10, "B": 0.20, "C": 0.40})
+    assert sum(weights.values()) == pytest.approx(0.60, abs=1e-6)
+    assert max(weights.values()) <= 0.30 + 1e-6
+    assert weights["A"] > weights["B"] > weights["C"]
+
+
+def test_defense_theme_clusters() -> None:
+    assert defense._theme("银行ETF华宝") == "金融"
+    assert defense._theme("红利低波ETF华泰柏瑞") == "红利"
+    assert defense._theme("电力ETF广发") == "公用绿电"
+    assert defense._theme("有色金属ETF") == "周期"

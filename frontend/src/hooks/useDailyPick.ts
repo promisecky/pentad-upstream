@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchDailyAttribution,
+  fetchDefenseBasket,
   fetchDailyCore,
   fetchDailyCoreStatus,
   fetchDailyDay,
@@ -70,6 +71,10 @@ export function useRefreshDailyLive() {
       queryClient.invalidateQueries({ queryKey: ['daily', 'live-ranking'] });
     },
   });
+}
+
+export function useDefenseBasket() {
+  return useQuery({ queryKey: ['daily', 'defense'], queryFn: fetchDefenseBasket, staleTime: 300000 });
 }
 
 export function useDailyAttribution() {

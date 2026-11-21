@@ -1,0 +1,215 @@
+"""动态防御篮子（只读研究预览）。
+
+不是自动交易，也不修改策略；该模块按当前数据计算：
+- breadth60 风险状态；
+- 候选 ETF 的下跌捕获率/beta/波动/回撤；
+- 通过硬底线后按防御分数排序，选相关性 <= 0.8 的 top3；
+- 60% 动态权益 + 40% 国债，inverse-vol 权重。
+"""
+from __future__ import annotations
+
+import math
+import re
+import sqlite3
+from typing import Any
+
+import pandas as pd
+
+BREADTH_THRESHOLD = 0.30
+CORR_CAP = 0.80
+EQUITY_WEIGHT = 0.60
+TREASURY_CODE = "511010"
+
+BAD = re.compile(r"港|海外|QDII|纳斯达克|标普|恒生|日经|德国|法国|亚太|东南亚|黄金|国债|债")
+BROAD = re.compile(r"沪深300|中证500|中证1000|中证2000|上证50|中证800|全指|A500|MSCI|中证A")
+THEME_PATTERNS = [
+    ("金融", re.compile(r"银行|证券|保险|金融")),
+    ("红利", re.compile(r"红利|低波")),
+    ("公用绿电", re.compile(r"电力|公用|绿电|环保")),
+    ("医药", re.compile(r"医药|医疗|生物")),
+    ("消费", re.compile(r"消费|食品|白酒|家电")),
+    ("科技成长", re.compile(r"科技|人工智能|AI|半导体|芯片|计算机|通信|电子|软件|创业板|科创")),
+    ("军工", re.compile(r"军工|国防")),
+    ("周期", re.compile(r"有色|煤炭|钢铁|化工|建材|地产|基建")),
+]
+
+
+def _theme(name: str | None) -> str:
+    text = name or ""
+    for label, pattern in THEME_PATTERNS:
+        if pattern.search(text):
+            return label
+    return "其他"
+
+
+def _z(series: pd.Series) -> pd.Series:
+    n = int(series.notna().sum())
+    if n < 2:
+        return pd.Series(0.0, index=series.index)
+    return ((series.rank() / (n + 1) - 0.5) * 2).fillna(0.0)
+
+
+def _weights(codes: list[str], vols: dict[str, float]) -> dict[str, float]:
+    if not codes:
+        return {}
+    raw = {c: 1.0 / max(vols.get(c, 0.30), 1e-6) for c in codes}
+    total = sum(raw.values())
+    w = {c: EQUITY_WEIGHT * raw[c] / total for c in codes}
+    # 单票不超过动态权益的 50%（总组合 30%），超出部分均摊给其余标的。
+    cap = EQUITY_WEIGHT * 0.50
+    for _ in range(4):
+        excess = sum(max(0.0, x - cap) for x in w.values())
+        if excess <= 1e-12:
+            break
+        free = [c for c in codes if w[c] < cap - 1e-12]
+        for c in codes:
+            w[c] = min(w[c], cap)
+        if not free:
+            break
+        for c in free:
+            w[c] += excess / len(free)
+    return {c: round(x, 6) for c, x in w.items()}
+
+
+def build(conn: sqlite3.Connection) -> dict[str, Any]:
+    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    if not latest:
+        return {"as_of": None, "risk": False, "picks": [], "reason": "暂无行情"}
+    meta = pd.read_sql("SELECT code, name, fund_type FROM etfs", conn)
+    equity = meta[meta.fund_type == "指数型-股票"].copy()
+    equity = equity[~equity.name.fillna("").str.contains(BAD)]
+    all_codes = set(equity.code)
+
+    start = (pd.Timestamp(latest) - pd.Timedelta(days=260)).strftime("%Y-%m-%d")
+    raw = pd.read_sql(
+        "SELECT code, date, close, volume FROM etf_daily WHERE date >= ? AND close > 0 AND volume IS NOT NULL",
+        conn,
+        params=(start,),
+    )
+    if raw.empty:
+        return {"as_of": latest, "risk": False, "picks": [], "reason": "行情不足"}
+    raw["date"] = pd.to_datetime(raw.date)
+    raw = raw[raw.code.isin(all_codes | {TREASURY_CODE})]
+    close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
+    amount = (raw.pivot(index="date", columns="code", values="volume").sort_index().ffill() * close * 100)
+    returns = close.pct_change(fill_method=None)
+
+    ma60 = close.rolling(60).mean()
+    valid60 = ma60.notna()
+    breadth = ((close > ma60) & valid60).sum(axis=1) / valid60.sum(axis=1).replace(0, math.nan)
+    breadth_now = float(breadth.get(pd.Timestamp(latest), math.nan))
+    risk = bool(math.isfinite(breadth_now) and breadth_now < BREADTH_THRESHOLD)
+
+    market = pd.read_sql(
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= ? ORDER BY date",
+        conn,
+        params=(start,),
+    )
+    market["date"] = pd.to_datetime(market.date)
+    market = market.set_index("date").close.sort_index().pct_change(fill_method=None).dropna()
+    hist = returns.loc[: pd.Timestamp(latest)].tail(61)
+    common = hist.index.intersection(market.index)
+    hist = hist.loc[common]
+    market = market.loc[common]
+    mkt = market.iloc[1:]
+
+    candidates: list[dict[str, Any]] = []
+    for code in hist.columns:
+        if code == TREASURY_CODE or code not in all_codes:
+            continue
+        rr = hist[code].iloc[1:].dropna()
+        idx = rr.index.intersection(mkt.dropna().index)
+        rr, mm = rr.loc[idx], mkt.loc[idx]
+        dn = mm < 0
+        if len(rr) < 50 or int(dn.sum()) < 8:
+            continue
+        down_mean = float(mm[dn].mean())
+        if down_mean == 0:
+            continue
+        down_capture = float(rr[dn].mean() / down_mean)
+        down_excess = float((rr[dn] - mm[dn]).mean())
+        var = float(mm.var())
+        beta = float(rr.cov(mm) / var) if var > 0 else math.nan
+        vol = float(rr.std() * math.sqrt(252))
+        dd = float(close.at[pd.Timestamp(latest), code] / close[code].loc[: pd.Timestamp(latest)].tail(120).max() - 1)
+        liq = float(amount.at[pd.Timestamp(latest), code])
+        if not all(math.isfinite(x) for x in (down_capture, down_excess, beta, vol, dd, liq)):
+            continue
+        if liq < 50_000_000 or down_capture >= 1.0 or beta >= 1.0:
+            continue
+        candidates.append(
+            {
+                "code": code,
+                "name": meta.set_index("code").name.get(code),
+                "theme": _theme(meta.set_index("code").name.get(code)),
+                "down_capture": round(down_capture, 4),
+                "down_excess": round(down_excess, 5),
+                "beta": round(beta, 3),
+                "vol": round(vol, 4),
+                "dd120": round(dd, 4),
+                "amount_yi": round(liq / 1e8, 2),
+            }
+        )
+    frame = pd.DataFrame(candidates).set_index("code") if candidates else pd.DataFrame()
+    if frame.empty:
+        picks: list[dict[str, Any]] = []
+        vol_map: dict[str, float] = {}
+        corr_values: dict[str, float] = {}
+    else:
+        frame["score"] = (
+            _z(-frame["down_capture"])
+            + _z(frame["down_excess"])
+            + _z(-frame["beta"])
+            + _z(-frame["vol"])
+            + _z(frame["dd120"])
+        ) / 5
+        frame = frame.sort_values("score", ascending=False)
+        history = returns.loc[: pd.Timestamp(latest)].tail(120)
+        selected: list[str] = []
+        corr_values = {}
+        for code in frame.index:
+            if not selected:
+                selected.append(code)
+                corr_values[code] = 0.0
+            else:
+                corr = max(
+                    (
+                        abs(history[code].corr(history[other]))
+                        for other in selected
+                        if history[[code, other]].dropna().shape[0] >= 60
+                    ),
+                    default=0.0,
+                )
+                if corr <= CORR_CAP:
+                    selected.append(code)
+                    corr_values[code] = round(float(corr), 3)
+            if len(selected) == 3:
+                break
+        vol_map = {c: float(frame.loc[c, "vol"]) for c in selected}
+        weights = _weights(selected, vol_map)
+        picks = [
+            {
+                **frame.loc[c].to_dict(),
+                "code": c,
+                "name": frame.loc[c, "name"],
+                "score": round(float(frame.loc[c, "score"]), 4),
+                "weight": weights.get(c, 0.0),
+                "corr_max": corr_values.get(c, 0.0),
+            }
+            for c in selected
+        ]
+    treasury = {"code": TREASURY_CODE, "name": "国债ETF国泰", "weight": round(1 - sum(p["weight"] for p in picks), 6)}
+    return {
+        "as_of": latest,
+        "risk": risk,
+        "breadth60": round(breadth_now, 4) if math.isfinite(breadth_now) else None,
+        "threshold": BREADTH_THRESHOLD,
+        "entry": "(breadth60 < 30%)",
+        "exit": "(breadth60 >= 30%)",
+        "corr_cap": CORR_CAP,
+        "equity_weight": EQUITY_WEIGHT,
+        "treasury": treasury,
+        "picks": picks,
+        "candidate_count": len(candidates),
+        "note": "只读研究预览，不自动交易；60% 动态权益 + 40% 国债，相关性 <= 0.8。",
+    }

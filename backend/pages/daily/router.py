@@ -14,7 +14,7 @@ from ops import core_backfill
 from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
 from pages.daily import nodes
 from pages.daily.live import context, preview
-from pages.daily.review import attribution, build, store
+from pages.daily.review import attribution, build, defense, store
 from pages.daily.screen import cache
 from services.scoring.core import store as core_store
 
@@ -117,6 +117,12 @@ def live_refresh() -> dict[str, Any]:
     if closed is not None:
         return {"refreshed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "picks": closed, "ranking_rows": 0}
     return preview.refresh(conn)
+
+
+@router.get("/defense")
+def defense_preview() -> dict[str, Any]:
+    """动态防御篮子只读预览：风险状态 + top3 + 国债；不执行交易。"""
+    return defense.build(get_conn())
 
 
 @router.get("/attribution")

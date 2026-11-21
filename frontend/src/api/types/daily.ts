@@ -216,3 +216,35 @@ export interface DailyAttribution {
   cumulative: DailyCumulative[];
   overall: DailyOverall;
 }
+
+
+export interface DefensePick {
+  code: string;
+  name: string | null;
+  theme: string;
+  weight: number;
+  score: number;
+  corr_max: number;
+  down_capture: number;
+  down_excess: number;
+  beta: number;
+  vol: number;
+  dd120: number;
+  amount_yi: number;
+}
+
+export interface DefenseBasket {
+  as_of: string | null;
+  risk: boolean;
+  breadth60: number | null;
+  threshold: number;
+  entry: string;
+  exit: string;
+  corr_cap: number;
+  equity_weight: number;
+  treasury: { code: string; name: string; weight: number };
+  picks: DefensePick[];
+  candidate_count: number;
+  note: string;
+  reason?: string;
+}

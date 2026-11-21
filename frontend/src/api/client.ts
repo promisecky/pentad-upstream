@@ -1,6 +1,7 @@
 import type {
   BootstrapStatus,
   DailyAttribution,
+  DefenseBasket,
   DailyCoreNode,
   DailyDetail,
   DailyHoldingSpell,
@@ -130,6 +131,8 @@ export const fetchDailyNode = (signalDate: string) =>
 
 export const fetchDailyTimeline = (start?: string, end?: string) =>
   getJson<DailyHoldingSpell[]>(`/api/dailypick/timeline${rangeQuery(start, end)}`);
+
+export const fetchDefenseBasket = () => getJson<DefenseBasket>('/api/dailypick/defense');
 
 export const fetchDailyAttribution = (start?: string, end?: string) =>
   getJson<DailyAttribution>(`/api/dailypick/attribution${rangeQuery(start, end)}`);

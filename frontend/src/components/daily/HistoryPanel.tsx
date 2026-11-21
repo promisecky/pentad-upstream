@@ -1,6 +1,7 @@
 import { Alert, Card, Space, Typography } from 'antd';
 import { useMemo } from 'react';
 import AttributionPanel from './AttributionPanel';
+import DefensePanel from './DefensePanel';
 import HistoryTable from './HistoryTable';
 import SummaryCards from './SummaryCards';
 import TimelineTable from './TimelineTable';
@@ -34,6 +35,7 @@ export default function HistoryPanel() {
         </Card>
       )}
       <AttributionPanel data={attribution.data} />
+      <DefensePanel />
       <TimelineTable spells={timeline.data ?? []} loading={timeline.isLoading} />
       <HistoryTable rows={rows} />
     </Space>
