@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import type { DailyAttribution } from '../../api/types';
 import { buildDailyBarsOption } from './attributionOption';
 import { DefenseStrip } from './DefensePanel';
+import { useDefenseHistory } from '../../hooks/useDailyPick';
 import { buildDailyWindow } from './window';
 import {
   buildWeeklyNavOption,
@@ -76,6 +77,8 @@ export default function AttributionPanel({ data }: Props) {
   const [view, setView] = useState<View>(initialView);
   const [sampling, setSampling] = useState<Sampling>(initialSampling);
   const [gate, setGate] = useState<GateMode>(initialGate);
+  const defenseHistory = useDefenseHistory();
+  const defensePoints = useMemo(() => defenseHistory.data?.points ?? [], [defenseHistory.data]);
   const cumulative = useMemo(() => data?.cumulative ?? [], [data]);
   const year = useMemo(() => {
     const last = cumulative[cumulative.length - 1];
@@ -100,8 +103,8 @@ export default function AttributionPanel({ data }: Props) {
   const startDate = since ? (window.points[0]?.signal_date ?? since) : null;
   const option = useMemo(() => {
     if (view === 'daily') return buildDailyBarsOption(window, gate);
-    return buildWeeklyNavOption(window, effectiveSampling, gate);
-  }, [window, view, gate, effectiveSampling]);
+    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints);
+  }, [window, view, gate, effectiveSampling, defensePoints]);
 
   if (!data || data.days.length === 0) {
     return <Card size="small" title="频率对照归因">暂无带事后收益的日度记录</Card>;
@@ -150,7 +153,7 @@ export default function AttributionPanel({ data }: Props) {
   const note =
     view === 'daily'
       ? `柱体为策略持仓的日收益，红涨绿跌；年线关闭/开启可单看，也可对照。年线开启 = 信号日沪深300 收盘 > MA250（严格大于，未热身按空仓）才承受当日收益，否则空仓记 0；淡红色背景 = MA250 下方。不扣手续费。${startDate ? ` 仅显示 ${startDate} 起。` : ''}`
-      : `周度调仓：5 日节点换仓。日净值每天 mark-to-market；仅调仓日只在换仓节点取点，中间不画波动。年线开关独立叠加：关闭 = 不看年线；开启 = 沪深300 收盘 > MA250 才执行；对照 = 两条都画；淡红色背景 = 沪深300 收盘低于 MA250（策略空仓）。仅调仓日时 x 轴只标注换仓节点，不展示非调仓日日期。上格为累计净值，下格为回撤；tooltip 显示当日延续的持仓及各自买入节点。按日频收益复利${anchorNote}，不扣手续费与申赎摩擦。`;
+      : `周度调仓：5 日节点换仓。日净值每天 mark-to-market；仅调仓日只在换仓节点取点，中间不画波动。年线开关独立叠加：关闭 = 不看年线；开启 = 沪深300 收盘 > MA250 才执行；对照 = 两条都画；淡红色背景 = 沪深300 收盘低于 MA250（策略空仓）；淡蓝色背景 = 动态防御状态（breadth60 < 30%）。仅调仓日时 x 轴只标注换仓节点，不展示非调仓日日期。上格为累计净值，下格为回撤；tooltip 显示当日延续的持仓及各自买入节点。按日频收益复利${anchorNote}，不扣手续费与申赎摩擦。`;
 
   return (
     <Card

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchDailyAttribution,
   fetchDefenseBasket,
+  fetchDefenseHistory,
   fetchDailyCore,
   fetchDailyCoreStatus,
   fetchDailyDay,
@@ -75,6 +76,10 @@ export function useRefreshDailyLive() {
 
 export function useDefenseBasket() {
   return useQuery({ queryKey: ['daily', 'defense'], queryFn: fetchDefenseBasket, staleTime: 300000 });
+}
+
+export function useDefenseHistory() {
+  return useQuery({ queryKey: ['daily', 'defense-history'], queryFn: fetchDefenseHistory, staleTime: 300000 });
 }
 
 export function useDailyAttribution() {

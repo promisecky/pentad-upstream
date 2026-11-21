@@ -2,6 +2,7 @@ import type {
   BootstrapStatus,
   DailyAttribution,
   DefenseBasket,
+  DefenseHistory,
   DailyCoreNode,
   DailyDetail,
   DailyHoldingSpell,
@@ -133,6 +134,8 @@ export const fetchDailyTimeline = (start?: string, end?: string) =>
   getJson<DailyHoldingSpell[]>(`/api/dailypick/timeline${rangeQuery(start, end)}`);
 
 export const fetchDefenseBasket = () => getJson<DefenseBasket>('/api/dailypick/defense');
+
+export const fetchDefenseHistory = () => getJson<DefenseHistory>('/api/dailypick/defense/history', HEAVY_TIMEOUT_MS);
 
 export const fetchDailyAttribution = (start?: string, end?: string) =>
   getJson<DailyAttribution>(`/api/dailypick/attribution${rangeQuery(start, end)}`);

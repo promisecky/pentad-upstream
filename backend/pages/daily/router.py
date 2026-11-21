@@ -125,6 +125,12 @@ def defense_preview() -> dict[str, Any]:
     return defense.build(get_conn())
 
 
+@router.get("/defense/history")
+def defense_history() -> dict[str, Any]:
+    """breadth60 历史序列，供走势图标记动态防御区间。"""
+    return defense.build_history(get_conn())
+
+
 @router.get("/attribution")
 def daily_attribution(
     start: Optional[str] = None,  # noqa: UP045

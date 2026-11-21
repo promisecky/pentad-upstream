@@ -1,4 +1,5 @@
 import type { EChartsOption } from 'echarts';
+import type { DefenseHistoryPoint } from '../../api/types';
 import type { DailyWindow } from './window';
 
 export type Sampling = 'daily' | 'node';
@@ -210,12 +211,41 @@ function gateOffRangesWeekly(window: DailyWindow): GateRange[] {
   return ranges;
 }
 
+function defenseRanges(points: DailyWindow['points'], history: DefenseHistoryPoint[]): GateRange[] {
+  if (history.length === 0) return [];
+  const risk = new Map(history.map((p) => [p.date, p.risk]));
+  const ranges: GateRange[] = [];
+  let i = 0;
+  while (i < points.length) {
+    if (!risk.get(points[i].signal_date)) {
+      i += 1;
+      continue;
+    }
+    let end = i;
+    while (end + 1 < points.length && risk.get(points[end + 1].signal_date)) end += 1;
+    const next = points[Math.min(end + 1, points.length - 1)];
+    if (next.signal_date !== points[i].signal_date) {
+      ranges.push([
+        { xAxis: points[i].signal_date, itemStyle: { color: 'rgba(22, 119, 255, 0.07)' } },
+        { xAxis: next.signal_date },
+      ]);
+    }
+    i = end + 1;
+  }
+  return ranges;
+}
+
 /**
  * 周度调仓累计净值 + 回撤。sampling 与 gate 自由组合。
  * sampling=node 时 x 轴直接只保留调仓日, 不保留非调仓日 category。
  * 上格累计净值, 下格回撤; 背景为 MA250 下方区间。
  */
-export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, gate: GateMode): EChartsOption {
+export function buildWeeklyNavOption(
+  window: DailyWindow,
+  sampling: Sampling,
+  gate: GateMode,
+  defenseHistory: DefenseHistoryPoint[] = [],
+): EChartsOption {
   const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
   if (points.length === 0) return {} as EChartsOption;
   const labelSuffix = sampling === 'node' ? '·仅调仓日' : '·日净值';
@@ -248,6 +278,27 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
         data: ranges,
       },
     });
+  }
+  const defRanges = defenseRanges(points, defenseHistory);
+  if (defRanges.length > 0) {
+    for (const gridIndex of [0, 1] as const) {
+      series.push({
+        name: `动态防御${gridIndex}`,
+        type: 'line',
+        xAxisIndex: gridIndex,
+        yAxisIndex: gridIndex,
+        data: [],
+        silent: true,
+        z: 0,
+        symbol: 'none',
+        lineStyle: { width: 0 },
+        markArea: {
+          silent: true,
+          itemStyle: { color: 'rgba(22, 119, 255, 0.07)' },
+          data: defRanges,
+        },
+      });
+    }
   }
   for (const c of configs) {
     series.push(buildSeries(c.label, c.key, c.color, points, sampling, 0));

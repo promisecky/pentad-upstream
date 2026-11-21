@@ -248,3 +248,14 @@ export interface DefenseBasket {
   note: string;
   reason?: string;
 }
+
+
+export interface DefenseHistoryPoint {
+  date: string;
+  breadth60: number;
+  risk: boolean;
+}
+
+export interface DefenseHistory {
+  points: DefenseHistoryPoint[];
+}

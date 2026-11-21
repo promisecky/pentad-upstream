@@ -213,3 +213,30 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         "candidate_count": len(candidates),
         "note": "只读研究预览，不自动交易；60% 动态权益 + 40% 国债，相关性 <= 0.8。",
     }
+
+
+def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
+    """breadth60 的历史序列，供走势图标记动态防御区间。"""
+    meta = pd.read_sql("SELECT code, name, fund_type FROM etfs", conn)
+    equity = meta[meta.fund_type == "指数型-股票"].copy()
+    equity = equity[~equity.name.fillna("").str.contains(BAD)]
+    codes = set(equity.code)
+    raw = pd.read_sql(
+        "SELECT code, date, close FROM etf_daily WHERE date >= '2016-01-01' AND close > 0",
+        conn,
+    )
+    if raw.empty:
+        return {"points": []}
+    raw["date"] = pd.to_datetime(raw.date)
+    raw = raw[raw.code.isin(codes)]
+    close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
+    ma60 = close.rolling(60).mean()
+    valid = ma60.notna()
+    breadth = ((close > ma60) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, math.nan)
+    breadth = breadth.dropna()
+    breadth = breadth[breadth.index >= pd.Timestamp("2018-01-01")]
+    points = [
+        {"date": idx.strftime("%Y-%m-%d"), "breadth60": round(float(v), 4), "risk": bool(v < BREADTH_THRESHOLD)}
+        for idx, v in breadth.items()
+    ]
+    return {"points": points}
