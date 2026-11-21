@@ -2,6 +2,7 @@
 
 字段命名与 docs/architecture/entities.md 保持一致；不在这里写 SQL。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -91,3 +92,55 @@ class StrategyDefinition:
 CORE_STRATEGY = StrategyDefinition(StrategyId.CORE, "原始策略", 5, 5, 15)
 GATED_STRATEGY = StrategyDefinition(StrategyId.GATED, "年线限制", 5, 5, 15)
 DEFENSE_STRATEGY = StrategyDefinition(StrategyId.DEFENSE, "策略+防御", 5, 3, 15)
+
+
+@dataclass(frozen=True)
+class StrategyRanking:
+    strategy_id: StrategyId
+    as_of_date: str
+    frequency: Frequency
+    rank: int
+    code: str
+    score: float | None
+    source: str = "legacy"
+
+
+@dataclass(frozen=True)
+class StrategyState:
+    strategy_id: StrategyId
+    date: str
+    state: StrategyStateKind
+    reason: str | None = None
+    node_date: str | None = None
+
+
+@dataclass(frozen=True)
+class StrategyHolding:
+    strategy_id: StrategyId
+    signal_date: str
+    effective_date: str | None
+    code: str
+    weight: float
+    entry_date: str | None = None
+    exit_date: str | None = None
+
+
+@dataclass(frozen=True)
+class StrategyTrade:
+    strategy_id: StrategyId
+    signal_date: str
+    trade_date: str | None
+    code: str
+    action: TradeSide
+    weight: float | None = None
+    price: float | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class StrategyNavPoint:
+    strategy_id: StrategyId
+    date: str
+    nav: float
+    daily_return: float | None = None
+    drawdown: float | None = None

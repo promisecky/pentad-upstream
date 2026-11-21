@@ -25,6 +25,11 @@ _TABLES = (
     "fact_macro_daily",
     "factor_core_daily",
     "factor_defense_daily",
+    "strategy_ranking",
+    "strategy_state",
+    "strategy_holding",
+    "strategy_trade",
+    "strategy_nav",
 )
 
 
@@ -34,6 +39,7 @@ def _fresh_db() -> None:
     from data.store.database import get_conn
     from pages.daily.review.store import ensure_schema as ensure_daily_schema
     from pages.daily.screen.store import ensure_schema as ensure_screen_schema
+    from services import strategy_store
     from services.scoring.core.store import ensure_schema as ensure_core_schema
 
     conn = get_conn()
@@ -41,6 +47,7 @@ def _fresh_db() -> None:
     ensure_core_schema(conn)
     ensure_screen_schema(conn)
     analytics_repo.ensure_schema(conn)
+    strategy_store.ensure_schema(conn)
     with conn:
         for table in _TABLES:
             conn.execute(f"DELETE FROM {table}")
