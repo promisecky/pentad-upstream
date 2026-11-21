@@ -23,6 +23,8 @@ import type {
   RealtimeQuotesResponse,
   RebuildStatus,
   SchedulerStatus,
+  StrategyEntityNav,
+  StrategyEntityNodes,
   SharesResponse,
 } from './types';
 
@@ -136,6 +138,12 @@ export const fetchDailyTimeline = (start?: string, end?: string) =>
 export const fetchDefenseBasket = () => getJson<DefenseBasket>('/api/dailypick/defense');
 
 export const fetchDefenseHistory = () => getJson<DefenseHistory>('/api/dailypick/defense/history', HEAVY_TIMEOUT_MS);
+
+export const fetchStrategyNodes = (strategy: string, start?: string, end?: string) =>
+  getJson<StrategyEntityNodes>(`/api/strategies/${strategy}/nodes${rangeQuery(start, end)}`);
+
+export const fetchStrategyNav = (strategy: string, start?: string, end?: string) =>
+  getJson<StrategyEntityNav>(`/api/strategies/${strategy}/nav${rangeQuery(start, end)}`);
 
 export const fetchDailyAttribution = (start?: string, end?: string) =>
   getJson<DailyAttribution>(`/api/dailypick/attribution${rangeQuery(start, end)}`);

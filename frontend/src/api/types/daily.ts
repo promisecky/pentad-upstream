@@ -312,3 +312,52 @@ export interface StrategyNode {
 export interface StrategyHoldings {
   nodes: StrategyNode[];
 }
+
+export interface StrategyEntityState {
+  strategy_id: string;
+  date: string;
+  state: 'normal' | 'cash' | 'defense';
+  reason: string | null;
+  node_date: string | null;
+}
+
+export interface StrategyEntityHolding {
+  code: string;
+  name: string | null;
+  weight: number;
+  entry_date: string | null;
+  effective_date: string | null;
+  signal_date: string;
+  down_capture?: number | null;
+  down_excess?: number | null;
+  beta?: number | null;
+  vol?: number | null;
+  dd120?: number | null;
+  amount_yi?: number | null;
+  score?: number | null;
+}
+
+export interface StrategyEntityNode {
+  signal_date: string;
+  state: StrategyEntityState | null;
+  return: number | null;
+  holdings: StrategyEntityHolding[];
+}
+
+export interface StrategyEntityNodes {
+  strategy_id: string;
+  nodes: StrategyEntityNode[];
+}
+
+export interface StrategyEntityNavPoint {
+  date: string;
+  nav: number;
+  daily_return: number | null;
+  drawdown: number | null;
+}
+
+export interface StrategyEntityNav {
+  strategy_id: string;
+  points: StrategyEntityNavPoint[];
+  stats: { days: number; cumulative: number | null; max_drawdown: number | null };
+}

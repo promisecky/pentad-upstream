@@ -34,6 +34,27 @@ def _enrich(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> list[dict[s
     return [{**r, "name": names.get(r["code"])} for r in rows]
 
 
+def _enrich_defense(conn: sqlite3.Connection, signal_date: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """防御持仓补齐 factor_defense_daily 的原始指标，页面不需要再读静态 JSON。"""
+    metrics = {r["code"]: r for r in analytics_repo.list_defense(conn, signal_date)}
+    out = []
+    for row in rows:
+        m = metrics.get(row["code"], {})
+        out.append(
+            {
+                **row,
+                "down_capture": m.get("down_capture"),
+                "down_excess": m.get("down_excess"),
+                "beta": m.get("beta60"),
+                "vol": m.get("vol60"),
+                "dd120": m.get("dd120"),
+                "amount_yi": m.get("amount_yi"),
+                "score": m.get("defense_score"),
+            }
+        )
+    return out
+
+
 @router.get("/definitions")
 def definitions() -> dict[str, Any]:
     return {
@@ -74,7 +95,9 @@ def today(strategy_id: str) -> dict[str, Any]:
     return {
         "strategy_id": sid.value,
         "state": state,
-        "holdings": _enrich(conn, holdings),
+        "holdings": _enrich_defense(conn, state["date"], _enrich(conn, holdings))
+        if sid == StrategyId.DEFENSE
+        else _enrich(conn, holdings),
         "latest_nav": nav[-1] if nav else None,
     }
 
@@ -102,7 +125,8 @@ def holdings(strategy_id: str, date: Optional[str] = None) -> dict[str, Any]:  #
     if not day:
         raise HTTPException(status_code=404, detail="尚无策略持仓")
     rows = strategy_store.holdings(conn, sid.value, day)
-    return {"strategy_id": sid.value, "signal_date": day, "holdings": _enrich(conn, rows)}
+    enriched = _enrich_defense(conn, day, _enrich(conn, rows)) if sid == StrategyId.DEFENSE else _enrich(conn, rows)
+    return {"strategy_id": sid.value, "signal_date": day, "holdings": enriched}
 
 
 @router.get("/{strategy_id}/nodes")
@@ -124,14 +148,34 @@ def nodes(
         params.append(end)
     sql += " ORDER BY signal_date DESC"
     dates = [r["signal_date"] for r in conn.execute(sql, params)]
+    ascending = sorted(dates)
     out = []
     for day in dates:
         state = strategy_store.latest_state(conn, sid.value, day)
+        rows = strategy_store.holdings(conn, sid.value, day)
+        nxt = ascending[ascending.index(day) + 1] if ascending.index(day) + 1 < len(ascending) else None
+        node_return = 0.0 if state and state["state"] == "cash" else None
+        if rows and nxt:
+            num = den = 0.0
+            for h in rows:
+                if h.get("weight") is None:
+                    continue
+                got = conn.execute(
+                    "SELECT close FROM etf_daily WHERE code=? AND date IN (?, ?) ORDER BY date",
+                    (h["code"], day, nxt),
+                ).fetchall()
+                if len(got) == 2 and got[0][0] and got[1][0]:
+                    num += float(h["weight"]) * (got[1][0] / got[0][0] - 1)
+                    den += float(h["weight"])
+            node_return = round(num / den, 6) if den else None
         out.append(
             {
                 "signal_date": day,
                 "state": state,
-                "holdings": _enrich(conn, strategy_store.holdings(conn, sid.value, day)),
+                "return": node_return,
+                "holdings": _enrich_defense(conn, day, _enrich(conn, rows))
+                if sid == StrategyId.DEFENSE
+                else _enrich(conn, rows),
             }
         )
     return {"strategy_id": sid.value, "nodes": out}

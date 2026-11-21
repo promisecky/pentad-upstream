@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import type { DailyAttribution } from '../../api/types';
 import { buildDailyBarsOption } from './attributionOption';
 import { DefenseStrip } from './DefensePanel';
-import { useDefenseHistory } from '../../hooks/useDailyPick';
+import { useDefenseHistory, useStrategyNav, useStrategyNodes } from '../../hooks/useDailyPick';
 import { buildDailyWindow } from './window';
 import {
   buildWeeklyNavOption,
@@ -14,8 +14,6 @@ import {
   type GateMode,
   type Sampling,
 } from './weeklyNavOption';
-import defenseCurve40 from '../../data/defenseCurve40.json';
-import strategyHoldings from '../../data/strategyHoldings.json';
 import type { StrategyNodePoint } from './weeklyNavOption';
 import { fmtSignedPct, returnColor } from '../common/format';
 
@@ -133,6 +131,10 @@ export default function AttributionPanel({ data }: Props) {
   const [sampling, setSampling] = useState<Sampling>(initialSampling);
   const [gate, setGate] = useState<GateMode>(initialGate);
   const defenseHistory = useDefenseHistory();
+  const defenseNav = useStrategyNav('defense');
+  const coreNodes = useStrategyNodes('core');
+  const gatedNodes = useStrategyNodes('gated');
+  const defenseNodes = useStrategyNodes('defense');
   const defensePoints = useMemo(() => defenseHistory.data?.points ?? [], [defenseHistory.data]);
   const cumulative = useMemo(() => data?.cumulative ?? [], [data]);
   const year = useMemo(() => {
@@ -149,9 +151,37 @@ export default function AttributionPanel({ data }: Props) {
   const window = useMemo(() => buildDailyWindow(cumulative, { year: ytdYear, since }), [cumulative, ytdYear, since]);
   // 日频柱状图按日展示, 采样开关只影响累计净值图。
   const effectiveSampling: Sampling = view === 'daily' ? 'daily' : sampling;
+  const defenseCurve = useMemo<DefenseCurvePoint[]>(
+    () => (defenseNav.data?.points ?? []).map((p) => ({ date: p.date, nav: p.nav })),
+    [defenseNav.data],
+  );
+  const strategyNodes = useMemo<StrategyNodePoint[]>(() => {
+    const gated = new Map((gatedNodes.data?.nodes ?? []).map((n) => [n.signal_date, n]));
+    const defense = new Map((defenseNodes.data?.nodes ?? []).map((n) => [n.signal_date, n]));
+    return (coreNodes.data?.nodes ?? []).map((core) => {
+      const g = gated.get(core.signal_date);
+      const d = defense.get(core.signal_date);
+      const toPoint = (holdings: typeof core.holdings) =>
+        holdings.map((h) => ({
+          code: h.code,
+          name: h.name,
+          entry_date: h.entry_date ?? '',
+          weight: h.weight,
+        }));
+      return {
+        date: core.signal_date,
+        gate: g?.state?.state !== 'cash',
+        risk: d?.state?.state === 'defense',
+        defense_active: d?.state?.state === 'defense',
+        core: toPoint(core.holdings),
+        gated: toPoint(g?.holdings ?? []),
+        defense: toPoint(d?.holdings ?? []),
+      };
+    });
+  }, [coreNodes.data, gatedNodes.data, defenseNodes.data]);
   const stitchedDefense = useMemo(
-    () => stitchDefenseCurve(window.points, defensePoints, defenseCurve40 as DefenseCurvePoint[]),
-    [window.points, defensePoints],
+    () => stitchDefenseCurve(window.points, defensePoints, defenseCurve),
+    [window.points, defensePoints, defenseCurve],
   );
   const defenseSummary = useMemo(
     () => summarizeStitched(window.points, stitchedDefense, view === 'daily' ? 'daily' : effectiveSampling),
@@ -166,8 +196,8 @@ export default function AttributionPanel({ data }: Props) {
   const startDate = since ? (window.points[0]?.signal_date ?? since) : null;
   const option = useMemo(() => {
     if (view === 'daily') return buildDailyBarsOption(window, gate);
-    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, stitchedDefense, (strategyHoldings as { nodes: StrategyNodePoint[] }).nodes);
-  }, [window, view, gate, effectiveSampling, defensePoints, stitchedDefense]);
+    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, stitchedDefense, strategyNodes);
+  }, [window, view, gate, effectiveSampling, defensePoints, stitchedDefense, strategyNodes]);
 
   if (!data || data.days.length === 0) {
     return <Card size="small" title="频率对照归因">暂无带事后收益的日度记录</Card>;
@@ -193,7 +223,7 @@ export default function AttributionPanel({ data }: Props) {
   const note =
     view === 'daily'
       ? `柱体为策略持仓的日收益，红涨绿跌；年线关闭/开启可单看，也可对照。年线开启 = 信号日沪深300 收盘 > MA250（严格大于，未热身按空仓）才承受当日收益，否则空仓记 0；淡红色背景 = MA250 下方。不扣手续费。${startDate ? ` 仅显示 ${startDate} 起。` : ''}`
-      : `周度调仓：5 日节点换仓。日净值每天 mark-to-market；仅调仓日只在换仓节点取点，中间不画波动。年线开关独立叠加：关闭 = 不看年线；开启 = 沪深300 收盘 > MA250 才执行；对照 = 两条都画；淡红色背景 = 沪深300 收盘低于 MA250（策略空仓）；淡蓝色背景 = 动态防御状态（breadth60 < 30% 且沪深300 < MA250）；橙色线 = 策略 + 动态防御（40% 权益 / 60% 国债，研究回测，样本自 2015 起，2015-2017 ETF 较少仅作探索，数据截至 ${defenseCurve40[defenseCurve40.length - 1]?.date.slice(0, 10)}）。仅调仓日时 x 轴只标注换仓节点，不展示非调仓日日期。上格为累计净值，下格为回撤；tooltip 显示当日延续的持仓及各自买入节点。按日频收益复利${anchorNote}，不扣手续费与申赎摩擦。`;
+      : `周度调仓：5 日节点换仓。日净值每天 mark-to-market；仅调仓日只在换仓节点取点，中间不画波动。年线开关独立叠加：关闭 = 不看年线；开启 = 沪深300 收盘 > MA250 才执行；对照 = 两条都画；淡红色背景 = 沪深300 收盘低于 MA250（策略空仓）；淡蓝色背景 = 动态防御状态（breadth60 < 30% 且沪深300 < MA250）；橙色线 = 策略 + 动态防御（40% 权益 / 60% 国债，研究回测，样本自 2015 起，2015-2017 ETF 较少仅作探索，数据截至 ${defenseCurve[defenseCurve.length - 1]?.date.slice(0, 10) ?? '—'}）。仅调仓日时 x 轴只标注换仓节点，不展示非调仓日日期。上格为累计净值，下格为回撤；tooltip 显示当日延续的持仓及各自买入节点。按日频收益复利${anchorNote}，不扣手续费与申赎摩擦。`;
 
   return (
     <Card

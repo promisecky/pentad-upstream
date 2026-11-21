@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchDailyAttribution,
+  fetchStrategyNav,
+  fetchStrategyNodes,
   fetchDefenseBasket,
   fetchDefenseHistory,
   fetchDailyCore,
@@ -145,4 +147,21 @@ export function useDailyNode(signalDate: string | undefined) {
 
 export function useDailyTimeline() {
   return useQuery({ queryKey: ['daily', 'timeline'], queryFn: () => fetchDailyTimeline() });
+}
+
+
+export function useStrategyNodes(strategy: string) {
+  return useQuery({
+    queryKey: ['strategy', 'nodes', strategy],
+    queryFn: () => fetchStrategyNodes(strategy),
+    staleTime: 300000,
+  });
+}
+
+export function useStrategyNav(strategy: string) {
+  return useQuery({
+    queryKey: ['strategy', 'nav', strategy],
+    queryFn: () => fetchStrategyNav(strategy),
+    staleTime: 300000,
+  });
 }

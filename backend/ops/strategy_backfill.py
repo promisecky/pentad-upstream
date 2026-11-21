@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from data.store import analytics_repo
 from data.store.database import get_conn
 from domain.entities import StrategyId
 from pages.daily.review import attribution
@@ -190,11 +191,44 @@ def backfill_nav(conn: sqlite3.Connection) -> dict[str, int]:
     }
 
 
+def backfill_defense_factors(conn: sqlite3.Connection) -> dict[str, int]:
+    analytics_repo.ensure_schema(conn)
+    rows_n = days = 0
+    for node in _node_rows():
+        if not node.get("defense_active"):
+            continue
+        rows = []
+        for h in node.get("defense", []):
+            if h["code"] == "511010":
+                continue
+            rows.append(
+                {
+                    "code": h["code"],
+                    "down_capture": h.get("down_capture"),
+                    "down_excess": h.get("down_excess"),
+                    "beta60": h.get("beta"),
+                    "vol60": h.get("vol"),
+                    "dd120": h.get("dd120"),
+                    "amount_yi": h.get("amount_yi"),
+                    "hard_floor_pass": True,
+                    "defense_score": h.get("score"),
+                    "corr_max": None,
+                    "selected": True,
+                    "selection_status": "入选",
+                }
+            )
+        if rows:
+            rows_n += analytics_repo.replace_defense(conn, node["date"], rows)
+            days += 1
+    return {"rows": rows_n, "days": days}
+
+
 def backfill_all(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     conn = conn or get_conn()
     result = {
         "rankings": backfill_rankings(conn),
         "nodes": backfill_nodes(conn),
+        "defense_factors": backfill_defense_factors(conn),
         "nav": backfill_nav(conn),
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
