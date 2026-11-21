@@ -31,8 +31,8 @@ export function maxDrawdownNav(values: number[]): number | null {
   return worst;
 }
 
-function sampleValues(window: DailyWindow, key: 'core' | 'gated' | 'hs300', sampling: Sampling): Array<number | null> {
-  return window.points.map((p) => (sampling === 'node' && !p.node ? null : p[key]));
+function sampleValues(points: DailyWindow['points'], key: 'core' | 'gated' | 'hs300'): Array<number | null> {
+  return points.map((p) => p[key]);
 }
 
 function lastValue(values: Array<number | null>): number | null {
@@ -51,8 +51,9 @@ export function summarizeWeeklyNav(
   sampling: Sampling,
   gate: GateMode,
 ): WeeklyNavSummary {
-  const off = sampleValues(window, 'core', sampling);
-  const on = sampleValues(window, 'gated', sampling);
+  const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
+  const off = sampleValues(points, 'core');
+  const on = sampleValues(points, 'gated');
   return {
     days: window.points.length,
     nodes: window.points.filter((p) => p.node).length,
@@ -136,9 +137,8 @@ function buildSeries(
   name: string,
   key: 'core' | 'gated' | 'hs300',
   color: string,
-  window: DailyWindow,
+  points: DailyWindow['points'],
   sampling: Sampling,
-  gate: GateMode,
 ): Record<string, unknown> {
   return {
     name,
@@ -146,30 +146,49 @@ function buildSeries(
     showSymbol: sampling === 'node',
     symbol: 'circle',
     symbolSize: sampling === 'node' ? 3 : 0,
-    connectNulls: sampling === 'node',
-    data: sampleValues(window, key, sampling).map((v) => (v == null ? null : Number((v * 100).toFixed(2)))),
+    connectNulls: false,
+    data: sampleValues(points, key).map((v) => (v == null ? null : Number((v * 100).toFixed(2)))),
     lineStyle: { width: key === 'hs300' ? 1.5 : 2, color, type: sampling === 'node' ? 'dashed' : 'solid' },
     itemStyle: { color },
     z: key === 'hs300' ? 1 : 2,
-    gate,
   };
 }
 
+/** 节点视图的 MA250 背景: 以节点为 x 轴, 检查两个节点之间是否有任意日线下穿。 */
+function gateOffRangesWeekly(window: DailyWindow): GateRange[] {
+  const nodes = window.points.filter((p) => p.node);
+  const ranges: GateRange[] = [];
+  for (let i = 0; i + 1 < nodes.length; i += 1) {
+    const start = nodes[i].signal_date;
+    const end = nodes[i + 1].signal_date;
+    const segment = window.points.filter((p) => p.signal_date > start && p.signal_date <= end);
+    if (nodes[i].gate === 'below' || segment.some((p) => p.gate === 'below')) {
+      ranges.push([
+        { xAxis: start, itemStyle: { color: 'rgba(207, 19, 34, 0.06)' } },
+        { xAxis: end },
+      ]);
+    }
+  }
+  return ranges;
+}
+
 /**
- * 周度调仓累计净值。三个维度互斥? 不: sampling(日/节点) 与 gate(关/开/对照) 自由组合。
- * gate=compare 时同时画关闭/开启两条线; 节点采样只在这些日期的节点上取值, 中间留空。
+ * 周度调仓累计净值。sampling 与 gate 自由组合。
+ * sampling=node 时 x 轴直接只保留调仓日, 不保留非调仓日 category, 因此 tooltip/点都不会落在中间日期。
  */
 export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, gate: GateMode): EChartsOption {
+  const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
+  if (points.length === 0) return {} as EChartsOption;
   const labelSuffix = sampling === 'node' ? '·仅调仓日' : '·日净值';
-  const isNode = window.points.map((p) => !!p.node);
   const series: Record<string, unknown>[] = [];
   if (gate === 'off' || gate === 'compare') {
-    series.push(buildSeries(`年线关闭${labelSuffix}`, 'core', '#cf1322', window, sampling, gate));
+    series.push(buildSeries(`年线关闭${labelSuffix}`, 'core', '#cf1322', points, sampling));
   }
   if (gate === 'on' || gate === 'compare') {
-    series.push(buildSeries(`年线开启${labelSuffix}`, 'gated', '#1677ff', window, sampling, gate));
+    series.push(buildSeries(`年线开启${labelSuffix}`, 'gated', '#1677ff', points, sampling));
   }
-  series.push(buildSeries('沪深300', 'hs300', '#722ed1', window, sampling, gate));
+  series.push(buildSeries('沪深300', 'hs300', '#722ed1', points, sampling));
+  const ranges = sampling === 'node' ? gateOffRangesWeekly(window) : gateOffRanges(window);
   series.unshift({
     name: 'MA250下方',
     type: 'line',
@@ -181,7 +200,7 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
     markArea: {
       silent: true,
       itemStyle: { color: 'rgba(207, 19, 34, 0.06)' },
-      data: gateOffRanges(window),
+      data: ranges,
     },
   });
   const legendNames = series.filter((s) => s.name !== 'MA250下方').map((s) => s.name as string);
@@ -194,7 +213,7 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
         const first = params[0];
         if (!first) return '';
         const rows = params.map((p) => `${p.marker}${p.seriesName}&nbsp;&nbsp;累计 <b>${pctText(p.value)}</b>`).join('<br/>');
-        const point = window.points[first.dataIndex];
+        const point = points[first.dataIndex];
         const gateText = point?.gate === 'below' ? '年线下方（空仓）' : point?.gate === 'above' ? '年线上方（开仓）' : '年线未热身';
         return `<b>${first.axisValue}</b><br/><span style="color:#8c8c8c">${gateText}</span><br/>${rows}`;
       },
@@ -203,13 +222,9 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
     grid: { left: 56, right: 24, top: 40, bottom: 48 },
     xAxis: {
       type: 'category',
-      data: window.points.map((p) => p.signal_date),
-      axisLabel: {
-        color: '#8c8c8c',
-        hideOverlap: true,
-        formatter: (value: string, index: number) => (sampling === 'node' && !isNode[index] ? '' : value),
-      },
-      axisTick: { show: sampling !== 'node' },
+      data: points.map((p) => p.signal_date),
+      axisLabel: { color: '#8c8c8c', hideOverlap: true },
+      axisTick: { show: true },
     },
     yAxis: { type: 'value', axisLabel: { formatter: '{value}%', color: '#8c8c8c' }, splitLine: { lineStyle: { color: '#f0f0f0' } } },
     dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }],
