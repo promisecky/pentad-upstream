@@ -250,7 +250,7 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
         const point = points[index];
         const gateText =
           gate === 'off'
-            ? '年线关闭（不启用年线）'
+            ? '年线关闭'
             : gate === 'compare'
               ? point?.gate === 'below'
                 ? '年线下方（开启空仓 / 关闭持有）'
@@ -273,13 +273,17 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
           );
         }).join('');
         const below = point?.gate !== 'above';
-        let buyBlock = buysHtml(point?.buys);
-        if (gate === 'on' && below) {
-          buyBlock = '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线下方：空仓，不执行买入</div>';
-        } else if (gate === 'compare' && below) {
-          buyBlock =
-            '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线开启当前空仓；以下为年线关闭口径买入：</div>' +
-            buysHtml(point?.buys);
+        // 非调仓日不展示买入区: "当日无新买入" 每天重复是噪音, 只在节点日展示。
+        let buyBlock = '';
+        if (point?.node) {
+          buyBlock = buysHtml(point.buys);
+          if (gate === 'on' && below) {
+            buyBlock = '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线下方：空仓，不执行买入</div>';
+          } else if (gate === 'compare' && below) {
+            buyBlock =
+              '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线开启当前空仓；以下为年线关闭口径买入：</div>' +
+              buysHtml(point.buys);
+          }
         }
         return `<b>${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${buyBlock}`;
       },
