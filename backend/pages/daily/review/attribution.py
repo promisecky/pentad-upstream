@@ -212,8 +212,14 @@ def build(
     gates = _gate_states(dates, closes, days)
     points = _compound(series, gates)
     buys = _core_buys(conn, core_picks)
+    node_rows = conn.execute(
+        "SELECT signal_date FROM fitted_core_summary WHERE signal_date <= ?",
+        (end or last,),
+    ).fetchall()
+    node_dates = {r["signal_date"] for r in node_rows}
     for point in points:
         point["buys"] = buys.get(point["signal_date"], [])
+        point["node"] = point["signal_date"] in node_dates
     return {
         "days": days,
         "cumulative": points,

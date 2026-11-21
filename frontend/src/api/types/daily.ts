@@ -174,6 +174,8 @@ export interface DailyCumulative {
   gated: number | null;
   /** 当日新买入的 core8 持仓; 非换仓节点为空数组。 */
   buys?: DailyBuyFlow[];
+  /** 是否为 5 日换仓节点(节点间持仓不变)。 */
+  node?: boolean;
 }
 
 export interface DailyOverallBlock {

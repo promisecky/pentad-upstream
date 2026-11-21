@@ -5,8 +5,7 @@ import { useMemo, useState } from 'react';
 import type { DailyAttribution } from '../../api/types';
 import { buildDailyBarsOption, buildDailyCumulativeOption } from './attributionOption';
 import { buildDailyWindow, summarizeDaily, summarizeGated } from './window';
-import { buildFrequencyOption, summarizeFrequency, type FrequencyPoint } from './frequencyOption';
-import frequencyCurves from '../../data/frequencyCurves.json';
+import { buildWeeklyNavOption, summarizeWeeklyNav } from './weeklyNavOption';
 import { buildGatedOption } from './gatedOption';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 
@@ -27,7 +26,7 @@ const VIEW_OPTIONS = [
   { label: '累计走势', value: 'cumulative' },
   { label: '每日涨跌', value: 'daily' },
   { label: '年线开关', value: 'gated' },
-  { label: '日/周频', value: 'frequency' },
+  { label: '周度调仓', value: 'frequency' },
 ];
 
 const VIEW_KEYS: View[] = ['cumulative', 'daily', 'gated', 'frequency'];
@@ -41,10 +40,8 @@ const VIEW_LABELS: Record<View, string> = {
   cumulative: '日度等权复利',
   daily: '每日涨跌',
   gated: '年线开关净值',
-  frequency: '日频调仓 vs 周频调仓',
+  frequency: '周度调仓：日净值 vs 仅调仓日',
 };
-
-const FREQUENCY_POINTS = frequencyCurves as FrequencyPoint[];
 
 function statColor(value: number | null | undefined): string | undefined {
   return value == null ? undefined : returnColor(value);
@@ -68,11 +65,7 @@ export default function AttributionPanel({ data }: Props) {
   }, [cumulative]);
   const ytdYear = !since && range === 'ytd' ? year : undefined;
   const window = useMemo(() => buildDailyWindow(cumulative, { year: ytdYear, since }), [cumulative, ytdYear, since]);
-  const frequencyPoints = useMemo(() => {
-    const start = since ?? (ytdYear != null ? `${ytdYear}-01-01` : null);
-    return FREQUENCY_POINTS.filter((p) => !start || p.date.slice(0, 10) >= start);
-  }, [since, ytdYear]);
-  const frequency = useMemo(() => summarizeFrequency(frequencyPoints), [frequencyPoints]);
+  const frequency = useMemo(() => summarizeWeeklyNav(window), [window]);
   const summary = useMemo(() => summarizeDaily(data?.days ?? [], { year: ytdYear, since }), [data, ytdYear, since]);
   const gated = useMemo(() => summarizeGated(window), [window]);
   // 所选日期可能落在非交易日, 展示吸附后的信号日, 保证标题与曲线起点一致。
@@ -80,9 +73,9 @@ export default function AttributionPanel({ data }: Props) {
   const option = useMemo(() => {
     if (view === 'daily') return buildDailyBarsOption(window);
     if (view === 'gated') return buildGatedOption(window);
-    if (view === 'frequency') return buildFrequencyOption(frequencyPoints);
+    if (view === 'frequency') return buildWeeklyNavOption(window);
     return buildDailyCumulativeOption(window);
-  }, [window, view, frequencyPoints]);
+  }, [window, view]);
 
   if (!data || data.days.length === 0) {
     return <Card size="small" title="频率对照归因">暂无带事后收益的日度记录</Card>;
@@ -95,10 +88,11 @@ export default function AttributionPanel({ data }: Props) {
     view === 'frequency'
       ? [
           { title: '评估天数', value: frequency.days, color: undefined },
-          { title: '日频累计', value: fmtSignedPct(frequency.dailyCumulative), color: statColor(frequency.dailyCumulative) },
-          { title: '日频回撤', value: fmtSignedPct(frequency.dailyMaxDrawdown), color: statColor(frequency.dailyMaxDrawdown) },
-          { title: '周频累计', value: fmtSignedPct(frequency.weeklyCumulative), color: statColor(frequency.weeklyCumulative) },
-          { title: '周频回撤', value: fmtSignedPct(frequency.weeklyMaxDrawdown), color: statColor(frequency.weeklyMaxDrawdown) },
+          { title: '调仓节点', value: frequency.nodes, color: undefined },
+          { title: '日净值累计', value: fmtSignedPct(frequency.dailyCumulative), color: statColor(frequency.dailyCumulative) },
+          { title: '节点净值累计', value: fmtSignedPct(frequency.weeklyCumulative), color: statColor(frequency.weeklyCumulative) },
+          { title: '日净值回撤', value: fmtSignedPct(frequency.dailyMaxDrawdown), color: statColor(frequency.dailyMaxDrawdown) },
+          { title: '节点净值回撤', value: fmtSignedPct(frequency.weeklyMaxDrawdown), color: statColor(frequency.weeklyMaxDrawdown) },
         ]
       : view === 'gated'
       ? [
@@ -148,7 +142,7 @@ export default function AttributionPanel({ data }: Props) {
     view === 'daily'
       ? `每日涨跌 = 信号日收盘 → 下一交易日收盘的等权组合收益；策略持仓为柱体，红涨绿跌。${startDate ? ` 仅显示 ${startDate} 起的交易日。` : ''}`
       : view === 'frequency'
-        ? `日频 = 信号日收盘后次日开盘按 6 因子换仓，按开盘到开盘计；周频 = 5 日节点次日开盘换仓。两条线均为预计算毛收益，不扣费用，仅用于频率对照，数据截至 2026-11-13；实际执行有申赎摩擦。${startDate ? ` 仅显示 ${startDate} 起。` : ''}`
+        ? `周度调仓的两种看法：日净值是 5 日节点持仓每天 mark-to-market；节点净值只在换仓节点取值，中间日期不展示波动。两条线都按日频收益复利，不扣费用。${startDate ? ` 仅显示 ${startDate} 起。` : ''}`
       : view === 'gated'
         ? `仅年线上执行 = 信号日沪深300 收盘 > MA250（严格大于，年线未热身按空仓）的交易日才承受策略持仓当日收益，其余交易日空仓记 0 收益；每日持有 = 不看年线、每个交易日都按当前节点持仓承受当日收益。淡红区为年线下方，回撤为窗口内最大回撤，不扣费用。注意：日频每日判定开关意味着每日申赎，实际执行会有申赎摩擦，本视图只展示门控的归因效果，不是可执行收益。${startDate ? ` 累计与回撤均以 ${startDate} 为起点。` : ''}`
         : `策略持仓 vs 基线 vs 股票池：按每日等权组合收益复利累乘${anchorNote}，不扣手续费与申赎摩擦；日均换手 = 策略持仓相邻交易日被换掉的占比，换仓节点才跳升。`;
