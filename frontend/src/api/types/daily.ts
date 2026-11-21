@@ -260,3 +260,24 @@ export interface DefenseHistoryPoint {
 export interface DefenseHistory {
   points: DefenseHistoryPoint[];
 }
+
+
+export interface StrategyHolding {
+  code: string;
+  name: string | null;
+  entry_date: string;
+  weight: number;
+}
+
+export interface StrategyNode {
+  date: string;
+  gate: boolean;
+  risk: boolean;
+  core: StrategyHolding[];
+  gated: StrategyHolding[];
+  defense: StrategyHolding[];
+}
+
+export interface StrategyHoldings {
+  nodes: StrategyNode[];
+}

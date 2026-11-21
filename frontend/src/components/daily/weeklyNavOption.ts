@@ -4,6 +4,22 @@ import type { DailyWindow } from './window';
 
 export type Sampling = 'daily' | 'node';
 export type GateMode = 'off' | 'on' | 'compare';
+export interface StrategyHoldingPoint {
+  code: string;
+  name: string | null;
+  entry_date: string;
+  weight: number;
+}
+
+export interface StrategyNodePoint {
+  date: string;
+  gate: boolean;
+  risk: boolean;
+  core: StrategyHoldingPoint[];
+  gated: StrategyHoldingPoint[];
+  defense: StrategyHoldingPoint[];
+}
+
 export interface DefenseCurvePoint {
   date: string;
   nav: number;
@@ -215,6 +231,27 @@ function gateOffRangesWeekly(window: DailyWindow): GateRange[] {
   return ranges;
 }
 
+function latestStrategyNode(nodes: StrategyNodePoint[], date: string): StrategyNodePoint | undefined {
+  let out: StrategyNodePoint | undefined;
+  for (const node of nodes) {
+    if (node.date <= date) out = node;
+    else break;
+  }
+  return out;
+}
+
+function strategyHoldingRows(title: string, holdings: StrategyHoldingPoint[], empty: string): string {
+  if (holdings.length === 0) {
+    return `<div style="margin-top:5px;color:#8c8c8c">${title}：${empty}</div>`;
+  }
+  const rows = holdings
+    .slice()
+    .sort((a, b) => b.weight - a.weight)
+    .map((h) => `<div style="line-height:18px;margin-left:10px">${h.code} ${h.name ?? ''} · ${(h.weight * 100).toFixed(1)}% · 买入 ${h.entry_date}</div>`)
+    .join('');
+  return `<div style="margin-top:5px"><b>${title}</b>${rows}</div>`;
+}
+
 function defenseRanges(points: DailyWindow['points'], history: DefenseHistoryPoint[]): GateRange[] {
   if (history.length === 0) return [];
   const risk = new Map(history.map((p) => [p.date, p.risk]));
@@ -265,6 +302,7 @@ export function buildWeeklyNavOption(
   gate: GateMode,
   defenseHistory: DefenseHistoryPoint[] = [],
   defenseCurve: DefenseCurvePoint[] = [],
+  strategyNodes: StrategyNodePoint[] = [],
 ): EChartsOption {
   const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
   if (points.length === 0) return {} as EChartsOption;
@@ -382,9 +420,22 @@ export function buildWeeklyNavOption(
             `&nbsp;&nbsp;累计 <b>${pctText(cum == null ? null : cum * 100)}</b>` +
             ` · 回撤 <b>${pctText(dd)}</b></div>`
           );
-        }).join('');
+        }).join('') + (
+          defenseCurve.length > 0 && defenseValues[index] != null
+            ? `<div style="line-height:19px"><span style="color:#fa8c16">●</span> 策略+防御（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b></div>`
+            : ''
+        );
         const buyBlock = holdingsHtml(point, gate);
-        return `<b>${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${buyBlock}`;
+        const strategyNode = strategyNodes.length > 0 ? latestStrategyNode(strategyNodes, point?.signal_date ?? first.axisValue) : undefined;
+        const gateBlock = strategyNode
+          ? `<div style="margin-top:5px;color:#8c8c8c">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
+          : '';
+        const defenseBlock = strategyNode
+          ? strategyNode.risk
+            ? strategyHoldingRows('防御策略（防御中）', strategyNode.defense, '空仓')
+            : '<div style="margin-top:5px;color:#8c8c8c">防御策略：正常（沿用原始策略）</div>'
+          : '';
+        return `<b>日期：${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${buyBlock}${gateBlock}${defenseBlock}`;
       },
     },
     legend: { top: 0, data: legendNames },

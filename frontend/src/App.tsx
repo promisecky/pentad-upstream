@@ -3,14 +3,16 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import DailyReview from './pages/DailyReview';
 import EtfDetail from './pages/EtfDetail';
 import EtfList from './pages/EtfList';
+import Home from './pages/Home';
 import FactorGuide from './pages/FactorGuide';
 import Jobs from './pages/Jobs';
 
 const { Header, Content } = Layout;
 
 const NAV_ITEMS = [
+  { to: '/', label: '首页', match: (path: string) => path === '/' },
   { to: '/daily', label: '日度复盘', match: (path: string) => path === '/daily' },
-  { to: '/', label: '标的清单', match: (path: string) => path === '/' || path.startsWith('/etf') },
+  { to: '/etfs', label: '标的清单', match: (path: string) => path === '/etfs' || path.startsWith('/etf/') },
   { to: '/jobs', label: '数据任务', match: (path: string) => path === '/jobs' },
   { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
 ];
@@ -53,7 +55,8 @@ export default function App() {
       </Header>
       <Content style={{ padding: 24 }}>
         <Routes>
-          <Route path="/" element={<EtfList />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/etfs" element={<EtfList />} />
           <Route path="/etf/:code" element={<EtfDetail />} />
           <Route path="/daily" element={<DailyReview />} />
           <Route path="/jobs" element={<Jobs />} />

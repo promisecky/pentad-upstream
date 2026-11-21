@@ -16,6 +16,8 @@ import {
   type Sampling,
 } from './weeklyNavOption';
 import defenseCurve40 from '../../data/defenseCurve40.json';
+import strategyHoldings from '../../data/strategyHoldings.json';
+import type { StrategyNodePoint } from './weeklyNavOption';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 
 interface Props {
@@ -111,7 +113,7 @@ export default function AttributionPanel({ data }: Props) {
   const startDate = since ? (window.points[0]?.signal_date ?? since) : null;
   const option = useMemo(() => {
     if (view === 'daily') return buildDailyBarsOption(window, gate);
-    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, defenseCurve40 as DefenseCurvePoint[]);
+    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, defenseCurve40 as DefenseCurvePoint[], (strategyHoldings as { nodes: StrategyNodePoint[] }).nodes);
   }, [window, view, gate, effectiveSampling, defensePoints]);
 
   if (!data || data.days.length === 0) {

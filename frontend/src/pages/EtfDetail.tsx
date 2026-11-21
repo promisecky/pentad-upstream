@@ -87,7 +87,7 @@ export default function EtfDetail() {
             </Typography.Title>
             <Tag>{code}</Tag>
             {meta?.fund_type && <Tag color="blue">{meta.fund_type}</Tag>}
-            <Link to="/">← 返回清单</Link>
+            <Link to="/etfs">← 返回清单</Link>
           </Space>
           <Descriptions size="small" column={4}>
             <Descriptions.Item label="K线区间">
