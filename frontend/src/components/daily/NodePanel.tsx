@@ -98,32 +98,21 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
     }
     return map;
   }, [coreNodes.data, gatedNodes.data, defenseNodes.data]);
-  const rows = useMemo<NodeRowView[]>(() => {
-    const base: NodeRowView[] = [...(nodes.data ?? [])].reverse().map((r) => ({ ...r, key: r.signal_date, kind: 'node' }));
-    const nodeDates = new Set(base.map((r) => r.signal_date));
-    const eventRows: NodeRowView[] = (events.data?.events ?? [])
-      .filter((e) => e.event_type === 'defense_trigger' && !nodeDates.has(e.event_date))
-      .map((e) => {
-        const nextNode = nodeMap.get(e.node_date ?? '');
-        return {
-          key: `event-${e.event_date}-${e.event_type}`,
-          kind: 'event',
-          signal_date: e.event_date,
-          next_rebalance: e.node_date ?? null,
-          generated_at: null,
-          rule_version: '—',
-          scored: 0,
-          holdings: [],
-          counts: { hold: 0, buy: 0, sell: 0 },
-          return: null,
-          top10_return: null,
-          hs300_return: null,
-          event: e,
-          eventHoldings: nextNode?.defense ?? [],
-        };
-      });
-    return [...base, ...eventRows].sort((a, b) => b.signal_date.localeCompare(a.signal_date));
-  }, [nodes.data, events.data, nodeMap]);
+  const rows = useMemo<NodeRowView[]>(
+    () => [...(nodes.data ?? [])].reverse().map((r) => ({ ...r, key: r.signal_date, kind: 'node' })),
+    [nodes.data],
+  );
+  const eventChain = useMemo(() => {
+    if (strategy !== 'defense') return [];
+    return [...(events.data?.events ?? [])]
+      .filter((e) => e.event_type === 'defense_trigger' || e.event_type === 'defense_recover')
+      .slice(-6)
+      .map((e) => ({
+        ...e,
+        action: e.event_type === 'defense_trigger' ? '卖原始 / 买防御' : '卖防御 / 买原始',
+        holdings: (e.event_type === 'defense_trigger' ? nodeMap.get(e.node_date ?? '')?.defense : nodeMap.get(e.node_date ?? '')?.core) ?? [],
+      }));
+  }, [events.data, nodeMap, strategy]);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const expanded = picked === undefined ? (rows[0]?.signal_date ?? null) : picked;
   const toggle = (date: string) => setPicked(date === expanded ? null : date);
@@ -261,7 +250,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         title={`换仓节点 / 周中触发 · 每 ${REBALANCE_EVERY} 个交易日一次`}
         extra={
           <Space size={8} wrap>
-            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {rows.filter((r) => r.kind === 'event').length} 个周中事件</Typography.Text>
+            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {(events.data?.events ?? []).filter((e) => e.event_type === 'defense_trigger' || e.event_type === 'defense_recover').length} 个周中事件</Typography.Text>
             <Popconfirm
               title="回填全部换仓节点？"
               description="从 2015-01-05 锚点起每 5 个交易日推演一次，历史越长耗时越久（约 5 分钟）。"
@@ -313,6 +302,25 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
                   </Tag>
                 ))}
               </Space>
+            </Card>
+          )}
+          {eventChain.length > 0 && (
+            <Card size="small" title="执行链路（周中触发单列）">
+              <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                {eventChain.map((e) => (
+                  <Space key={`${e.event_date}-${e.event_type}`} size={8} wrap>
+                    <Tag color={e.event_type === 'defense_trigger' ? 'orange' : 'blue'}>{e.event_date}</Tag>
+                    <Typography.Text strong>{e.event_type === 'defense_trigger' ? '防御触发' : '防御恢复'}</Typography.Text>
+                    <Typography.Text type="secondary">{e.action}</Typography.Text>
+                    <Space size={[4, 4]} wrap>
+                      {e.holdings.map((h) => <Tag key={h.code}>{h.code} {h.name ?? ''} · {(h.weight * 100).toFixed(1)}%</Tag>)}
+                    </Space>
+                  </Space>
+                ))}
+              </Space>
+              <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
+                节点表按日期倒序；“防御触发”不在 5 日节点上，单列在这里，不参与节点收益计算。
+              </Typography.Text>
             </Card>
           )}
           {nodes.error ? (
