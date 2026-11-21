@@ -2,7 +2,7 @@ import { Alert, Card, Col, Row, Space, Statistic, Steps, Tag, Typography } from 
 import FactorPanel from '../components/daily/FactorPanel';
 
 const PIPELINE = [
-  { title: '取数', description: '只读 ≤ 信号日 T 的日K、份额与指数' },
+  { title: '取数', description: '取数 ≤ 信号日 T 的日K、份额与指数' },
   { title: '漏斗', description: '指数型股票 → A股 → ≥62根K线 → 有份额 → 规模≥2亿' },
   { title: '评分', description: '启用因子当日截面 rank_z 加权求和' },
   { title: '换仓', description: '每 5 个交易日一个节点；前 15 名内继续持有' },

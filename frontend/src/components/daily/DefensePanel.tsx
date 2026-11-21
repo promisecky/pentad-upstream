@@ -106,13 +106,7 @@ export default function DefensePanel() {
     <Card
       size="small"
       loading={isLoading}
-      title="动态防御篮子（研究预览）"
-      extra={
-        <Space size={6} wrap>
-          <Tag color="blue">只读</Tag>
-          <Tag color="orange">未实盘</Tag>
-        </Space>
-      }
+      title="动态防御篮子"
     >
       {d && (
         <>
@@ -151,7 +145,7 @@ export default function DefensePanel() {
             showIcon
             message={
               d.risk
-                ? 'breadth60 已低于 30%，当前处于防御状态；以下为按规则计算的防御篮子，仅作研究预览，不自动交易。'
+                ? 'breadth60 已低于 30%，当前处于防御状态；以下为按规则计算的防御篮子。'
                 : '当前未触发防御（breadth60 不低于 30%）；以下为“若现在触发”的假设候选。'
             }
           />
@@ -180,7 +174,7 @@ export default function DefensePanel() {
             rowClassName={(r) => (r.selected ? 'daily-row-active' : '')}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-            进入：{d.entry}；解除：{d.exit}。防御期 {pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债；权益按 inverse-vol，相关性上限 {d.corr_cap}。只读研究预览，不自动交易。
+            进入：{d.entry}；解除：{d.exit}。防御期 {pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债；权益按 inverse-vol，相关性上限 {d.corr_cap}。按规则计算，不自动下单。
           </Typography.Text>
         </>
       )}

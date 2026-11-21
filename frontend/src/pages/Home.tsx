@@ -143,7 +143,7 @@ export default function Home() {
           <Link to="/factors">因子说明</Link>
           <Link to="/etfs">标的清单</Link>
           <Link to="/jobs">数据任务</Link>
-          <Text type="secondary">数据来自本地 SQLite，页面默认只读。</Text>
+          <Text type="secondary">数据来自本地 SQLite，页面为分析视图。</Text>
         </Space>
       </Card>
     </Space>
