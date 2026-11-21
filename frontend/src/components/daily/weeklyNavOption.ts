@@ -89,6 +89,37 @@ export function summarizeDailyBars(
   };
 }
 
+export type GateRange = [{ xAxis: string; itemStyle: { color: string } }, { xAxis: string }];
+
+/** 年线下方区间: 仅 gate=below 着色; 未热身(null)不着色, 避免误导。 */
+export function gateOffRanges(window: DailyWindow): GateRange[] {
+  const points = window.points;
+  const ranges: GateRange[] = [];
+  let i = 0;
+  while (i < points.length) {
+    if (points[i].gate !== 'below') {
+      i += 1;
+      continue;
+    }
+    let end = i;
+    while (end + 1 < points.length && points[end + 1].gate === 'below') end += 1;
+    const next = points[Math.min(end + 1, points.length - 1)];
+    if (next.signal_date !== points[i].signal_date) {
+      ranges.push([
+        { xAxis: points[i].signal_date, itemStyle: { color: 'rgba(207, 19, 34, 0.06)' } },
+        { xAxis: next.signal_date },
+      ]);
+    } else {
+      ranges.push([
+        { xAxis: points[i].signal_date, itemStyle: { color: 'rgba(207, 19, 34, 0.06)' } },
+        { xAxis: points[i].signal_date },
+      ]);
+    }
+    i = end + 1;
+  }
+  return ranges;
+}
+
 interface TooltipParam {
   marker: string;
   seriesName: string;
@@ -130,6 +161,7 @@ function buildSeries(
  */
 export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, gate: GateMode): EChartsOption {
   const labelSuffix = sampling === 'node' ? '·仅调仓日' : '·日净值';
+  const isNode = window.points.map((p) => !!p.node);
   const series: Record<string, unknown>[] = [];
   if (gate === 'off' || gate === 'compare') {
     series.push(buildSeries(`年线关闭${labelSuffix}`, 'core', '#cf1322', window, sampling, gate));
@@ -138,6 +170,21 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
     series.push(buildSeries(`年线开启${labelSuffix}`, 'gated', '#1677ff', window, sampling, gate));
   }
   series.push(buildSeries('沪深300', 'hs300', '#722ed1', window, sampling, gate));
+  series.unshift({
+    name: 'MA250下方',
+    type: 'line',
+    data: [],
+    silent: true,
+    z: 0,
+    symbol: 'none',
+    lineStyle: { width: 0 },
+    markArea: {
+      silent: true,
+      itemStyle: { color: 'rgba(207, 19, 34, 0.06)' },
+      data: gateOffRanges(window),
+    },
+  });
+  const legendNames = series.filter((s) => s.name !== 'MA250下方').map((s) => s.name as string);
   return {
     animation: false,
     tooltip: {
@@ -147,12 +194,23 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
         const first = params[0];
         if (!first) return '';
         const rows = params.map((p) => `${p.marker}${p.seriesName}&nbsp;&nbsp;累计 <b>${pctText(p.value)}</b>`).join('<br/>');
-        return `<b>${first.axisValue}</b><br/>${rows}`;
+        const point = window.points[first.dataIndex];
+        const gateText = point?.gate === 'below' ? '年线下方（空仓）' : point?.gate === 'above' ? '年线上方（开仓）' : '年线未热身';
+        return `<b>${first.axisValue}</b><br/><span style="color:#8c8c8c">${gateText}</span><br/>${rows}`;
       },
     },
-    legend: { top: 0 },
+    legend: { top: 0, data: legendNames },
     grid: { left: 56, right: 24, top: 40, bottom: 48 },
-    xAxis: { type: 'category', data: window.points.map((p) => p.signal_date), axisLabel: { color: '#8c8c8c' } },
+    xAxis: {
+      type: 'category',
+      data: window.points.map((p) => p.signal_date),
+      axisLabel: {
+        color: '#8c8c8c',
+        hideOverlap: true,
+        formatter: (value: string, index: number) => (sampling === 'node' && !isNode[index] ? '' : value),
+      },
+      axisTick: { show: sampling !== 'node' },
+    },
     yAxis: { type: 'value', axisLabel: { formatter: '{value}%', color: '#8c8c8c' }, splitLine: { lineStyle: { color: '#f0f0f0' } } },
     dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }],
     series,

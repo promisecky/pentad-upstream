@@ -1,7 +1,7 @@
 import type { EChartsOption } from 'echarts';
 import { buysHtml } from './buysTooltip';
 import type { DailySeriesKey, DailyWindow } from './window';
-import type { GateMode } from './weeklyNavOption';
+import { gateOffRanges, type GateMode } from './weeklyNavOption';
 
 const SERIES: ReadonlyArray<{ key: DailySeriesKey; name: string; color: string }> = [
   { key: 'core', name: '策略持仓', color: '#cf1322' },
@@ -126,13 +126,29 @@ export function buildDailyBarsOption(window: DailyWindow, gate: GateMode = 'off'
   const strategy: Record<string, unknown>[] = [];
   if (gate === 'off' || gate === 'compare') strategy.push(bars('年线关闭·日收益', window.daily.core));
   if (gate === 'on' || gate === 'compare') strategy.push(bars('年线开启·日收益', window.daily.gated));
+  const series = [
+    {
+      name: 'MA250下方',
+      type: 'line',
+      data: [],
+      silent: true,
+      z: 0,
+      symbol: 'none',
+      lineStyle: { width: 0 },
+      markArea: {
+        silent: true,
+        itemStyle: { color: 'rgba(207, 19, 34, 0.06)' },
+        data: gateOffRanges(window),
+      },
+    },
+    ...strategy,
+    line('基线前10', '#1677ff', window.daily.baseline.map(toPct)),
+    line('沪深300', '#722ed1', window.daily.hs300.map(toPct), true),
+  ];
   return {
     ...baseOption(window),
+    legend: { top: 0, data: series.filter((s) => s.name !== 'MA250下方').map((s) => s.name as string) },
     tooltip: { trigger: 'axis', formatter: dailyTooltip(window) },
-    series: [
-      ...strategy,
-      line('基线前10', '#1677ff', window.daily.baseline.map(toPct)),
-      line('沪深300', '#722ed1', window.daily.hs300.map(toPct), true),
-    ],
+    series,
   };
 }
