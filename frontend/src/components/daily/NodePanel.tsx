@@ -2,7 +2,7 @@ import { Alert, Button, Card, Popconfirm, Progress, Space, Table, Tag, Typograph
 import type { ColumnsType } from 'antd/es/table';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DailyNodeRow, StrategyEntityNode, StrategyHolding } from '../../api/types';
+import type { DailyNodeRow, StrategyEntityEvent, StrategyEntityNode, StrategyHolding } from '../../api/types';
 import { useDailyCoreStatus, useDailyNode, useDailyNodes, useRebuildDailyCore, useStrategyEvents, useStrategyNodes } from '../../hooks/useDailyPick';
 import { fmtSignedPct, returnColor } from '../common/format';
 import StrategyNodeDetail, { type StrategyKey } from './StrategyNodeDetail';
@@ -20,6 +20,23 @@ interface StrategyNodeView {
   gated: StrategyHolding[];
   defense: StrategyHolding[];
   defense_return: number | null;
+}
+
+interface NodeRowView {
+  key: string;
+  kind: 'node' | 'event';
+  signal_date: string;
+  next_rebalance: string | null;
+  generated_at: string | null;
+  rule_version: string;
+  scored: number;
+  holdings: DailyNodeRow['holdings'];
+  counts: DailyNodeRow['counts'];
+  return: number | null;
+  top10_return: number | null;
+  hs300_return: number | null;
+  event?: StrategyEntityEvent;
+  eventHoldings?: StrategyHolding[];
 }
 
 function toHolding(h: StrategyEntityNode['holdings'][number]): StrategyHolding {
@@ -54,7 +71,6 @@ function NodeRowDetail({ signalDate, strategy, node }: { signalDate: string; str
 /** 换仓节点: 每次换仓的完整交易计划(买/继续持有/卖), 默认就地展开最新节点。 */
 export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
   const nodes = useDailyNodes();
-  const rows = useMemo(() => [...(nodes.data ?? [])].reverse(), [nodes.data]);
   // undefined = 尚未手动操作, 默认展开最新节点; null = 用户主动全部收起
   const coreNodes = useStrategyNodes('core');
   const gatedNodes = useStrategyNodes('gated');
@@ -82,6 +98,32 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
     }
     return map;
   }, [coreNodes.data, gatedNodes.data, defenseNodes.data]);
+  const rows = useMemo<NodeRowView[]>(() => {
+    const base: NodeRowView[] = [...(nodes.data ?? [])].reverse().map((r) => ({ ...r, key: r.signal_date, kind: 'node' }));
+    const nodeDates = new Set(base.map((r) => r.signal_date));
+    const eventRows: NodeRowView[] = (events.data?.events ?? [])
+      .filter((e) => e.event_type === 'defense_trigger' && !nodeDates.has(e.event_date))
+      .map((e) => {
+        const nextNode = nodeMap.get(e.node_date ?? '');
+        return {
+          key: `event-${e.event_date}-${e.event_type}`,
+          kind: 'event',
+          signal_date: e.event_date,
+          next_rebalance: e.node_date ?? null,
+          generated_at: null,
+          rule_version: '—',
+          scored: 0,
+          holdings: [],
+          counts: { hold: 0, buy: 0, sell: 0 },
+          return: null,
+          top10_return: null,
+          hs300_return: null,
+          event: e,
+          eventHoldings: nextNode?.defense ?? [],
+        };
+      });
+    return [...base, ...eventRows].sort((a, b) => b.signal_date.localeCompare(a.signal_date));
+  }, [nodes.data, events.data, nodeMap]);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const expanded = picked === undefined ? (rows[0]?.signal_date ?? null) : picked;
   const toggle = (date: string) => setPicked(date === expanded ? null : date);
@@ -101,7 +143,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
     wasRunning.current = running;
   }, [running, status.data?.state, queryClient]);
 
-  const columns: ColumnsType<DailyNodeRow> = [
+  const columns: ColumnsType<NodeRowView> = [
     {
       title: '换仓日',
       dataIndex: 'signal_date',
@@ -114,6 +156,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       title: '策略状态',
       width: 116,
       render: (_, row) => {
+        if (row.kind === 'event') return <Tag color="orange">防御触发</Tag>;
         const node = nodeMap.get(row.signal_date);
         if (strategy === 'gated') {
           if (!node) return <Tag>—</Tag>;
@@ -130,6 +173,17 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       title: '策略持仓',
       dataIndex: 'holdings',
       render: (items: DailyNodeRow['holdings'], row) => {
+        if (row.kind === 'event') {
+          return (
+            <Space size={[4, 4]} wrap>
+              {(row.eventHoldings ?? []).map((h) => (
+                <Tag key={h.code} color={h.code === '511010' ? 'default' : 'orange'}>
+                  {h.code} {h.name ?? ''} · {(h.weight * 100).toFixed(1)}%
+                </Tag>
+              ))}
+            </Space>
+          );
+        }
         const node = nodeMap.get(row.signal_date);
         if (strategy === 'gated' && node && !node.gate) {
           return <Tag color="red">空仓 / 现金 100%</Tag>;
@@ -156,6 +210,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       title: '动作',
       width: 200,
       render: (_, row) => {
+        if (row.kind === 'event') return <Tag color="orange">防御触发</Tag>;
         const node = nodeMap.get(row.signal_date);
         if (strategy === 'gated' && node && !node.gate) return <Tag>不交易</Tag>;
         if (strategy === 'defense' && node?.defense_active) return <Tag color="orange">防御篮子</Tag>;
@@ -174,6 +229,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       width: 112,
       align: 'right',
       render: (v: number | null, row) => {
+        if (row.kind === 'event') return <span style={{ color: '#8c8c8c' }}>—</span>;
         const node = nodeMap.get(row.signal_date);
         let value = v;
         if (strategy === 'gated' && node && !node.gate) value = 0;
@@ -195,17 +251,17 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       align: 'right',
       render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
     },
-    { title: '评分池', dataIndex: 'scored', width: 84, align: 'right' },
+    { title: '评分池', dataIndex: 'scored', width: 84, align: 'right', render: (v: number, row) => (row.kind === 'event' ? '—' : v) },
   ];
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card
         size="small"
-        title={`换仓节点 · 每 ${REBALANCE_EVERY} 个交易日一次`}
+        title={`换仓节点 / 周中触发 · 每 ${REBALANCE_EVERY} 个交易日一次`}
         extra={
           <Space size={8} wrap>
-            <Typography.Text type="secondary">共 {rows.length} 个节点</Typography.Text>
+            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {rows.filter((r) => r.kind === 'event').length} 个周中事件</Typography.Text>
             <Popconfirm
               title="回填全部换仓节点？"
               description="从 2015-01-05 锚点起每 5 个交易日推演一次，历史越长耗时越久（约 5 分钟）。"
@@ -262,9 +318,9 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
           {nodes.error ? (
             <Alert type="error" showIcon message="节点列表加载失败" description={String(nodes.error)} />
           ) : (
-            <Table<DailyNodeRow>
+            <Table<NodeRowView>
               size="small"
-              rowKey="signal_date"
+              rowKey="key"
               columns={columns}
               dataSource={rows}
               loading={nodes.isLoading}
@@ -272,10 +328,11 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
               sticky
               pagination={{ defaultPageSize: 20, showSizeChanger: true, pageSizeOptions: [20, 50, 100] }}
               rowClassName={(row) => (row.signal_date === expanded ? 'daily-row-active' : '')}
-              onRow={(row) => ({ onClick: () => toggle(row.signal_date), style: { cursor: 'pointer' } })}
+              onRow={(row) => ({ onClick: () => row.kind === 'node' ? toggle(row.signal_date) : undefined, style: { cursor: row.kind === 'node' ? 'pointer' : 'default' } })}
               expandable={{
                 expandedRowKeys: expanded ? [expanded] : [],
                 onExpand: (isOpen, row) => setPicked(isOpen ? row.signal_date : null),
+                rowExpandable: (row) => row.kind === 'node',
                 expandedRowRender: (row) => <NodeRowDetail signalDate={row.signal_date} strategy={strategy} node={nodeMap.get(row.signal_date)} />,
               }}
             />
