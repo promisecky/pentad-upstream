@@ -287,7 +287,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         extra={
           <Space size={8} wrap>
             <Segmented size="small" value={sortAsc ? 'asc' : 'desc'} onChange={(v) => setSortAsc(v === 'asc')} options={[{ label: '最新在前', value: 'desc' }, { label: '时间正序', value: 'asc' }]} />
-            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {(events.data?.events ?? []).filter((e) => e.event_type === 'defense_trigger' || e.event_type === 'defense_recover').length} 个事件</Typography.Text>
+            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {(events.data?.events ?? []).filter((e) => e.event_type === 'defense_trigger').length} 个周中触发</Typography.Text>
             <Popconfirm
               title="回填全部换仓节点？"
               description="从 2015-01-05 锚点起每 5 个交易日推演一次，历史越长耗时越久（约 5 分钟）。"
