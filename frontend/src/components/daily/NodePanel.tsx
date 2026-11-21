@@ -1,18 +1,39 @@
-import { Alert, Button, Card, Popconfirm, Progress, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Popconfirm, Progress, Segmented, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DailyNodeRow } from '../../api/types';
+import type { DailyNodeRow, StrategyNode } from '../../api/types';
 import { useDailyCoreStatus, useDailyNode, useDailyNodes, useRebuildDailyCore } from '../../hooks/useDailyPick';
 import { fmtSignedPct, returnColor } from '../common/format';
-import NodeDetailCard from './NodeDetailCard';
+import StrategyNodeDetail, { type StrategyKey } from './StrategyNodeDetail';
+import strategyHoldings from '../../data/strategyHoldings.json';
 
 const REBALANCE_EVERY = 5;
+const STRATEGY_OPTIONS = [
+  { label: '原始策略', value: 'core' },
+  { label: '年线限制', value: 'gated' },
+  { label: '策略+防御', value: 'defense' },
+];
+const STRATEGY_NODES = (strategyHoldings as { nodes: StrategyNode[] }).nodes;
+const NODE_MAP = new Map(STRATEGY_NODES.map((n) => [n.date, n]));
+
+function initialStrategy(): StrategyKey {
+  const value = new URLSearchParams(window.location.search).get('strategy');
+  return value === 'gated' || value === 'defense' ? value : 'core';
+}
 
 /** 展开行内的节点明细: 独立组件持有 hooks, 只在该节点展开时挂载与请求。 */
-function NodeRowDetail({ signalDate }: { signalDate: string }) {
+function NodeRowDetail({ signalDate, strategy }: { signalDate: string; strategy: StrategyKey }) {
   const detail = useDailyNode(signalDate);
-  return <NodeDetailCard detail={detail.data} loading={detail.isLoading} error={detail.error} />;
+  return (
+    <StrategyNodeDetail
+      strategy={strategy}
+      node={NODE_MAP.get(signalDate)}
+      detail={detail.data}
+      loading={detail.isLoading}
+      error={detail.error}
+    />
+  );
 }
 
 /** 换仓节点: 每次换仓的完整交易计划(买/继续持有/卖), 默认就地展开最新节点。 */
@@ -20,6 +41,7 @@ export default function NodePanel() {
   const nodes = useDailyNodes();
   const rows = useMemo(() => [...(nodes.data ?? [])].reverse(), [nodes.data]);
   // undefined = 尚未手动操作, 默认展开最新节点; null = 用户主动全部收起
+  const [strategy, setStrategy] = useState<StrategyKey>(initialStrategy);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const expanded = picked === undefined ? (rows[0]?.signal_date ?? null) : picked;
   const toggle = (date: string) => setPicked(date === expanded ? null : date);
@@ -49,24 +71,62 @@ export default function NodePanel() {
     },
     { title: '下次换仓', dataIndex: 'next_rebalance', width: 110, render: (v: string | null) => v ?? '—' },
     {
-      title: '持仓',
+      title: '策略状态',
+      width: 116,
+      render: (_, row) => {
+        const node = NODE_MAP.get(row.signal_date);
+        if (strategy === 'gated') {
+          if (!node) return <Tag>—</Tag>;
+          return node.gate ? <Tag color="green">执行</Tag> : <Tag color="red">空仓</Tag>;
+        }
+        if (strategy === 'defense') {
+          if (!node) return <Tag>—</Tag>;
+          return node.risk ? <Tag color="orange">防御</Tag> : <Tag color="green">正常</Tag>;
+        }
+        return <Tag color="blue">原始</Tag>;
+      },
+    },
+    {
+      title: '策略持仓',
       dataIndex: 'holdings',
-      render: (items: DailyNodeRow['holdings']) => (
-        <Typography.Text style={{ fontSize: 12 }}>
-          {items.map((p) => `${p.code}${p.name ? ` ${p.name}` : ''}`).join(' · ')}
-        </Typography.Text>
-      ),
+      render: (items: DailyNodeRow['holdings'], row) => {
+        const node = NODE_MAP.get(row.signal_date);
+        if (strategy === 'gated' && node && !node.gate) {
+          return <Tag color="red">空仓 / 现金 100%</Tag>;
+        }
+        if (strategy === 'defense' && node?.risk) {
+          return (
+            <Space size={[4, 4]} wrap>
+              {node.defense.map((h) => (
+                <Tag key={h.code} color={h.code === '511010' ? 'default' : 'orange'}>
+                  {h.code} {h.name ?? ''} · {(h.weight * 100).toFixed(1)}%
+                </Tag>
+              ))}
+            </Space>
+          );
+        }
+        return (
+          <Typography.Text style={{ fontSize: 12 }}>
+            {items.map((p) => `${p.code}${p.name ? ` ${p.name}` : ''}`).join(' · ')}
+          </Typography.Text>
+        );
+      },
     },
     {
       title: '动作',
       width: 200,
-      render: (_, row) => (
-        <Space size={4} wrap>
-          <Tag color="red">买 {row.counts.buy}</Tag>
-          <Tag color="blue">持 {row.counts.hold}</Tag>
-          <Tag>卖 {row.counts.sell}</Tag>
-        </Space>
-      ),
+      render: (_, row) => {
+        const node = NODE_MAP.get(row.signal_date);
+        if (strategy === 'gated' && node && !node.gate) return <Tag>不交易</Tag>;
+        if (strategy === 'defense' && node?.risk) return <Tag color="orange">防御篮子</Tag>;
+        return (
+          <Space size={4} wrap>
+            <Tag color="red">买 {row.counts.buy}</Tag>
+            <Tag color="blue">持 {row.counts.hold}</Tag>
+            <Tag>卖 {row.counts.sell}</Tag>
+          </Space>
+        );
+      },
     },
     {
       title: '节点收益',
@@ -99,6 +159,12 @@ export default function NodePanel() {
         title={`换仓节点 · 每 ${REBALANCE_EVERY} 个交易日一次`}
         extra={
           <Space size={8} wrap>
+            <Segmented
+              size="small"
+              options={STRATEGY_OPTIONS}
+              value={strategy}
+              onChange={(v) => setStrategy(v as StrategyKey)}
+            />
             <Typography.Text type="secondary">共 {rows.length} 个节点</Typography.Text>
             <Popconfirm
               title="回填全部换仓节点？"
@@ -139,7 +205,7 @@ export default function NodePanel() {
               columns={columns}
               dataSource={rows}
               loading={nodes.isLoading}
-              scroll={{ x: 1150 }}
+              scroll={{ x: 1260 }}
               sticky
               pagination={{ defaultPageSize: 20, showSizeChanger: true, pageSizeOptions: [20, 50, 100] }}
               rowClassName={(row) => (row.signal_date === expanded ? 'daily-row-active' : '')}
@@ -147,7 +213,7 @@ export default function NodePanel() {
               expandable={{
                 expandedRowKeys: expanded ? [expanded] : [],
                 onExpand: (isOpen, row) => setPicked(isOpen ? row.signal_date : null),
-                expandedRowRender: (row) => <NodeRowDetail signalDate={row.signal_date} />,
+                expandedRowRender: (row) => <NodeRowDetail signalDate={row.signal_date} strategy={strategy} />,
               }}
             />
           )}

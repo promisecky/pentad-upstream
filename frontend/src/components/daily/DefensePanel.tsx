@@ -122,6 +122,11 @@ export default function DefensePanel() {
             <Typography.Text code style={{ fontSize: 11 }}>defense.EQUITY_WEIGHT</Typography.Text>
             后重跑回测与验收。
           </Typography.Text>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
+            <b>计算方式：</b>硬底线（60日下跌捕获 &lt; 1、Beta &lt; 1、20日均额 ≥ 5000万，排除宽基/QDII/港股/商品/债券）；
+            防御分 = z(-下跌捕获) + z(下跌超额) + z(-Beta) + z(-60日波动) + z(120日回撤)；
+            按分数从高到低选，和已选 ETF 的 120 日相关性 &gt; 0.80 跳过；最多 top3，权重 ∝ 1/60日波动，防御期 40% 权益 + 60% 国债。
+          </Typography.Paragraph>
           <Alert
             style={{ marginTop: 10 }}
             type={d.risk ? 'warning' : 'info'}

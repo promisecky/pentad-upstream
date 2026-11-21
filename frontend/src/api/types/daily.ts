@@ -267,6 +267,13 @@ export interface StrategyHolding {
   name: string | null;
   entry_date: string;
   weight: number;
+  down_capture?: number;
+  down_excess?: number;
+  beta?: number;
+  vol?: number;
+  dd120?: number;
+  amount_yi?: number;
+  score?: number;
 }
 
 export interface StrategyNode {

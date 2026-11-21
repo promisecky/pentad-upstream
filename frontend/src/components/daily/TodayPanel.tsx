@@ -1,9 +1,10 @@
-import { Alert, Col, Row, Space } from 'antd';
+import { Alert, Card, Col, Row, Segmented, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import type { LiveHeldPick, TodayTopPick } from '../../api/types';
 import {
   useDailyCore,
   useDailyDays,
+  useDefenseBasket,
   useDailyLive,
   useDailyScreen,
 } from '../../hooks/useDailyPick';
@@ -13,6 +14,14 @@ import HoldingCard from './HoldingCard';
 import LiveKlinePanel from './LiveKlinePanel';
 import { HOLD_BUFFER_RANK, HOLD_TOP, TODAY_TOP_N } from './rankBounds';
 import TopRankCard from './TopRankCard';
+import DefensePanel from './DefensePanel';
+
+type StrategyKey = 'core' | 'gated' | 'defense';
+
+function initialStrategy(): StrategyKey {
+  const value = new URLSearchParams(window.location.search).get('strategy');
+  return value === 'gated' || value === 'defense' ? value : 'core';
+}
 
 /**
  * 今日: 上部双卡(TOP 对照 + 当前持仓) → K线面板。
@@ -20,6 +29,8 @@ import TopRankCard from './TopRankCard';
  */
 export default function TodayPanel() {
   const today = todayStr();
+  const [strategy, setStrategy] = useState<StrategyKey>(initialStrategy);
+  const defense = useDefenseBasket();
   const live = useDailyLive();
   const liveOn = Boolean(live.data?.live);
   const core = useDailyCore(liveOn ? undefined : today);
@@ -89,8 +100,60 @@ export default function TodayPanel() {
   );
   const quotes = useQuotes(quoteCodes, quoteCodes.length > 0);
 
+  const strategyBar = (
+    <Card size="small">
+      <Space wrap align="center">
+        <Typography.Text strong>策略视图</Typography.Text>
+        <Segmented
+          size="small"
+          value={strategy}
+          onChange={(v) => setStrategy(v as StrategyKey)}
+          options={[
+            { label: '原始策略', value: 'core' },
+            { label: '年线限制', value: 'gated' },
+            { label: '策略+防御', value: 'defense' },
+          ]}
+        />
+        {strategy === 'gated' && (
+          <Tag color={defense.data?.hs300_below_ma250 ? 'red' : 'green'}>
+            {defense.data?.hs300_below_ma250 ? 'MA250 下方 · 空仓' : 'MA250 上方 · 执行'}
+          </Tag>
+        )}
+        {strategy === 'defense' && (
+          <Tag color={defense.data?.risk ? 'orange' : 'green'}>
+            {defense.data?.risk ? '防御中 · 40/60' : '正常 · 沿用原始'}
+          </Tag>
+        )}
+      </Space>
+    </Card>
+  );
+
+  if (strategy === 'gated' && defense.data?.hs300_below_ma250) {
+    return (
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        {strategyBar}
+        <Alert
+          type="error"
+          showIcon
+          message="年线限制：MA250 下方 · 空仓"
+          description="当前不持有 ETF，也不执行买入计划；等待沪深300 回到 MA250 上方。"
+        />
+      </Space>
+    );
+  }
+
+  if (strategy === 'defense' && defense.data?.risk) {
+    return (
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        {strategyBar}
+        <DefensePanel />
+      </Space>
+    );
+  }
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      {strategyBar}
       {!liveOn && live.data?.reason && (
         <Alert type="info" showIcon message={`盘中预演未开启（${live.data.reason}），左卡使用最近收盘快照。`} />
       )}
