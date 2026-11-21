@@ -133,21 +133,35 @@ function pctText(value: unknown): string {
   return typeof value === 'number' ? `${value.toFixed(2)}%` : '—';
 }
 
+function drawdownData(points: DailyWindow['points'], key: 'core' | 'gated' | 'hs300'): Array<number | null> {
+  let peak: number | null = null;
+  return sampleValues(points, key).map((v) => {
+    if (v == null) return null;
+    const nav = 1 + v;
+    peak = peak == null ? nav : Math.max(peak, nav);
+    return Number(((nav / peak - 1) * 100).toFixed(2));
+  });
+}
+
 function buildSeries(
   name: string,
   key: 'core' | 'gated' | 'hs300',
   color: string,
   points: DailyWindow['points'],
   sampling: Sampling,
+  gridIndex: 0 | 1,
 ): Record<string, unknown> {
+  const isDrawdown = gridIndex === 1;
   return {
     name,
     type: 'line',
+    xAxisIndex: gridIndex,
+    yAxisIndex: gridIndex,
     showSymbol: sampling === 'node',
     symbol: 'circle',
     symbolSize: sampling === 'node' ? 3 : 0,
     connectNulls: false,
-    data: sampleValues(points, key).map((v) => (v == null ? null : Number((v * 100).toFixed(2)))),
+    data: (isDrawdown ? drawdownData(points, key) : sampleValues(points, key).map((v) => (v == null ? null : Number((v * 100).toFixed(2))))),
     lineStyle: { width: key === 'hs300' ? 1.5 : 2, color, type: sampling === 'node' ? 'dashed' : 'solid' },
     itemStyle: { color },
     z: key === 'hs300' ? 1 : 2,
@@ -173,37 +187,45 @@ function gateOffRangesWeekly(window: DailyWindow): GateRange[] {
 }
 
 /**
- * 周度调仓累计净值。sampling 与 gate 自由组合。
- * sampling=node 时 x 轴直接只保留调仓日, 不保留非调仓日 category, 因此 tooltip/点都不会落在中间日期。
+ * 周度调仓累计净值 + 回撤。sampling 与 gate 自由组合。
+ * sampling=node 时 x 轴直接只保留调仓日, 不保留非调仓日 category。
+ * 上格累计净值, 下格回撤; 背景为 MA250 下方区间。
  */
 export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, gate: GateMode): EChartsOption {
   const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
   if (points.length === 0) return {} as EChartsOption;
   const labelSuffix = sampling === 'node' ? '·仅调仓日' : '·日净值';
-  const series: Record<string, unknown>[] = [];
-  if (gate === 'off' || gate === 'compare') {
-    series.push(buildSeries(`年线关闭${labelSuffix}`, 'core', '#cf1322', points, sampling));
-  }
-  if (gate === 'on' || gate === 'compare') {
-    series.push(buildSeries(`年线开启${labelSuffix}`, 'gated', '#1677ff', points, sampling));
-  }
-  series.push(buildSeries('沪深300', 'hs300', '#722ed1', points, sampling));
+  const configs: Array<{ label: string; key: 'core' | 'gated' | 'hs300'; color: string }> = [];
+  if (gate === 'off' || gate === 'compare') configs.push({ label: `年线关闭${labelSuffix}`, key: 'core', color: '#cf1322' });
+  if (gate === 'on' || gate === 'compare') configs.push({ label: `年线开启${labelSuffix}`, key: 'gated', color: '#1677ff' });
+  configs.push({ label: '沪深300', key: 'hs300', color: '#722ed1' });
+
   const ranges = sampling === 'node' ? gateOffRangesWeekly(window) : gateOffRanges(window);
-  series.unshift({
-    name: 'MA250下方',
-    type: 'line',
-    data: [],
-    silent: true,
-    z: 0,
-    symbol: 'none',
-    lineStyle: { width: 0 },
-    markArea: {
+  const series: Record<string, unknown>[] = [];
+  // 两个 grid 各放一个背景层; 图例只显示累计线, 不显示背景。
+  for (const gridIndex of [0, 1] as const) {
+    series.push({
+      name: `MA250下方${gridIndex}`,
+      type: 'line',
+      xAxisIndex: gridIndex,
+      yAxisIndex: gridIndex,
+      data: [],
       silent: true,
-      itemStyle: { color: 'rgba(207, 19, 34, 0.06)' },
-      data: ranges,
-    },
-  });
-  const legendNames = series.filter((s) => s.name !== 'MA250下方').map((s) => s.name as string);
+      z: 0,
+      symbol: 'none',
+      lineStyle: { width: 0 },
+      markArea: {
+        silent: true,
+        itemStyle: { color: 'rgba(207, 19, 34, 0.06)' },
+        data: ranges,
+      },
+    });
+  }
+  for (const c of configs) {
+    series.push(buildSeries(c.label, c.key, c.color, points, sampling, 0));
+    series.push(buildSeries(`${c.label}·回撤`, c.key, c.color, points, sampling, 1));
+  }
+  const legendNames = configs.map((c) => c.label);
   return {
     animation: false,
     tooltip: {
@@ -212,22 +234,48 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
         const params = raw as TooltipParam[];
         const first = params[0];
         if (!first) return '';
-        const rows = params.map((p) => `${p.marker}${p.seriesName}&nbsp;&nbsp;累计 <b>${pctText(p.value)}</b>`).join('<br/>');
+        const rows = params
+          .filter((p) => !p.seriesName.startsWith('MA250下方'))
+          .map((p) => {
+            const label = p.seriesName.endsWith('·回撤') ? '回撤' : '累计';
+            return `${p.marker}${p.seriesName.replace('·回撤', '')}&nbsp;&nbsp;${label} <b>${pctText(p.value)}</b>`;
+          })
+          .join('<br/>');
         const point = points[first.dataIndex];
         const gateText = point?.gate === 'below' ? '年线下方（空仓）' : point?.gate === 'above' ? '年线上方（开仓）' : '年线未热身';
         return `<b>${first.axisValue}</b><br/><span style="color:#8c8c8c">${gateText}</span><br/>${rows}`;
       },
     },
     legend: { top: 0, data: legendNames },
-    grid: { left: 56, right: 24, top: 40, bottom: 48 },
-    xAxis: {
-      type: 'category',
-      data: points.map((p) => p.signal_date),
-      axisLabel: { color: '#8c8c8c', hideOverlap: true },
-      axisTick: { show: true },
-    },
-    yAxis: { type: 'value', axisLabel: { formatter: '{value}%', color: '#8c8c8c' }, splitLine: { lineStyle: { color: '#f0f0f0' } } },
-    dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }],
+    grid: [
+      { left: 56, right: 24, top: 40, height: '54%' },
+      { left: 56, right: 24, top: '74%', height: '14%' },
+    ],
+    xAxis: [
+      {
+        type: 'category',
+        gridIndex: 0,
+        data: points.map((p) => p.signal_date),
+        axisLabel: { color: '#8c8c8c', hideOverlap: true },
+        axisTick: { show: true },
+      },
+      {
+        type: 'category',
+        gridIndex: 1,
+        data: points.map((p) => p.signal_date),
+        axisLabel: { show: false },
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: '#d9d9d9' } },
+      },
+    ],
+    yAxis: [
+      { type: 'value', gridIndex: 0, axisLabel: { formatter: '{value}%', color: '#8c8c8c' }, splitLine: { lineStyle: { color: '#f0f0f0' } } },
+      { type: 'value', gridIndex: 1, name: '回撤', nameTextStyle: { color: '#8c8c8c', fontSize: 11 }, axisLabel: { formatter: '{value}%', color: '#8c8c8c' }, splitLine: { lineStyle: { color: '#f5f5f5' } } },
+    ],
+    dataZoom: [
+      { type: 'inside', xAxisIndex: [0, 1] },
+      { type: 'slider', xAxisIndex: [0, 1], height: 18, bottom: 8 },
+    ],
     series,
   } as EChartsOption;
 }
