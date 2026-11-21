@@ -76,6 +76,32 @@ const VIEW_LABELS: Record<View, string> = {
   daily: '周度调仓·每日涨跌',
 };
 
+function stitchDefenseCurve(
+  points: { signal_date: string; core: number | null }[],
+  riskPoints: { date: string; risk: boolean }[],
+  defensePoints: { date: string; nav: number }[],
+): { date: string; nav: number }[] {
+  if (points.length === 0 || defensePoints.length === 0) return [];
+  const risk = new Map(riskPoints.map((p) => [p.date, p.risk]));
+  const defNav = new Map(defensePoints.map((p) => [p.date.slice(0, 10), p.nav]));
+  const out: { date: string; nav: number }[] = [];
+  let nav = 1;
+  for (let i = 0; i < points.length; i += 1) {
+    const point = points[i];
+    if (i > 0 && point.core != null && points[i - 1].core != null) {
+      const coreRet = (1 + point.core) / (1 + (points[i - 1].core as number)) - 1;
+      const prevDate = points[i - 1].signal_date;
+      const isRisk = risk.get(point.signal_date) === true;
+      const cur = defNav.get(point.signal_date);
+      const prev = defNav.get(prevDate);
+      const ret = isRisk && cur != null && prev != null && prev !== 0 ? cur / prev - 1 : coreRet;
+      nav *= 1 + ret;
+    }
+    out.push({ date: point.signal_date, nav });
+  }
+  return out;
+}
+
 function statColor(value: number | null | undefined): string | undefined {
   return value == null ? undefined : returnColor(value);
 }
@@ -102,6 +128,11 @@ export default function AttributionPanel({ data }: Props) {
   }, [cumulative]);
   const ytdYear = !since && range === 'ytd' ? year : undefined;
   const window = useMemo(() => buildDailyWindow(cumulative, { year: ytdYear, since }), [cumulative, ytdYear, since]);
+  const stitchedDefense = useMemo(
+    () => stitchDefenseCurve(window.points, defensePoints, defenseCurve40 as DefenseCurvePoint[]),
+    [window.points, defensePoints],
+  );
+
   // 日频柱状图按日展示, 采样开关只影响累计净值图。
   const effectiveSampling: Sampling = view === 'daily' ? 'daily' : sampling;
   const weekly = useMemo(
@@ -113,8 +144,8 @@ export default function AttributionPanel({ data }: Props) {
   const startDate = since ? (window.points[0]?.signal_date ?? since) : null;
   const option = useMemo(() => {
     if (view === 'daily') return buildDailyBarsOption(window, gate);
-    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, defenseCurve40 as DefenseCurvePoint[], (strategyHoldings as { nodes: StrategyNodePoint[] }).nodes);
-  }, [window, view, gate, effectiveSampling, defensePoints]);
+    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, stitchedDefense, (strategyHoldings as { nodes: StrategyNodePoint[] }).nodes);
+  }, [window, view, gate, effectiveSampling, defensePoints, stitchedDefense]);
 
   if (!data || data.days.length === 0) {
     return <Card size="small" title="频率对照归因">暂无带事后收益的日度记录</Card>;
