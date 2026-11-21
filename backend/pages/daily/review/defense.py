@@ -12,6 +12,8 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+import threading
+import time
 from typing import Any
 
 import pandas as pd
@@ -312,3 +314,25 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
             }
         )
     return {"points": points}
+
+
+_BUILD_CACHE: dict[str, Any] = {}
+_BUILD_LOCK = threading.Lock()
+_BUILD_TTL_SEC = 60
+
+
+def build_cached(conn: sqlite3.Connection) -> dict[str, Any]:
+    """API 高频调用缓存：同一最新行情日的防御计算 60 秒内复用。
+
+    single-flight：持有锁完成计算，避免多个页面同时 miss 后并发跑 5 份防御 build，
+    把线程池/CPU 打满，连 /health 都排队。缓存只影响读路径，不改变 build 的回测/CLI 行为。
+    """
+    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    now = time.monotonic()
+    with _BUILD_LOCK:
+        hit = _BUILD_CACHE.get("value")
+        if hit and hit[0] == latest and now - hit[1] < _BUILD_TTL_SEC:
+            return hit[2]
+        result = build(conn)
+        _BUILD_CACHE["value"] = (latest, time.monotonic(), result)
+        return result

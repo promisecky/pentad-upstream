@@ -180,7 +180,7 @@ def today(strategy_id: str) -> dict[str, Any]:
         ]
     if sid == StrategyId.DEFENSE and state["state"] == "defense":
         # 今日防御视图以当前动态防御计算为准，保证与“防御篮子”候选面板同一口径。
-        preview = defense_service.build(conn)
+        preview = defense_service.build_cached(conn)
         rows = [
             {
                 "code": p["code"],
@@ -303,7 +303,7 @@ def nodes(
                     for p in ([] if sid == StrategyId.GATED and state and state["state"] == "cash" else core_rows)
                 ]
             elif sid == StrategyId.DEFENSE and state and state["state"] == "defense":
-                preview = defense_service.build(conn)
+                preview = defense_service.build_cached(conn)
                 rows = [
                     {
                         "code": p["code"],

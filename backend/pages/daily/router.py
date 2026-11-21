@@ -122,7 +122,7 @@ def live_refresh() -> dict[str, Any]:
 @router.get("/defense")
 def defense_preview() -> dict[str, Any]:
     """动态防御篮子只读预览：风险状态 + top3 + 国债；不执行交易。"""
-    return defense.build(get_conn())
+    return defense.build_cached(get_conn())
 
 
 @router.get("/defense/history")
