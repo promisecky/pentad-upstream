@@ -168,6 +168,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         picks: list[dict[str, Any]] = []
         vol_map: dict[str, float] = {}
         corr_values: dict[str, float] = {}
+        ranking: list[dict[str, Any]] = []
     else:
         frame["score"] = (
             _z(-frame["down_capture"])
@@ -179,12 +180,11 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         frame = frame.sort_values("score", ascending=False)
         history = returns.loc[: pd.Timestamp(latest)].tail(120)
         selected: list[str] = []
-        corr_values = {}
+        corr_values: dict[str, float] = {}
+        ranking: list[dict[str, Any]] = []
         for code in frame.index:
-            if not selected:
-                selected.append(code)
-                corr_values[code] = 0.0
-            else:
+            corr = 0.0
+            if selected:
                 corr = max(
                     (
                         abs(history[code].corr(history[other]))
@@ -193,11 +193,33 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                     ),
                     default=0.0,
                 )
-                if corr <= CORR_CAP:
-                    selected.append(code)
-                    corr_values[code] = round(float(corr), 3)
-            if len(selected) == 3:
-                break
+            if len(selected) >= 3:
+                status = "top3 已满"
+            elif not selected or corr <= CORR_CAP:
+                selected.append(code)
+                corr_values[code] = round(float(corr), 3)
+                status = "入选"
+            else:
+                status = f"相关性 {corr:.2f} > {CORR_CAP:.2f}"
+            row = frame.loc[code]
+            ranking.append(
+                {
+                    "rank": len(ranking) + 1,
+                    "code": code,
+                    "name": row["name"],
+                    "theme": row["theme"],
+                    "score": round(float(row["score"]), 4),
+                    "down_capture": row["down_capture"],
+                    "down_excess": row["down_excess"],
+                    "beta": row["beta"],
+                    "vol": row["vol"],
+                    "dd120": row["dd120"],
+                    "amount_yi": row["amount_yi"],
+                    "corr_max": round(float(corr), 3),
+                    "selected": code in selected,
+                    "status": status,
+                }
+            )
         vol_map = {c: float(frame.loc[c, "vol"]) for c in selected}
         weights = _weights(selected, vol_map)
         picks = [
@@ -211,6 +233,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
             }
             for c in selected
         ]
+        ranking = ranking[:20]
     treasury = {"code": TREASURY_CODE, "name": "国债ETF国泰", "weight": round(1 - sum(p["weight"] for p in picks), 6)}
     return {
         "as_of": latest,
@@ -225,6 +248,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         "treasury": treasury,
         "picks": picks,
         "candidate_count": len(candidates),
+        "ranking": ranking,
         "note": (
             "只读研究预览，不自动交易；40% 动态权益 + 60% 国债（回测经验参数），相关性 <= 0.8；"
             "防御条件为 breadth60<30% 且沪深300<MA250。"

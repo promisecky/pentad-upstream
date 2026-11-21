@@ -1,6 +1,6 @@
 import { Alert, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { DefenseBasket, DefensePick } from '../../api/types';
+import type { DefenseBasket, DefenseCandidate, DefensePick } from '../../api/types';
 import { useDefenseBasket } from '../../hooks/useDailyPick';
 
 interface RowData extends DefensePick {
@@ -26,6 +26,24 @@ const columns: ColumnsType<RowData> = [
   { title: 'Beta', dataIndex: 'beta', width: 74, align: 'right', render: (v, r) => (r.kind === 'treasury' ? '—' : num(v, 3)) },
   { title: '20日波动', dataIndex: 'vol', width: 92, align: 'right', render: (v, r) => (r.kind === 'treasury' ? '—' : pct(v)) },
   { title: '最大相关', dataIndex: 'corr_max', width: 88, align: 'right', render: (v, r) => (r.kind === 'treasury' ? '—' : num(v, 3)) },
+];
+
+const rankingColumns: ColumnsType<DefenseCandidate> = [
+  { title: '排名', dataIndex: 'rank', width: 58, align: 'right' },
+  { title: '代码', dataIndex: 'code', width: 80 },
+  { title: '名称', dataIndex: 'name', width: 180, ellipsis: true, render: (v, r) => v ?? r.code },
+  { title: '类型', dataIndex: 'theme', width: 86 },
+  { title: '防御分', dataIndex: 'score', width: 78, align: 'right', render: (v: number) => num(v, 3) },
+  { title: '下跌捕获', dataIndex: 'down_capture', width: 86, align: 'right', render: (v: number) => num(v, 2) },
+  { title: 'Beta', dataIndex: 'beta', width: 68, align: 'right', render: (v: number) => num(v, 2) },
+  { title: '60日波动', dataIndex: 'vol', width: 82, align: 'right', render: (v: number) => pct(v) },
+  { title: '最大相关', dataIndex: 'corr_max', width: 84, align: 'right', render: (v: number) => num(v, 2) },
+  {
+    title: '结果',
+    dataIndex: 'status',
+    width: 150,
+    render: (v: string, r) => <Tag color={r.selected ? 'green' : v.startsWith('相关性') ? 'orange' : 'default'}>{v}</Tag>,
+  },
 ];
 
 export function DefenseStrip() {
@@ -145,6 +163,21 @@ export default function DefensePanel() {
             dataSource={rows}
             pagination={false}
             scroll={{ x: 900 }}
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 10 }}>
+            <b>筛选顺序：</b>合格候选 {d.candidate_count} 只 → 按防御分降序 → 相关性 &gt; {d.corr_cap} 跳过 → 最多 top3 → inverse-vol 加权。
+            下面展示前 20 名，能直接看到谁入选、谁被相关性淘汰。
+          </Typography.Text>
+          <Table<DefenseCandidate>
+            style={{ marginTop: 8 }}
+            size="small"
+            rowKey="code"
+            title={() => '防御候选 TOP 20'}
+            columns={rankingColumns}
+            dataSource={d.ranking ?? []}
+            pagination={false}
+            scroll={{ x: 980 }}
+            rowClassName={(r) => (r.selected ? 'daily-row-active' : '')}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
             进入：{d.entry}；解除：{d.exit}。防御期 {pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债；权益按 inverse-vol，相关性上限 {d.corr_cap}。只读研究预览，不自动交易。

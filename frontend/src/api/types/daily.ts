@@ -233,6 +233,23 @@ export interface DefensePick {
   amount_yi: number;
 }
 
+export interface DefenseCandidate {
+  rank: number;
+  code: string;
+  name: string | null;
+  theme: string;
+  score: number;
+  down_capture: number;
+  down_excess: number;
+  beta: number;
+  vol: number;
+  dd120: number;
+  amount_yi: number;
+  corr_max: number;
+  selected: boolean;
+  status: string;
+}
+
 export interface DefenseBasket {
   as_of: string | null;
   risk: boolean;
@@ -246,6 +263,7 @@ export interface DefenseBasket {
   treasury: { code: string; name: string; weight: number };
   picks: DefensePick[];
   candidate_count: number;
+  ranking: DefenseCandidate[];
   note: string;
   reason?: string;
 }
