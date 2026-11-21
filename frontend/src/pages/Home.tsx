@@ -34,7 +34,7 @@ export default function Home() {
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
           <Space wrap>
             <Title level={2} style={{ margin: 0 }}>
-              DailyScope
+              Pentad
             </Title>
             <Tag color="blue">ETF 日度复盘</Tag>
             <Tag>研究系统</Tag>

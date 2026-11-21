@@ -46,7 +46,7 @@ export default function App() {
         }}
       >
         <Typography.Title level={4} style={{ margin: 0 }}>
-          <Link to="/">DailyScope</Link>
+          <Link to="/">Pentad</Link>
         </Typography.Title>
         <HeaderNav />
         <Typography.Text type="secondary" ellipsis style={{ flex: 1, minWidth: 0, textAlign: 'right' }}>
