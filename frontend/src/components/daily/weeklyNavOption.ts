@@ -4,6 +4,10 @@ import type { DailyWindow } from './window';
 
 export type Sampling = 'daily' | 'node';
 export type GateMode = 'off' | 'on' | 'compare';
+export interface DefenseCurvePoint {
+  date: string;
+  nav: number;
+}
 
 export interface GateStats {
   cumulative: number | null;
@@ -235,6 +239,21 @@ function defenseRanges(points: DailyWindow['points'], history: DefenseHistoryPoi
   return ranges;
 }
 
+function defenseLine(
+  points: DailyWindow['points'],
+  curve: DefenseCurvePoint[],
+): Array<number | null> {
+  if (curve.length === 0) return points.map(() => null);
+  const nav = new Map(curve.map((p) => [p.date.slice(0, 10), p.nav]));
+  const first = points.find((p) => nav.has(p.signal_date));
+  const base = first ? nav.get(first.signal_date) : null;
+  if (!base) return points.map(() => null);
+  return points.map((p) => {
+    const v = nav.get(p.signal_date);
+    return v == null ? null : Number(((v / base - 1) * 100).toFixed(2));
+  });
+}
+
 /**
  * 周度调仓累计净值 + 回撤。sampling 与 gate 自由组合。
  * sampling=node 时 x 轴直接只保留调仓日, 不保留非调仓日 category。
@@ -245,6 +264,7 @@ export function buildWeeklyNavOption(
   sampling: Sampling,
   gate: GateMode,
   defenseHistory: DefenseHistoryPoint[] = [],
+  defenseCurve: DefenseCurvePoint[] = [],
 ): EChartsOption {
   const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
   if (points.length === 0) return {} as EChartsOption;
@@ -255,6 +275,7 @@ export function buildWeeklyNavOption(
   configs.push({ label: '沪深300', key: 'hs300', color: '#722ed1' });
 
   const ranges = sampling === 'node' ? gateOffRangesWeekly(window) : gateOffRanges(window);
+  const defenseValues = defenseLine(points, defenseCurve);
   // tooltip 每次 hover 只查表, 不重新遍历序列; O(1) 取累计/回撤。
   const tooltipValues = new Map(
     configs.map((c) => [c.label, { cum: sampleValues(points, c.key), dd: drawdownData(points, c.key) }]),
@@ -304,7 +325,23 @@ export function buildWeeklyNavOption(
     series.push(buildSeries(c.label, c.key, c.color, points, sampling, 0));
     series.push(buildSeries(`${c.label}·回撤`, c.key, c.color, points, sampling, 1));
   }
-  const legendNames = configs.map((c) => c.label);
+  if (defenseCurve.length > 0) {
+    series.push({
+      name: '策略+防御（40/60）',
+      type: 'line',
+      xAxisIndex: 0,
+      yAxisIndex: 0,
+      showSymbol: sampling === 'node',
+      symbol: 'circle',
+      symbolSize: sampling === 'node' ? 3 : 0,
+      connectNulls: false,
+      data: defenseValues,
+      lineStyle: { width: 2, color: '#fa8c16', type: sampling === 'node' ? 'dashed' : 'solid' },
+      itemStyle: { color: '#fa8c16' },
+      z: 2,
+    });
+  }
+  const legendNames = [...configs.map((c) => c.label), ...(defenseCurve.length > 0 ? ['策略+防御（40/60）'] : [])];
   return {
     animation: false,
     axisPointer: {

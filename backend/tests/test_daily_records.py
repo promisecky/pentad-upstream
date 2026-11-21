@@ -270,8 +270,8 @@ def test_attribution_gate_keys_none_when_ma_not_warmed_up() -> None:
 
 def test_defense_weights_sum_and_cap() -> None:
     weights = defense._weights(["A", "B", "C"], {"A": 0.10, "B": 0.20, "C": 0.40})
-    assert sum(weights.values()) == pytest.approx(0.60, abs=1e-6)
-    assert max(weights.values()) <= 0.30 + 1e-6
+    assert sum(weights.values()) == pytest.approx(0.40, abs=1e-6)
+    assert max(weights.values()) <= 0.20 + 1e-6
     assert weights["A"] > weights["B"] > weights["C"]
 
 

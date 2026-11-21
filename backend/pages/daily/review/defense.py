@@ -4,7 +4,8 @@
 - breadth60 风险状态；
 - 候选 ETF 的下跌捕获率/beta/波动/回撤；
 - 通过硬底线后按防御分数排序，选相关性 <= 0.8 的 top3；
-- 60% 动态权益 + 40% 国债，inverse-vol 权重。
+- 40% 动态权益 + 60% 国债，inverse-vol 权重。
+  （40/60 是 Phase C 回测后的经验折中，不是理论最优；修改 EQUITY_WEIGHT 后需重跑回测/验收。）
 """
 from __future__ import annotations
 
@@ -17,7 +18,11 @@ import pandas as pd
 
 BREADTH_THRESHOLD = 0.30
 CORR_CAP = 0.80
-EQUITY_WEIGHT = 0.60
+# 防御期配置：40% 动态权益 + 60% 国债。
+# 依据：Phase C 同一动态 top3 下，40/60 的全区间/训练期 MDD 最好（约 -19.2% / -17.4%），
+# 收益低于 60/40 与 80/20；这是“回撤优先”的经验选择，不是理论最优。
+# 若要调整，只改这里，然后重跑 research/regime 的 overlay 与前端验收，不能直接上线。
+EQUITY_WEIGHT = 0.40
 TREASURY_CODE = "511010"
 
 BAD = re.compile(r"港|海外|QDII|纳斯达克|标普|恒生|日经|德国|法国|亚太|东南亚|黄金|国债|债")
@@ -211,7 +216,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         "treasury": treasury,
         "picks": picks,
         "candidate_count": len(candidates),
-        "note": "只读研究预览，不自动交易；60% 动态权益 + 40% 国债，相关性 <= 0.8。",
+        "note": "只读研究预览，不自动交易；40% 动态权益 + 60% 国债（回测经验参数），相关性 <= 0.8。",
     }
 
 

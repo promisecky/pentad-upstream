@@ -116,6 +116,12 @@ export default function DefensePanel() {
               <Statistic title="数据日" value={d.as_of ?? '—'} />
             </Col>
           </Row>
+          <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
+            防御期配置：<b>{pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债</b>。这是
+            Phase C 回测后的经验比例（回撤优先），不是理论最优；如需调整，修改后端
+            <Typography.Text code style={{ fontSize: 11 }}>defense.EQUITY_WEIGHT</Typography.Text>
+            后重跑回测与验收。
+          </Typography.Text>
           <Alert
             style={{ marginTop: 10 }}
             type={d.risk ? 'warning' : 'info'}
@@ -136,7 +142,7 @@ export default function DefensePanel() {
             scroll={{ x: 900 }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-            进入：{d.entry}；解除：{d.exit}。60% 动态权益 + 40% 国债；权益按 inverse-vol，相关性上限 {d.corr_cap}。只读研究预览，不自动交易。
+            进入：{d.entry}；解除：{d.exit}。防御期 {pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债；权益按 inverse-vol，相关性上限 {d.corr_cap}。只读研究预览，不自动交易。
           </Typography.Text>
         </>
       )}
