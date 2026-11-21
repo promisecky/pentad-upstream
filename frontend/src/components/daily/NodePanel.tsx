@@ -129,14 +129,20 @@ export default function NodePanel() {
       },
     },
     {
-      title: '节点收益',
+      title: '策略节点收益',
       dataIndex: 'return',
-      width: 100,
+      width: 112,
       align: 'right',
-      render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
+      render: (v: number | null, row) => {
+        const node = NODE_MAP.get(row.signal_date);
+        let value = v;
+        if (strategy === 'gated' && node && !node.gate) value = 0;
+        if (strategy === 'defense' && node?.risk) value = node.defense_return ?? null;
+        return <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>;
+      },
     },
     {
-      title: '前10等权',
+      title: '前10等权(原始)',
       dataIndex: 'top10_return',
       width: 100,
       align: 'right',

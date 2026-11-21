@@ -283,6 +283,9 @@ export interface StrategyNode {
   core: StrategyHolding[];
   gated: StrategyHolding[];
   defense: StrategyHolding[];
+  core_return?: number | null;
+  gated_return?: number | null;
+  defense_return?: number | null;
 }
 
 export interface StrategyHoldings {
