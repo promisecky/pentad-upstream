@@ -104,7 +104,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
     breadth = ((close > ma60) & valid60).sum(axis=1) / valid60.sum(axis=1).replace(0, math.nan)
     breadth_now = float(breadth.get(pd.Timestamp(latest), math.nan))
     index = pd.read_sql(
-        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2016-01-01' ORDER BY date",
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01' ORDER BY date",
         conn,
     )
     index["date"] = pd.to_datetime(index.date)
@@ -239,7 +239,7 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
     equity = equity[~equity.name.fillna("").str.contains(BAD)]
     codes = set(equity.code)
     raw = pd.read_sql(
-        "SELECT code, date, close FROM etf_daily WHERE date >= '2016-01-01' AND close > 0",
+        "SELECT code, date, close FROM etf_daily WHERE date >= '2013-01-01' AND close > 0",
         conn,
     )
     if raw.empty:
@@ -251,14 +251,14 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
     valid = ma60.notna()
     breadth = ((close > ma60) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, math.nan)
     index = pd.read_sql(
-        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2016-01-01' ORDER BY date",
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01' ORDER BY date",
         conn,
     )
     index["date"] = pd.to_datetime(index.date)
     hs = index.set_index("date").close.sort_index()
     hs_ma250 = hs.rolling(250).mean()
     breadth = breadth.dropna()
-    breadth = breadth[breadth.index >= pd.Timestamp("2018-01-01")]
+    breadth = breadth[breadth.index >= pd.Timestamp("2015-01-01")]
     points = []
     for day, value in breadth.items():
         below = bool(hs.get(day, math.nan) < hs_ma250.get(day, math.nan))
