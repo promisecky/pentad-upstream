@@ -1,6 +1,6 @@
 import { Layout, Space, Typography } from 'antd';
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import DailyReview from './pages/DailyReview';
+import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import StrategyExecution, { type StrategyView } from './pages/StrategyExecution';
 import EtfDetail from './pages/EtfDetail';
 import EtfList from './pages/EtfList';
 import Home from './pages/Home';
@@ -11,7 +11,7 @@ const { Header, Content } = Layout;
 
 const NAV_ITEMS = [
   { to: '/', label: '首页', match: (path: string) => path === '/' },
-  { to: '/daily', label: '日度复盘', match: (path: string) => path === '/daily' },
+  { to: '/strategy/live', label: '策略执行', match: (path: string) => path.startsWith('/strategy') || path === '/daily' },
   { to: '/etfs', label: '标的清单', match: (path: string) => path === '/etfs' || path.startsWith('/etf/') },
   { to: '/jobs', label: '数据任务', match: (path: string) => path === '/jobs' },
   { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
@@ -30,6 +30,21 @@ function HeaderNav() {
       ))}
     </Space>
   );
+}
+
+function StrategyRoute() {
+  const { view } = useParams();
+  const allowed: StrategyView[] = ['live', 'trades', 'backtest'];
+  const current = allowed.includes(view as StrategyView) ? (view as StrategyView) : 'live';
+  return <StrategyExecution view={current} />;
+}
+
+function LegacyDailyRedirect() {
+  const [params] = useSearchParams();
+  const tab = params.get('tab');
+  const view = tab === 'nodes' ? 'trades' : tab === 'history' ? 'backtest' : 'live';
+  const strategy = params.get('strategy');
+  return <Navigate to={`/strategy/${view}${strategy ? `?strategy=${strategy}` : ''}`} replace />;
 }
 
 export default function App() {
@@ -58,7 +73,9 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/etfs" element={<EtfList />} />
           <Route path="/etf/:code" element={<EtfDetail />} />
-          <Route path="/daily" element={<DailyReview />} />
+          <Route path="/strategy" element={<Navigate to="/strategy/live" replace />} />
+          <Route path="/strategy/:view" element={<StrategyRoute />} />
+          <Route path="/daily" element={<LegacyDailyRedirect />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/factors" element={<FactorGuide />} />
           <Route path="*" element={<Navigate to="/" replace />} />

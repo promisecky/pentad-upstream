@@ -238,6 +238,18 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
           {status.data?.state === 'failed' && <Alert type="error" showIcon message={status.data.error} />}
           {strategy !== 'core' && (events.data?.events.length ?? 0) > 0 && (
             <Card size="small" title="最近策略事件（含周中触发）">
+              {strategy === 'defense' && (() => {
+                const trigger = [...(events.data?.events ?? [])].reverse().find((e) => e.event_type === 'defense_trigger');
+                return trigger ? (
+                  <Alert
+                    style={{ marginBottom: 8 }}
+                    type="warning"
+                    showIcon
+                    message={`周中触发样例：${trigger.event_date}（非 5 日节点）`}
+                    description="收盘确认 breadth60<30% 且沪深300<MA250 后，当天收盘卖出原始策略、买入防御篮子；本周锁定，直到下一个调仓节点再判断恢复。交易记录里已有这条卖出/买入。"
+                  />
+                ) : null;
+              })()}
               <Space size={[6, 6]} wrap>
                 {events.data?.events.slice(-12).map((e) => (
                   <Tag key={`${e.event_date}-${e.event_type}`} color={e.event_type.includes('trigger') ? 'orange' : e.event_type.includes('recover') ? 'blue' : 'default'}>

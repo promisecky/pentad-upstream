@@ -69,6 +69,50 @@ export default function FactorGuide() {
         }
       />
 
+      <Card size="small" title="防御因子（策略+防御专用）">
+        <Row gutter={[24, 12]}>
+          <Col xs={24} lg={12}>
+            <Typography.Title level={5}>先过硬底线</Typography.Title>
+            <Typography.Paragraph style={{ marginBottom: 8 }}>
+              防御候选不是“名字像防御”就能进，先要求：
+            </Typography.Paragraph>
+            <Space direction="vertical" size={4}>
+              <Typography.Text>· 60 日下跌捕获 &lt; 1：跌的时候要比沪深300 少跌</Typography.Text>
+              <Typography.Text>· 60 日 Beta &lt; 1：不能比宽基更敏感</Typography.Text>
+              <Typography.Text>· 20 日均额 ≥ 5000 万：要有可交易流动性</Typography.Text>
+              <Typography.Text>· 排除宽基/QDII/港股/商品/债券</Typography.Text>
+            </Space>
+          </Col>
+          <Col xs={24} lg={12}>
+            <Typography.Title level={5}>再算防御分</Typography.Title>
+            <Typography.Paragraph style={{ marginBottom: 8 }}>
+              对通过底线的候选做截面 rank-z，再等权求和：
+            </Typography.Paragraph>
+            <Typography.Paragraph code style={{ fontSize: 12 }}>
+              z(-下跌捕获) + z(下跌超额) + z(-Beta) + z(-60日波动) + z(120日回撤)
+            </Typography.Paragraph>
+            <Typography.Text type="secondary">
+              下跌超额 = 下跌日 ETF 收益 - 沪深300 收益；120日回撤越接近 0 越好。
+            </Typography.Text>
+          </Col>
+        </Row>
+        <div style={{ marginTop: 12 }}>
+          <Typography.Text strong>举个当前例子：</Typography.Text>
+          <Space size={[6, 6]} wrap style={{ marginTop: 6 }}>
+            <Tag>515300 300红利低波</Tag>
+            <Tag>下跌捕获 -0.52</Tag>
+            <Tag>Beta -0.37</Tag>
+            <Tag>60日波动 11.9%</Tag>
+            <Tag>防御分 0.79</Tag>
+            <Tag color="green">原始排名第 1，入选</Tag>
+          </Space>
+          <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
+            最终还要做相关性去重：如果第 2 名与已选标的的 120 日相关性 &gt; 0.80，就跳过，所以最终 top3
+            不一定是原始防御分的前三名。权重按 1/60日波动分配，防御期总权益 40%，国债 60%。
+          </Typography.Paragraph>
+        </div>
+      </Card>
+
       <FactorPanel />
     </Space>
   );

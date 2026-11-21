@@ -1,42 +1,37 @@
 import { Alert, Button, Card, Popconfirm, Progress, Space, Tabs, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import HistoryPanel from '../components/daily/HistoryPanel';
 import NodePanel from '../components/daily/NodePanel';
-import TodayPanel from '../components/daily/TodayPanel';
 import StrategySwitcher from '../components/daily/StrategySwitcher';
 import type { StrategyKey } from '../components/daily/StrategyNodeDetail';
+import TodayPanel from '../components/daily/TodayPanel';
 import { useDailyDays, useDailyStatus, useRebuildDaily } from '../hooks/useDailyPick';
 
-type TabKey = 'today' | 'nodes' | 'history';
+export type StrategyView = 'live' | 'trades' | 'backtest';
 
-const TAB_KEYS: TabKey[] = ['today', 'nodes', 'history'];
+const SUBNAV: { key: StrategyView; label: string }[] = [
+  { key: 'live', label: '实时变化' },
+  { key: 'trades', label: '交易记录' },
+  { key: 'backtest', label: '策略回测' },
+];
 
-function initialStrategy(): StrategyKey {
-  const value = new URLSearchParams(window.location.search).get('strategy');
+const SUBPATH: Record<StrategyView, string> = {
+  live: '/strategy/live',
+  trades: '/strategy/trades',
+  backtest: '/strategy/backtest',
+};
+
+function strategyFrom(params: URLSearchParams): StrategyKey {
+  const value = params.get('strategy');
   return value === 'gated' || value === 'defense' ? value : 'core';
 }
 
-function initialTab(): TabKey {
-  const value = new URLSearchParams(window.location.search).get('tab') as TabKey | null;
-  return value && TAB_KEYS.includes(value) ? value : 'today';
-}
-
-const TABS: { key: TabKey; label: string }[] = [
-  { key: 'today', label: '今日' },
-  { key: 'nodes', label: '节点' },
-  { key: 'history', label: '历史' },
-];
-
-export default function DailyReview() {
-  const [tab, setTab] = useState<TabKey>(initialTab);
-  const [strategy, setStrategy] = useState<StrategyKey>(initialStrategy);
-  const updateUrl = (nextTab: TabKey, nextStrategy: StrategyKey) => {
-    const params = new URLSearchParams(window.location.search);
-    params.set('tab', nextTab);
-    params.set('strategy', nextStrategy);
-    window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-  };
+export default function StrategyExecution({ view }: { view: StrategyView }) {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const strategy = strategyFrom(params);
   const days = useDailyDays();
   const status = useDailyStatus();
   const rebuild = useRebuildDaily();
@@ -46,7 +41,12 @@ export default function DailyReview() {
   useEffect(() => {
     if (status.data?.state !== 'done') return;
     queryClient.invalidateQueries({ queryKey: ['daily'] });
+    queryClient.invalidateQueries({ queryKey: ['strategy'] });
   }, [status.data?.state, queryClient]);
+
+  const go = (nextView: StrategyView, nextStrategy: StrategyKey = strategy) => {
+    navigate(`${SUBPATH[nextView]}?strategy=${nextStrategy}`);
+  };
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -54,17 +54,17 @@ export default function DailyReview() {
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Space align="baseline" wrap>
             <Typography.Title level={4} style={{ margin: 0 }}>
-              日度复盘
+              策略执行
             </Typography.Title>
             <Typography.Text type="secondary">
-              策略持仓每 5 个交易日调仓，节点之间持仓不变；「今日」看当下该拿什么，「节点」看每次买卖计划，「历史」看滚动收益
+              5 日节点调仓 · 年线门控 · 动态防御；实时变化看今天，交易记录看每次切换，策略回测看长期差异
             </Typography.Text>
           </Space>
           <Space wrap>
             <Typography.Text type="secondary">共 {days.data?.length ?? 0} 个交易日已记录</Typography.Text>
             <Popconfirm
               title="重算全部日度记录？"
-              description="覆盖 2015-01-05 至最新交易日，全量重算约 15 分钟；持仓读取「节点」tab 的换仓结果。"
+              description="覆盖 2015-01-05 至最新交易日，全量重算约 15 分钟；持仓读取交易记录中的换仓结果。"
               onConfirm={() => rebuild.mutate()}
               disabled={running}
             >
@@ -85,26 +85,17 @@ export default function DailyReview() {
         </Space>
       </Card>
 
+      <StrategySwitcher value={strategy} onChange={(v) => go(view, v)} />
+
       <Tabs
-        activeKey={tab}
-        onChange={(key) => {
-          const next = key as TabKey;
-          setTab(next);
-          updateUrl(next, strategy);
-        }}
-        items={TABS.map((item) => ({
-          key: item.key,
-          label: item.label,
-          children:
-            tab !== item.key ? null : item.key === 'today' ? (
-              <><StrategySwitcher value={strategy} onChange={(v) => { setStrategy(v); updateUrl('today', v); }} /><TodayPanel strategy={strategy} /></>
-            ) : item.key === 'nodes' ? (
-              <><StrategySwitcher value={strategy} onChange={(v) => { setStrategy(v); updateUrl('nodes', v); }} /><NodePanel strategy={strategy} /></>
-            ) : (
-              <><StrategySwitcher value={strategy} onChange={(v) => { setStrategy(v); updateUrl('history', v); }} /><HistoryPanel strategy={strategy} /></>
-            ),
-        }))}
+        activeKey={view}
+        onChange={(key) => go(key as StrategyView)}
+        items={SUBNAV.map((item) => ({ key: item.key, label: item.label }))}
       />
+
+      {view === 'live' && <TodayPanel strategy={strategy} />}
+      {view === 'trades' && <NodePanel strategy={strategy} />}
+      {view === 'backtest' && <HistoryPanel strategy={strategy} />}
     </Space>
   );
 }

@@ -233,7 +233,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
             }
             for c in selected
         ]
-        ranking = ranking[:20]
+        ranking = ranking[:40]
     treasury = {"code": TREASURY_CODE, "name": "国债ETF国泰", "weight": round(1 - sum(p["weight"] for p in picks), 6)}
     return {
         "as_of": latest,

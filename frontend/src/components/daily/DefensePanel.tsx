@@ -160,13 +160,13 @@ export default function DefensePanel() {
           />
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 10 }}>
             <b>筛选顺序：</b>合格候选 {d.candidate_count} 只 → 按防御分降序 → 相关性 &gt; {d.corr_cap} 跳过 → 最多 top3 → inverse-vol 加权。
-            下面展示前 20 名，能直接看到谁入选、谁被相关性淘汰。
+            下面展示前 40 名，能直接看到谁入选、谁被相关性淘汰。
           </Typography.Text>
           <Table<DefenseCandidate>
             style={{ marginTop: 8 }}
             size="small"
             rowKey="code"
-            title={() => '防御候选 TOP 20'}
+            title={() => '防御候选 TOP 40'}
             columns={rankingColumns}
             dataSource={d.ranking ?? []}
             pagination={false}
