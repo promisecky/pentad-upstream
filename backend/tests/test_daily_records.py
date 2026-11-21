@@ -155,6 +155,22 @@ def test_attribution_overall_has_turnover_hs300_and_compound() -> None:
     assert last_point["core"] is None  # 未结算日不进累计复利
 
 
+def test_holding_series_keeps_entry_date_across_nodes() -> None:
+    points = [{"signal_date": d, "core": None} for d in ("2024-01-01", "2024-01-02", "2024-01-03")]
+    picks = [
+        {"signal_date": "2024-01-01", "code": "A", "name": "A", "pick_rank": 1},
+        {"signal_date": "2024-01-01", "code": "B", "name": "B", "pick_rank": 2},
+        {"signal_date": "2024-01-03", "code": "A", "name": "A", "pick_rank": 1},
+        {"signal_date": "2024-01-03", "code": "C", "name": "C", "pick_rank": 2},
+    ]
+
+    attribution._holding_series(points, picks, {"2024-01-01", "2024-01-03"})
+
+    assert [(h["code"], h["entry_date"]) for h in points[0]["holdings"]] == [("A", "2024-01-01"), ("B", "2024-01-01")]
+    assert [(h["code"], h["entry_date"]) for h in points[1]["holdings"]] == [("A", "2024-01-01"), ("B", "2024-01-01")]
+    assert [(h["code"], h["entry_date"]) for h in points[2]["holdings"]] == [("A", "2024-01-01"), ("C", "2024-01-03")]
+
+
 def test_attribution_turnover_counts_membership_changes() -> None:
     series = [
         {"signal_date": f"2024-01-0{i}", "core": 0.01, "baseline": 0.01, "universe": 0.01, "rank_ic": 0.1, "hs300": 0.0}

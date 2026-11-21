@@ -161,6 +161,14 @@ export interface DailyBuyFlow {
   share_split_5d: number;
 }
 
+export interface DailyHolding {
+  code: string;
+  name: string | null;
+  /** 首次买入该持仓的节点日期; 节点间延续时保持不变。 */
+  entry_date: string;
+  rank: number | null;
+}
+
 export interface DailyCumulative {
   signal_date: string;
   next_signal: string | null;
@@ -176,6 +184,8 @@ export interface DailyCumulative {
   buys?: DailyBuyFlow[];
   /** 是否为 5 日换仓节点(节点间持仓不变)。 */
   node?: boolean;
+  /** 当前时点延续的 5 只持仓及各自买入节点。 */
+  holdings?: DailyHolding[];
 }
 
 export interface DailyOverallBlock {

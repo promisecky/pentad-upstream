@@ -188,6 +188,40 @@ def _core_buys(conn: sqlite3.Connection, core_picks: list[dict[str, Any]]) -> di
     return out
 
 
+def _holding_series(points: list[dict[str, Any]], core_picks: list[dict[str, Any]], node_dates: set[str]) -> None:
+    """给每个日度点挂当前 5 只持仓与各自买入节点。
+
+    节点之间持仓不变; 同一代码连续持有时保留最早 entry_date, 卖出后再买回则重新记日期。
+    """
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for pick in core_picks:
+        by_day.setdefault(pick["signal_date"], []).append(pick)
+    current: dict[str, dict[str, Any]] = {}
+    for point in points:
+        day = point["signal_date"]
+        if day in node_dates:
+            picks = by_day.get(day, [])
+            target = {p["code"]: p for p in picks}
+            for code in list(current):
+                if code not in target:
+                    del current[code]
+            for code, pick in target.items():
+                if code in current:
+                    current[code]["name"] = pick.get("name")
+                    current[code]["rank"] = pick.get("pick_rank")
+                else:
+                    current[code] = {
+                        "code": code,
+                        "name": pick.get("name"),
+                        "entry_date": day,
+                        "rank": pick.get("pick_rank"),
+                    }
+        point["holdings"] = sorted(
+            current.values(),
+            key=lambda h: (h.get("rank") is None, h.get("rank") or 999),
+        )
+
+
 def build(
     conn: sqlite3.Connection,
     start: str | None = None,
@@ -217,6 +251,7 @@ def build(
         (end or last,),
     ).fetchall()
     node_dates = {r["signal_date"] for r in node_rows}
+    _holding_series(points, core_picks, node_dates)
     for point in points:
         point["buys"] = buys.get(point["signal_date"], [])
         point["node"] = point["signal_date"] in node_dates

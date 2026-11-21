@@ -1,5 +1,4 @@
 import type { EChartsOption } from 'echarts';
-import { buysHtml } from './buysTooltip';
 import type { DailyWindow } from './window';
 
 export type Sampling = 'daily' | 'node';
@@ -120,6 +119,30 @@ export function gateOffRanges(window: DailyWindow): GateRange[] {
     i = end + 1;
   }
   return ranges;
+}
+
+interface HoldingLike {
+  code: string;
+  name: string | null;
+  entry_date: string;
+  rank: number | null;
+}
+
+function holdingsHtml(point: { node?: boolean; signal_date: string; gate?: 'above' | 'below' | null; holdings?: HoldingLike[] } | undefined, gate: GateMode): string {
+  if (!point) return '';
+  if (gate === 'on' && point.gate !== 'above') {
+    return '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线下方：空仓，无当前持仓</div>';
+  }
+  const holdings = point.holdings ?? [];
+  const prefix = gate === 'compare' && point.gate !== 'above'
+    ? '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线开启当前空仓；以下为年线关闭口径当前持仓：</div>'
+    : '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">当前持仓：</div>';
+  if (holdings.length === 0) return `${prefix}<div style="color:#8c8c8c">无持仓</div>`;
+  const rows = holdings.map((h) => {
+    const boughtToday = h.entry_date === point.signal_date ? '（本次买入）' : '';
+    return `<div style="line-height:20px"><b>${h.code}</b> ${h.name ?? ''} · 买入于 ${h.entry_date}${boughtToday}</div>`;
+  }).join('');
+  return `${prefix}${rows}`;
 }
 
 interface TooltipParam {
@@ -272,19 +295,7 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
             ` · 回撤 <b>${pctText(dd)}</b></div>`
           );
         }).join('');
-        const below = point?.gate !== 'above';
-        // 非调仓日不展示买入区: "当日无新买入" 每天重复是噪音, 只在节点日展示。
-        let buyBlock = '';
-        if (point?.node) {
-          buyBlock = buysHtml(point.buys);
-          if (gate === 'on' && below) {
-            buyBlock = '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线下方：空仓，不执行买入</div>';
-          } else if (gate === 'compare' && below) {
-            buyBlock =
-              '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线开启当前空仓；以下为年线关闭口径买入：</div>' +
-              buysHtml(point.buys);
-          }
-        }
+        const buyBlock = holdingsHtml(point, gate);
         return `<b>${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${buyBlock}`;
       },
     },
