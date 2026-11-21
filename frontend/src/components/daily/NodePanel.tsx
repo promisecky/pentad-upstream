@@ -6,6 +6,7 @@ import type { DailyNodeRow, StrategyEntityEvent, StrategyEntityNode, StrategyHol
 import { useDailyCoreStatus, useDailyNode, useDailyNodes, useRebuildDailyCore, useStrategyEvents, useStrategyNodes } from '../../hooks/useDailyPick';
 import { fmtSignedPct, returnColor } from '../common/format';
 import StrategyNodeDetail, { type StrategyKey } from './StrategyNodeDetail';
+import EventDetailCard from './EventDetailCard';
 
 const REBALANCE_EVERY = 5;
 
@@ -22,6 +23,8 @@ interface StrategyNodeView {
   defense_return: number | null;
   return: number | null;
   return_end: string | null;
+  top10_return: number | null;
+  hs300_return: number | null;
 }
 
 interface NodeRowView {
@@ -98,6 +101,8 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         defense_return: d?.return ?? null,
         return: strategy === 'defense' ? d?.return ?? null : core.return,
         return_end: strategy === 'defense' ? d?.return_end ?? null : core.return_end ?? null,
+        top10_return: strategy === 'defense' ? d?.top10_return ?? null : core.top10_return ?? null,
+        hs300_return: strategy === 'defense' ? d?.hs300_return ?? null : core.hs300_return ?? null,
       });
     }
     return map;
@@ -111,7 +116,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       .map((e) => {
         const nextNode = nodeMap.get(e.node_date ?? '');
         return {
-          key: `event-${e.event_date}-${e.event_type}`,
+          key: e.event_date,
           kind: 'event',
           signal_date: e.event_date,
           next_rebalance: e.return_end ?? e.node_date ?? null,
@@ -121,8 +126,8 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
           holdings: [],
           counts: { hold: 0, buy: 0, sell: 0 },
           return: e.return ?? null,
-          top10_return: null,
-          hs300_return: null,
+          top10_return: e.top10_return ?? null,
+          hs300_return: e.hs300_return ?? null,
           event: e,
           eventHoldings: nextNode?.defense ?? [],
         };
@@ -266,14 +271,22 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       dataIndex: 'top10_return',
       width: 100,
       align: 'right',
-      render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
+      render: (v: number | null, row) => {
+        const node = row.kind === 'event' ? undefined : nodeMap.get(row.signal_date);
+        const value = row.kind === 'event' ? row.top10_return : node?.top10_return ?? v;
+        return <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>;
+      },
     },
     {
       title: '沪深300',
       dataIndex: 'hs300_return',
       width: 100,
       align: 'right',
-      render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
+      render: (v: number | null, row) => {
+        const node = row.kind === 'event' ? undefined : nodeMap.get(row.signal_date);
+        const value = row.kind === 'event' ? row.hs300_return : node?.hs300_return ?? v;
+        return <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>;
+      },
     },
     { title: '评分池', dataIndex: 'scored', width: 84, align: 'right', render: (v: number, row) => (row.kind === 'event' ? '—' : v) },
   ];
@@ -355,14 +368,19 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
               pagination={{ defaultPageSize: 20, showSizeChanger: true, pageSizeOptions: [20, 50, 100] }}
               rowClassName={(row) => (row.signal_date === expanded ? 'daily-row-active' : '')}
               onRow={(row) => ({
-                onClick: () => row.kind === 'node' ? toggle(row.signal_date) : undefined,
-                style: { cursor: row.kind === 'node' ? 'pointer' : 'default', background: row.kind === 'event' ? '#fff7e6' : undefined },
+                onClick: () => toggle(row.signal_date),
+                style: { cursor: 'pointer', background: row.kind === 'event' ? '#fff7e6' : undefined },
               })}
               expandable={{
                 expandedRowKeys: expanded ? [expanded] : [],
                 onExpand: (isOpen, row) => setPicked(isOpen ? row.signal_date : null),
-                rowExpandable: (row) => row.kind === 'node',
-                expandedRowRender: (row) => <NodeRowDetail signalDate={row.signal_date} strategy={strategy} node={nodeMap.get(row.signal_date)} />,
+                rowExpandable: () => true,
+                expandedRowRender: (row) =>
+                  row.kind === 'event' && row.event ? (
+                    <EventDetailCard event={row.event} holdings={row.eventHoldings ?? []} />
+                  ) : (
+                    <NodeRowDetail signalDate={row.signal_date} strategy={strategy} node={nodeMap.get(row.signal_date)} />
+                  ),
               }}
             />
           )}

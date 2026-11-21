@@ -72,6 +72,27 @@ def _weighted_return(conn: sqlite3.Connection, rows: list[dict[str, Any]], start
     return round(num / den, 6) if den else None
 
 
+def _index_return(conn: sqlite3.Connection, start: str, end: str) -> float | None:
+    got = conn.execute(
+        "SELECT close FROM index_daily WHERE code='000300' AND date IN (?, ?) ORDER BY date",
+        (start, end),
+    ).fetchall()
+    if len(got) == 2 and got[0][0] and got[1][0]:
+        return round(float(got[1][0]) / float(got[0][0]) - 1, 6)
+    return None
+
+
+def _top10_return(conn: sqlite3.Connection, node_date: str, start: str, end: str) -> float | None:
+    codes = [r["code"] for r in conn.execute(
+        "SELECT code FROM fitted_core_pick WHERE signal_date=? AND core_rank<=10 ORDER BY core_rank",
+        (node_date,),
+    )]
+    if not codes:
+        return None
+    rows = [{"code": c, "weight": 1 / len(codes)} for c in codes]
+    return _weighted_return(conn, rows, start, end)
+
+
 @router.get("/definitions")
 def definitions() -> dict[str, Any]:
     return {
@@ -334,6 +355,8 @@ def nodes(
                 "state": state,
                 "return": node_return,
                 "return_end": segment_end if segment_end != nxt else None,
+                "top10_return": _top10_return(conn, day, day, segment_end) if segment_end else None,
+                "hs300_return": _index_return(conn, day, segment_end) if segment_end else None,
                 "holdings": _enrich_defense(conn, day, _enrich(conn, rows))
                 if sid == StrategyId.DEFENSE
                 else _enrich(conn, rows),
@@ -357,6 +380,13 @@ def events(
             holdings = strategy_store.holdings(conn, StrategyId.DEFENSE.value, event["node_date"])
             event["return"] = _weighted_return(conn, holdings, event["event_date"], event["node_date"])
             event["return_end"] = event["node_date"]
+            prev_node = conn.execute(
+                "SELECT MAX(signal_date) FROM fitted_core_summary WHERE signal_date <= ?",
+                (event["event_date"],),
+            ).fetchone()[0]
+            if prev_node:
+                event["top10_return"] = _top10_return(conn, prev_node, event["event_date"], event["node_date"])
+            event["hs300_return"] = _index_return(conn, event["event_date"], event["node_date"])
     return {"strategy_id": sid.value, "events": rows}
 
 

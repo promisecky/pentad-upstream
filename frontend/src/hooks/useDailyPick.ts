@@ -5,6 +5,7 @@ import {
   fetchStrategyNodes,
   fetchStrategyToday,
   fetchStrategyEvents,
+  fetchStrategyTrades,
   fetchDefenseBasket,
   fetchDefenseHistory,
   fetchDailyCore,
@@ -181,6 +182,15 @@ export function useStrategyEvents(strategy: string) {
   return useQuery({
     queryKey: ['strategy', 'events', strategy],
     queryFn: () => fetchStrategyEvents(strategy),
+    staleTime: 300000,
+  });
+}
+
+
+export function useStrategyTrades(strategy: string, start?: string, end?: string) {
+  return useQuery({
+    queryKey: ['strategy', 'trades', strategy, start, end],
+    queryFn: () => fetchStrategyTrades(strategy, start, end),
     staleTime: 300000,
   });
 }

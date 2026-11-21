@@ -13,6 +13,7 @@ interface Props {
   detail: DailyNodeDetail | undefined;
   loading: boolean;
   error: unknown;
+  segmentEnd?: string | null;
 }
 
 const holdingColumns: ColumnsType<DailyNodePick> = [
@@ -69,7 +70,7 @@ const rankedColumns: ColumnsType<DailyNodePick> = [
   { title: '动作', width: 104, render: (_, row) => (row.action === 'rank' ? '—' : <ActionTag action={row.action} />) },
 ];
 
-export default function NodeDetailCard({ detail, loading, error }: Props) {
+export default function NodeDetailCard({ detail, loading, error, segmentEnd }: Props) {
   // 同一时间只展开一个标的; 行点击与行首箭头共用这一份状态。
   const [expanded, setExpanded] = useState<string | null>(null);
   if (error) {
@@ -124,7 +125,7 @@ export default function NodeDetailCard({ detail, loading, error }: Props) {
                   code={row.code}
                   nodeDate={detail.signal_date}
                   entryDate={row.entry_date}
-                  exitDate={row.exit_date}
+                  exitDate={segmentEnd ?? row.exit_date}
                 />
                 <FactorBreakdown
                   factors={row.factors}

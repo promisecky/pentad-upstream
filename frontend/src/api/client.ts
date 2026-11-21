@@ -27,6 +27,7 @@ import type {
   StrategyEntityNodes,
   StrategyEntityEvent,
   StrategyEntityToday,
+  StrategyEntityTrade,
   SharesResponse,
 } from './types';
 
@@ -143,6 +144,9 @@ export const fetchDefenseHistory = () => getJson<DefenseHistory>('/api/dailypick
 
 export const fetchStrategyNodes = (strategy: string, start?: string, end?: string) =>
   getJson<StrategyEntityNodes>(`/api/strategies/${strategy}/nodes${rangeQuery(start, end)}`);
+
+export const fetchStrategyTrades = (strategy: string, start?: string, end?: string) =>
+  getJson<{ strategy_id: string; trades: StrategyEntityTrade[] }>(`/api/strategies/${strategy}/trades${rangeQuery(start, end)}`);
 
 export const fetchStrategyToday = (strategy: string) =>
   getJson<StrategyEntityToday>(`/api/strategies/${strategy}/today`);

@@ -307,6 +307,7 @@ export interface StrategyNode {
   core_return?: number | null;
   gated_return?: number | null;
   defense_return?: number | null;
+  return_end?: string | null;
 }
 
 export interface StrategyHoldings {
@@ -342,6 +343,8 @@ export interface StrategyEntityNode {
   state: StrategyEntityState | null;
   return: number | null;
   return_end?: string | null;
+  top10_return?: number | null;
+  hs300_return?: number | null;
   holdings: StrategyEntityHolding[];
 }
 
@@ -373,6 +376,8 @@ export interface StrategyEntityEvent {
   reason: string | null;
   return?: number | null;
   return_end?: string | null;
+  top10_return?: number | null;
+  hs300_return?: number | null;
 }
 
 export interface StrategyEntityToday {
@@ -387,4 +392,16 @@ export interface StrategyEntityToday {
   day_return: number | null;
   node_return: number | null;
   latest_nav: { date: string; nav: number } | null;
+}
+
+export interface StrategyEntityTrade {
+  strategy_id: string;
+  signal_date: string;
+  trade_date: string | null;
+  code: string;
+  name: string | null;
+  action: 'buy' | 'sell' | 'hold';
+  weight: number | null;
+  price: number | null;
+  reason: string | null;
 }

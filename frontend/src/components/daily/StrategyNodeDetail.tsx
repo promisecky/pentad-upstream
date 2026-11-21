@@ -100,7 +100,7 @@ function DefenseFormula({ node }: { node: StrategyNode }) {
 
 export default function StrategyNodeDetail({ strategy, node, detail, loading, error }: Props) {
   if (strategy === 'core') {
-    return <NodeDetailCard detail={detail} loading={loading} error={error} />;
+    return <NodeDetailCard detail={detail} loading={loading} error={error} segmentEnd={node?.return_end} />;
   }
   if (strategy === 'gated' && node && !node.gate) {
     return (
@@ -121,7 +121,7 @@ export default function StrategyNodeDetail({ strategy, node, detail, loading, er
   return (
     <Space direction="vertical" size={10} style={{ width: '100%' }}>
       <StatusBanner strategy={strategy} node={node} />
-      <NodeDetailCard detail={detail} loading={loading} error={error} />
+      <NodeDetailCard detail={detail} loading={loading} error={error} segmentEnd={node?.return_end} />
     </Space>
   );
 }
