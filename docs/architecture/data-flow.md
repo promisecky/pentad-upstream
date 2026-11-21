@@ -109,3 +109,23 @@ strategy_id, signal_date, state, target_weights, entry_date, reason
 3. **repository 不写业务规则**：SQL 只做读写；策略规则集中在 domain。
 4. **页面只读展示实体**：前端不再从静态 JSON 拼策略。
 5. **每个阶段可回滚**：新增表/API 与旧路径并行，验收后再删旧路径。
+
+## 7. 当前落地状态（refactor/backend-entities）
+
+### 已完成
+
+- 领域实体：`domain/entities.py`、`domain/contracts.py`、`domain/strategy.py`
+- L2 表：`fact_macro_daily`、`factor_core_daily`、`factor_defense_daily`
+- L3 表：`strategy_ranking`、`strategy_state`、`strategy_holding`、`strategy_trade`、`strategy_nav`
+- 迁移回填：
+  - `backend/scripts/analytics_backfill.py`
+  - `backend/scripts/strategy_backfill.py`
+- 统一 API：`/api/strategies/*`
+- 前端已删除 `frontend/src/data/defenseCurve40.json`、`strategyHoldings.json`
+- 历史防御曲线、三策略持仓、节点表、tooltip 改读 `/api/strategies/*`
+
+### 兼容
+
+- 旧 `fitted_*` 与 `/api/dailypick/*` 保留，避免一次性切断页面；
+- 新表先写/先读，旧表逐步只做历史兼容；
+- 2015-2017 仅展示，不作为正式评估结论。
