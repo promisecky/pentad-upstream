@@ -22,11 +22,15 @@ _TABLES = (
     "fitted_daily_screen",
     "fitted_core_summary",
     "fitted_core_pick",
+    "fact_macro_daily",
+    "factor_core_daily",
+    "factor_defense_daily",
 )
 
 
 @pytest.fixture(autouse=True)
 def _fresh_db() -> None:
+    from data.store import analytics_repo
     from data.store.database import get_conn
     from pages.daily.review.store import ensure_schema as ensure_daily_schema
     from pages.daily.screen.store import ensure_schema as ensure_screen_schema
@@ -36,6 +40,7 @@ def _fresh_db() -> None:
     ensure_daily_schema(conn)
     ensure_core_schema(conn)
     ensure_screen_schema(conn)
+    analytics_repo.ensure_schema(conn)
     with conn:
         for table in _TABLES:
             conn.execute(f"DELETE FROM {table}")

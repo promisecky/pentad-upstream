@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from data.store import analytics_repo
 from data.store.database import get_conn
 from ops import scheduler as refresh_scheduler
 from pages.daily import router as dailypick_api
@@ -25,6 +26,7 @@ app.add_middleware(
 @app.on_event("startup")
 def _init_db() -> None:
     daily_store.ensure_schema(get_conn())
+    analytics_repo.ensure_schema(get_conn())
     refresh_scheduler.start()
 
 
