@@ -20,7 +20,7 @@ function holdingsOf(node: StrategyNode, strategy: StrategyKey): StrategyHolding[
 
 function statusOf(node: StrategyNode, strategy: StrategyKey): { text: string; color: string } {
   if (strategy === 'gated') return node.gate ? { text: '开仓', color: 'green' } : { text: '空仓', color: 'default' };
-  if (strategy === 'defense') return node.risk ? { text: '防御中', color: 'red' } : { text: '正常', color: 'green' };
+  if (strategy === 'defense') return node.defense_active ? { text: '防御中', color: 'red' } : { text: '正常', color: 'green' };
   return { text: '正常', color: 'green' };
 }
 

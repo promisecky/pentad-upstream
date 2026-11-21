@@ -81,7 +81,7 @@ export default function NodePanel() {
         }
         if (strategy === 'defense') {
           if (!node) return <Tag>—</Tag>;
-          return node.risk ? <Tag color="orange">防御</Tag> : <Tag color="green">正常</Tag>;
+          return node.defense_active ? <Tag color="orange">防御</Tag> : <Tag color="green">正常</Tag>;
         }
         return <Tag color="blue">原始</Tag>;
       },
@@ -94,7 +94,7 @@ export default function NodePanel() {
         if (strategy === 'gated' && node && !node.gate) {
           return <Tag color="red">空仓 / 现金 100%</Tag>;
         }
-        if (strategy === 'defense' && node?.risk) {
+        if (strategy === 'defense' && node?.defense_active) {
           return (
             <Space size={[4, 4]} wrap>
               {node.defense.map((h) => (
@@ -118,7 +118,7 @@ export default function NodePanel() {
       render: (_, row) => {
         const node = NODE_MAP.get(row.signal_date);
         if (strategy === 'gated' && node && !node.gate) return <Tag>不交易</Tag>;
-        if (strategy === 'defense' && node?.risk) return <Tag color="orange">防御篮子</Tag>;
+        if (strategy === 'defense' && node?.defense_active) return <Tag color="orange">防御篮子</Tag>;
         return (
           <Space size={4} wrap>
             <Tag color="red">买 {row.counts.buy}</Tag>

@@ -273,6 +273,7 @@ export interface DefenseHistoryPoint {
   date: string;
   breadth60: number;
   risk: boolean;
+  active?: boolean;
 }
 
 export interface DefenseHistory {
@@ -298,6 +299,8 @@ export interface StrategyNode {
   date: string;
   gate: boolean;
   risk: boolean;
+  defense_active?: boolean;
+  trigger?: string | null;
   core: StrategyHolding[];
   gated: StrategyHolding[];
   defense: StrategyHolding[];

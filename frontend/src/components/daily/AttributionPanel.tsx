@@ -77,11 +77,11 @@ const VIEW_LABELS: Record<View, string> = {
 
 function stitchDefenseCurve(
   points: { signal_date: string; core: number | null }[],
-  riskPoints: { date: string; risk: boolean }[],
+  riskPoints: { date: string; risk: boolean; active?: boolean }[],
   defensePoints: { date: string; nav: number }[],
 ): { date: string; nav: number }[] {
   if (points.length === 0 || defensePoints.length === 0) return [];
-  const risk = new Map(riskPoints.map((p) => [p.date, p.risk]));
+  const risk = new Map(riskPoints.map((p) => [p.date, p.active ?? p.risk]));
   const defNav = new Map(defensePoints.map((p) => [p.date.slice(0, 10), p.nav]));
   const out: { date: string; nav: number }[] = [];
   let nav = 1;

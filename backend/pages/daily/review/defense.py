@@ -283,14 +283,32 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
     hs_ma250 = hs.rolling(250).mean()
     breadth = breadth.dropna()
     breadth = breadth[breadth.index >= pd.Timestamp("2015-01-01")]
+    node_rows = pd.read_sql(
+        "SELECT signal_date FROM fitted_core_summary WHERE signal_date >= '2015-01-01' ORDER BY signal_date",
+        conn,
+    )
+    node_dates = {pd.Timestamp(x) for x in node_rows.signal_date}
+    active = False
     points = []
     for day, value in breadth.items():
+        held_defense = active
         below = bool(hs.get(day, math.nan) < hs_ma250.get(day, math.nan))
+        risk = bool(value < BREADTH_THRESHOLD and below)
+        # 收盘触发：触发后锁到下一个调仓日；历史图用 active 标记“防御持有”，
+        # 事件曲线从下一交易日才计防御收益。
+        if day in node_dates:
+            if active and not risk:
+                active = False
+            elif not active and risk:
+                active = True
+        elif not active and risk:
+            active = True
         points.append(
             {
                 "date": day.strftime("%Y-%m-%d"),
                 "breadth60": round(float(value), 4),
-                "risk": bool(value < BREADTH_THRESHOLD and below),
+                "risk": risk,
+                "active": held_defense,
             }
         )
     return {"points": points}

@@ -15,6 +15,8 @@ export interface StrategyNodePoint {
   date: string;
   gate: boolean;
   risk: boolean;
+  defense_active?: boolean;
+  trigger?: string | null;
   core: StrategyHoldingPoint[];
   gated: StrategyHoldingPoint[];
   defense: StrategyHoldingPoint[];
@@ -254,7 +256,7 @@ function strategyHoldingRows(title: string, holdings: StrategyHoldingPoint[], em
 
 function defenseRanges(points: DailyWindow['points'], history: DefenseHistoryPoint[]): GateRange[] {
   if (history.length === 0) return [];
-  const risk = new Map(history.map((p) => [p.date, p.risk]));
+  const risk = new Map(history.map((p) => [p.date, p.active ?? p.risk]));
   const ranges: GateRange[] = [];
   let i = 0;
   while (i < points.length) {
@@ -431,7 +433,7 @@ export function buildWeeklyNavOption(
           ? `<div style="margin-top:5px;color:#8c8c8c">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
           : '';
         const defenseBlock = strategyNode
-          ? strategyNode.risk
+          ? strategyNode.defense_active ?? strategyNode.risk
             ? strategyHoldingRows('防御策略（防御中）', strategyNode.defense, '空仓')
             : '<div style="margin-top:5px;color:#8c8c8c">防御策略：正常（沿用原始策略）</div>'
           : '';

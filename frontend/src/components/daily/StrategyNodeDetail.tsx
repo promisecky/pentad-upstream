@@ -56,7 +56,7 @@ function StatusBanner({ strategy, node }: { strategy: StrategyKey; node: Strateg
     );
   }
   if (strategy === 'defense') {
-    return node.risk ? (
+    return node.defense_active ? (
       <Alert type="warning" showIcon message="MA250 下方 + breadth60 < 30% · 防御" description="切到动态防御篮子：40% 权益 + 60% 国债。" />
     ) : (
       <Alert type="info" showIcon message="正常 · 沿用原始策略" description="未同时满足 MA250 下方和 breadth60<30%，持有原始 top5。" />
@@ -110,7 +110,7 @@ export default function StrategyNodeDetail({ strategy, node, detail, loading, er
       </Space>
     );
   }
-  if (strategy === 'defense' && node?.risk) {
+  if (strategy === 'defense' && node?.defense_active) {
     return (
       <Space direction="vertical" size={10} style={{ width: '100%' }}>
         <StatusBanner strategy={strategy} node={node} />
