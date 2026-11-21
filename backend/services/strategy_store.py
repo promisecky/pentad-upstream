@@ -47,6 +47,16 @@ CREATE TABLE IF NOT EXISTS strategy_trade (
     reason TEXT,
     PRIMARY KEY (strategy_id, signal_date, trade_date, code, action)
 );
+CREATE TABLE IF NOT EXISTS strategy_event (
+    strategy_id TEXT NOT NULL,
+    event_date TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    from_state TEXT,
+    to_state TEXT,
+    node_date TEXT,
+    reason TEXT,
+    PRIMARY KEY (strategy_id, event_date, event_type)
+);
 CREATE TABLE IF NOT EXISTS strategy_nav (
     strategy_id TEXT NOT NULL,
     date TEXT NOT NULL,
@@ -194,6 +204,44 @@ def trades(
     return [dict(r) for r in conn.execute(sql, params)]
 
 
+def replace_events(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[str, Any]]) -> int:
+    with conn:
+        conn.execute("DELETE FROM strategy_event WHERE strategy_id=?", (strategy_id,))
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_event "
+            "(strategy_id, event_date, event_type, from_state, to_state, node_date, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    strategy_id,
+                    r["event_date"],
+                    r["event_type"],
+                    r.get("from_state"),
+                    r.get("to_state"),
+                    r.get("node_date"),
+                    r.get("reason"),
+                )
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
+def events(
+    conn: sqlite3.Connection, strategy_id: str, start: str | None = None, end: str | None = None
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM strategy_event WHERE strategy_id=?"
+    params: list[Any] = [strategy_id]
+    if start:
+        sql += " AND event_date>=?"
+        params.append(start)
+    if end:
+        sql += " AND event_date<=?"
+        params.append(end)
+    sql += " ORDER BY event_date, event_type"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
 def replace_nav(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[str, Any]]) -> int:
     with conn:
         conn.execute("DELETE FROM strategy_nav WHERE strategy_id=?", (strategy_id,))
@@ -242,5 +290,12 @@ def stats(
 
 def delete_all(conn: sqlite3.Connection) -> None:
     with conn:
-        for table in ("strategy_ranking", "strategy_state", "strategy_holding", "strategy_trade", "strategy_nav"):
+        for table in (
+            "strategy_ranking",
+            "strategy_state",
+            "strategy_holding",
+            "strategy_trade",
+            "strategy_event",
+            "strategy_nav",
+        ):
             conn.execute(f"DELETE FROM {table}")

@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Row, Segmented, Space, Tag, Typography } from 'antd';
+import { Alert, Col, Row, Space } from 'antd';
 import { useMemo, useState } from 'react';
 import type { LiveHeldPick, TodayTopPick } from '../../api/types';
 import {
@@ -15,21 +15,16 @@ import LiveKlinePanel from './LiveKlinePanel';
 import { HOLD_BUFFER_RANK, HOLD_TOP, TODAY_TOP_N } from './rankBounds';
 import TopRankCard from './TopRankCard';
 import DefensePanel from './DefensePanel';
+import StrategyTodaySummary from './StrategyTodaySummary';
+import type { StrategyKey } from './StrategyNodeDetail';
 
-type StrategyKey = 'core' | 'gated' | 'defense';
-
-function initialStrategy(): StrategyKey {
-  const value = new URLSearchParams(window.location.search).get('strategy');
-  return value === 'gated' || value === 'defense' ? value : 'core';
-}
 
 /**
  * 今日: 上部双卡(TOP 对照 + 当前持仓) → K线面板。
  * 盘中左卡用实时排名; 收盘后实时预演让位正式记录, 左卡改用当日收盘快照的策略排名。
  */
-export default function TodayPanel() {
+export default function TodayPanel({ strategy }: { strategy: StrategyKey }) {
   const today = todayStr();
-  const [strategy, setStrategy] = useState<StrategyKey>(initialStrategy);
   const defense = useDefenseBasket();
   const live = useDailyLive();
   const liveOn = Boolean(live.data?.live);
@@ -100,38 +95,10 @@ export default function TodayPanel() {
   );
   const quotes = useQuotes(quoteCodes, quoteCodes.length > 0);
 
-  const strategyBar = (
-    <Card size="small">
-      <Space wrap align="center">
-        <Typography.Text strong>策略视图</Typography.Text>
-        <Segmented
-          size="small"
-          value={strategy}
-          onChange={(v) => setStrategy(v as StrategyKey)}
-          options={[
-            { label: '原始策略', value: 'core' },
-            { label: '年线限制', value: 'gated' },
-            { label: '策略+防御', value: 'defense' },
-          ]}
-        />
-        {strategy === 'gated' && (
-          <Tag color={defense.data?.hs300_below_ma250 ? 'red' : 'green'}>
-            {defense.data?.hs300_below_ma250 ? 'MA250 下方 · 空仓' : 'MA250 上方 · 执行'}
-          </Tag>
-        )}
-        {strategy === 'defense' && (
-          <Tag color={defense.data?.risk ? 'orange' : 'green'}>
-            {defense.data?.risk ? '防御中 · 40/60' : '正常 · 沿用原始'}
-          </Tag>
-        )}
-      </Space>
-    </Card>
-  );
-
   if (strategy === 'gated' && defense.data?.hs300_below_ma250) {
     return (
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        {strategyBar}
+        <StrategyTodaySummary strategy={strategy} />
         <Alert
           type="error"
           showIcon
@@ -145,7 +112,7 @@ export default function TodayPanel() {
   if (strategy === 'defense' && defense.data?.risk) {
     return (
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        {strategyBar}
+        <StrategyTodaySummary strategy={strategy} />
         <DefensePanel />
       </Space>
     );
@@ -153,7 +120,7 @@ export default function TodayPanel() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {strategyBar}
+      <StrategyTodaySummary strategy={strategy} />
       {!liveOn && live.data?.reason && (
         <Alert type="info" showIcon message={`盘中预演未开启（${live.data.reason}），左卡使用最近收盘快照。`} />
       )}

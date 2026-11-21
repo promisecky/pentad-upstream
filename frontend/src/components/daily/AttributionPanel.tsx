@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import type { DailyAttribution } from '../../api/types';
 import { buildDailyBarsOption } from './attributionOption';
 import { DefenseStrip } from './DefensePanel';
-import { useDefenseHistory, useStrategyNav, useStrategyNodes } from '../../hooks/useDailyPick';
+import { useDefenseHistory, useStrategyEvents, useStrategyNav, useStrategyNodes } from '../../hooks/useDailyPick';
 import { buildDailyWindow } from './window';
 import {
   buildWeeklyNavOption,
@@ -19,6 +19,7 @@ import { fmtSignedPct, returnColor } from '../common/format';
 
 interface Props {
   data: DailyAttribution | undefined;
+  strategy?: 'core' | 'gated' | 'defense';
 }
 
 type Range = 'all' | 'ytd' | 'since';
@@ -123,7 +124,7 @@ function statColor(value: number | null | undefined): string | undefined {
   return value == null ? undefined : returnColor(value);
 }
 
-export default function AttributionPanel({ data }: Props) {
+export default function AttributionPanel({ data, strategy = 'core' }: Props) {
   const [range, setRange] = useState<Range>(initialRange);
   const [since, setSince] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -132,6 +133,7 @@ export default function AttributionPanel({ data }: Props) {
   const [gate, setGate] = useState<GateMode>(initialGate);
   const defenseHistory = useDefenseHistory();
   const defenseNav = useStrategyNav('defense');
+  const defenseEvents = useStrategyEvents('defense');
   const coreNodes = useStrategyNodes('core');
   const gatedNodes = useStrategyNodes('gated');
   const defenseNodes = useStrategyNodes('defense');
@@ -196,8 +198,8 @@ export default function AttributionPanel({ data }: Props) {
   const startDate = since ? (window.points[0]?.signal_date ?? since) : null;
   const option = useMemo(() => {
     if (view === 'daily') return buildDailyBarsOption(window, gate);
-    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, stitchedDefense, strategyNodes);
-  }, [window, view, gate, effectiveSampling, defensePoints, stitchedDefense, strategyNodes]);
+    return buildWeeklyNavOption(window, effectiveSampling, gate, defensePoints, stitchedDefense, strategyNodes, (defenseEvents.data?.events ?? []).map((e) => ({ date: e.event_date, event_type: e.event_type })), strategy);
+  }, [window, view, gate, effectiveSampling, defensePoints, stitchedDefense, strategyNodes, defenseEvents.data, strategy]);
 
   if (!data || data.days.length === 0) {
     return <Card size="small" title="频率对照归因">暂无带事后收益的日度记录</Card>;

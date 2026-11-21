@@ -177,6 +177,95 @@ def _nav_rows(points: list[dict[str, Any]], key: str | None) -> list[dict[str, A
     return rows
 
 
+def backfill_events(conn: sqlite3.Connection) -> dict[str, int]:
+    strategy_store.ensure_schema(conn)
+    defense_events: list[dict[str, Any]] = []
+    gate_events: list[dict[str, Any]] = []
+    prev_defense = False
+    prev_gate = True
+    prev_core: list[dict[str, Any]] = []
+    trigger_trades = 0
+    for node in _node_rows():
+        day = node["date"]
+        is_defense = bool(node.get("defense_active"))
+        if is_defense and not prev_defense:
+            trigger = node.get("trigger") or day
+            defense_events.append(
+                {
+                    "event_date": trigger,
+                    "event_type": "defense_trigger",
+                    "from_state": "normal",
+                    "to_state": "defense",
+                    "node_date": day,
+                    "reason": trigger,
+                }
+            )
+            # 触发日是周中，不属于换仓节点；为它单独落一条卖出原始/买入防御的交易记录。
+            trades = [
+                {
+                    "trade_date": trigger,
+                    "code": p["code"],
+                    "action": "sell",
+                    "weight": None,
+                    "price": _close(conn, p["code"], trigger),
+                    "reason": "defense_trigger",
+                }
+                for p in prev_core
+            ] + [
+                {
+                    "trade_date": trigger,
+                    "code": p["code"],
+                    "action": "buy",
+                    "weight": p.get("weight"),
+                    "price": _close(conn, p["code"], trigger),
+                    "reason": "defense_trigger",
+                }
+                for p in (node.get("defense") or [])
+            ]
+            trigger_trades += strategy_store.replace_trades(conn, StrategyId.DEFENSE.value, trigger, trades)
+        elif prev_defense and not is_defense:
+            defense_events.append(
+                {
+                    "event_date": day,
+                    "event_type": "defense_recover",
+                    "from_state": "defense",
+                    "to_state": "normal",
+                    "node_date": day,
+                    "reason": "node_normal",
+                }
+            )
+        prev_core = node.get("core") or prev_core
+        prev_defense = is_defense
+        if not node["gate"] and prev_gate:
+            gate_events.append(
+                {
+                    "event_date": day,
+                    "event_type": "gate_cash",
+                    "from_state": "normal",
+                    "to_state": "cash",
+                    "node_date": day,
+                    "reason": "ma250_below",
+                }
+            )
+        elif node["gate"] and not prev_gate:
+            gate_events.append(
+                {
+                    "event_date": day,
+                    "event_type": "gate_reopen",
+                    "from_state": "cash",
+                    "to_state": "normal",
+                    "node_date": day,
+                    "reason": "ma250_above",
+                }
+            )
+        prev_gate = bool(node["gate"])
+    return {
+        "defense": strategy_store.replace_events(conn, StrategyId.DEFENSE.value, defense_events),
+        "gated": strategy_store.replace_events(conn, StrategyId.GATED.value, gate_events),
+        "trigger_trade_rows": trigger_trades,
+    }
+
+
 def backfill_nav(conn: sqlite3.Connection) -> dict[str, int]:
     strategy_store.ensure_schema(conn)
     attr = attribution.build(conn)
@@ -229,6 +318,7 @@ def backfill_all(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
         "rankings": backfill_rankings(conn),
         "nodes": backfill_nodes(conn),
         "defense_factors": backfill_defense_factors(conn),
+        "events": backfill_events(conn),
         "nav": backfill_nav(conn),
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }

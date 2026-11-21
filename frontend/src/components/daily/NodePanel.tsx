@@ -1,23 +1,13 @@
-import { Alert, Button, Card, Popconfirm, Progress, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Popconfirm, Progress, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DailyNodeRow, StrategyEntityNode, StrategyHolding } from '../../api/types';
-import { useDailyCoreStatus, useDailyNode, useDailyNodes, useRebuildDailyCore, useStrategyNodes } from '../../hooks/useDailyPick';
+import { useDailyCoreStatus, useDailyNode, useDailyNodes, useRebuildDailyCore, useStrategyEvents, useStrategyNodes } from '../../hooks/useDailyPick';
 import { fmtSignedPct, returnColor } from '../common/format';
 import StrategyNodeDetail, { type StrategyKey } from './StrategyNodeDetail';
 
 const REBALANCE_EVERY = 5;
-const STRATEGY_OPTIONS = [
-  { label: '原始策略', value: 'core' },
-  { label: '年线限制', value: 'gated' },
-  { label: '策略+防御', value: 'defense' },
-];
-
-function initialStrategy(): StrategyKey {
-  const value = new URLSearchParams(window.location.search).get('strategy');
-  return value === 'gated' || value === 'defense' ? value : 'core';
-}
 
 /** 展开行内的节点明细: 独立组件持有 hooks, 只在该节点展开时挂载与请求。 */
 interface StrategyNodeView {
@@ -62,14 +52,14 @@ function NodeRowDetail({ signalDate, strategy, node }: { signalDate: string; str
 }
 
 /** 换仓节点: 每次换仓的完整交易计划(买/继续持有/卖), 默认就地展开最新节点。 */
-export default function NodePanel() {
+export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
   const nodes = useDailyNodes();
   const rows = useMemo(() => [...(nodes.data ?? [])].reverse(), [nodes.data]);
   // undefined = 尚未手动操作, 默认展开最新节点; null = 用户主动全部收起
-  const [strategy, setStrategy] = useState<StrategyKey>(initialStrategy);
   const coreNodes = useStrategyNodes('core');
   const gatedNodes = useStrategyNodes('gated');
   const defenseNodes = useStrategyNodes('defense');
+  const events = useStrategyEvents(strategy);
   const nodeMap = useMemo(() => {
     const gated = new Map((gatedNodes.data?.nodes ?? []).map((n) => [n.signal_date, n]));
     const defense = new Map((defenseNodes.data?.nodes ?? []).map((n) => [n.signal_date, n]));
@@ -215,12 +205,6 @@ export default function NodePanel() {
         title={`换仓节点 · 每 ${REBALANCE_EVERY} 个交易日一次`}
         extra={
           <Space size={8} wrap>
-            <Segmented
-              size="small"
-              options={STRATEGY_OPTIONS}
-              value={strategy}
-              onChange={(v) => setStrategy(v as StrategyKey)}
-            />
             <Typography.Text type="secondary">共 {rows.length} 个节点</Typography.Text>
             <Popconfirm
               title="回填全部换仓节点？"
@@ -252,6 +236,17 @@ export default function NodePanel() {
           )}
           {running && <Typography.Text type="secondary">{status.data?.msg}</Typography.Text>}
           {status.data?.state === 'failed' && <Alert type="error" showIcon message={status.data.error} />}
+          {strategy !== 'core' && (events.data?.events.length ?? 0) > 0 && (
+            <Card size="small" title="最近策略事件（含周中触发）">
+              <Space size={[6, 6]} wrap>
+                {events.data?.events.slice(-12).map((e) => (
+                  <Tag key={`${e.event_date}-${e.event_type}`} color={e.event_type.includes('trigger') ? 'orange' : e.event_type.includes('recover') ? 'blue' : 'default'}>
+                    {e.event_date} {e.event_type === 'defense_trigger' ? '防御触发 · 卖原始/买防御' : e.event_type === 'defense_recover' ? '防御恢复 · 回原始' : e.event_type === 'gate_cash' ? '切换空仓' : e.event_type === 'gate_reopen' ? '恢复开仓' : e.event_type}
+                  </Tag>
+                ))}
+              </Space>
+            </Card>
+          )}
           {nodes.error ? (
             <Alert type="error" showIcon message="节点列表加载失败" description={String(nodes.error)} />
           ) : (

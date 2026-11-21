@@ -4,11 +4,18 @@ import { useEffect, useState } from 'react';
 import HistoryPanel from '../components/daily/HistoryPanel';
 import NodePanel from '../components/daily/NodePanel';
 import TodayPanel from '../components/daily/TodayPanel';
+import StrategySwitcher from '../components/daily/StrategySwitcher';
+import type { StrategyKey } from '../components/daily/StrategyNodeDetail';
 import { useDailyDays, useDailyStatus, useRebuildDaily } from '../hooks/useDailyPick';
 
 type TabKey = 'today' | 'nodes' | 'history';
 
 const TAB_KEYS: TabKey[] = ['today', 'nodes', 'history'];
+
+function initialStrategy(): StrategyKey {
+  const value = new URLSearchParams(window.location.search).get('strategy');
+  return value === 'gated' || value === 'defense' ? value : 'core';
+}
 
 function initialTab(): TabKey {
   const value = new URLSearchParams(window.location.search).get('tab') as TabKey | null;
@@ -23,6 +30,13 @@ const TABS: { key: TabKey; label: string }[] = [
 
 export default function DailyReview() {
   const [tab, setTab] = useState<TabKey>(initialTab);
+  const [strategy, setStrategy] = useState<StrategyKey>(initialStrategy);
+  const updateUrl = (nextTab: TabKey, nextStrategy: StrategyKey) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', nextTab);
+    params.set('strategy', nextStrategy);
+    window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+  };
   const days = useDailyDays();
   const status = useDailyStatus();
   const rebuild = useRebuildDaily();
@@ -73,17 +87,21 @@ export default function DailyReview() {
 
       <Tabs
         activeKey={tab}
-        onChange={(key) => setTab(key as TabKey)}
+        onChange={(key) => {
+          const next = key as TabKey;
+          setTab(next);
+          updateUrl(next, strategy);
+        }}
         items={TABS.map((item) => ({
           key: item.key,
           label: item.label,
           children:
             tab !== item.key ? null : item.key === 'today' ? (
-              <TodayPanel />
+              <><StrategySwitcher value={strategy} onChange={(v) => { setStrategy(v); updateUrl('today', v); }} /><TodayPanel strategy={strategy} /></>
             ) : item.key === 'nodes' ? (
-              <NodePanel />
+              <><StrategySwitcher value={strategy} onChange={(v) => { setStrategy(v); updateUrl('nodes', v); }} /><NodePanel strategy={strategy} /></>
             ) : (
-              <HistoryPanel />
+              <><StrategySwitcher value={strategy} onChange={(v) => { setStrategy(v); updateUrl('history', v); }} /><HistoryPanel strategy={strategy} /></>
             ),
         }))}
       />

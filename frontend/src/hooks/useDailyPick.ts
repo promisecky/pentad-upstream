@@ -3,6 +3,8 @@ import {
   fetchDailyAttribution,
   fetchStrategyNav,
   fetchStrategyNodes,
+  fetchStrategyToday,
+  fetchStrategyEvents,
   fetchDefenseBasket,
   fetchDefenseHistory,
   fetchDailyCore,
@@ -162,6 +164,23 @@ export function useStrategyNav(strategy: string) {
   return useQuery({
     queryKey: ['strategy', 'nav', strategy],
     queryFn: () => fetchStrategyNav(strategy),
+    staleTime: 300000,
+  });
+}
+
+
+export function useStrategyToday(strategy: string) {
+  return useQuery({
+    queryKey: ['strategy', 'today', strategy],
+    queryFn: () => fetchStrategyToday(strategy),
+    staleTime: 60000,
+  });
+}
+
+export function useStrategyEvents(strategy: string) {
+  return useQuery({
+    queryKey: ['strategy', 'events', strategy],
+    queryFn: () => fetchStrategyEvents(strategy),
     staleTime: 300000,
   });
 }

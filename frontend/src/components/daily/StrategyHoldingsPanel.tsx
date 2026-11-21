@@ -1,16 +1,10 @@
-import { Card, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { Card, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { StrategyEntityHolding, StrategyEntityNode } from '../../api/types';
 import { useStrategyNodes } from '../../hooks/useDailyPick';
 
 type StrategyKey = 'core' | 'gated' | 'defense';
-
-const STRATEGY_OPTIONS = [
-  { label: '原始策略', value: 'core' },
-  { label: '年线限制', value: 'gated' },
-  { label: '防御策略', value: 'defense' },
-];
 
 function statusOf(node: StrategyEntityNode): { text: string; color: string } {
   if (node.state?.state === 'cash') return { text: '空仓', color: 'default' };
@@ -45,8 +39,7 @@ const columns: ColumnsType<StrategyEntityNode> = [
   { title: '该节点持仓', key: 'holdings', render: (_, node) => <HoldingList holdings={node.holdings} /> },
 ];
 
-export default function StrategyHoldingsPanel() {
-  const [strategy, setStrategy] = useState<StrategyKey>('core');
+export default function StrategyHoldingsPanel({ strategy }: { strategy: StrategyKey }) {
   const nodes = useStrategyNodes(strategy);
   const rows = useMemo(
     () => [...(nodes.data?.nodes ?? [])].sort((a, b) => b.signal_date.localeCompare(a.signal_date)),
@@ -56,7 +49,6 @@ export default function StrategyHoldingsPanel() {
     <Card
       size="small"
       title="三策略周度持仓"
-      extra={<Segmented size="small" options={STRATEGY_OPTIONS} value={strategy} onChange={(v) => setStrategy(v as StrategyKey)} />}
     >
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         按 5 日换仓节点列出该策略的持仓、权重和首次买入日期；原始、年线、防御三套持仓并不相同。数据来自后端 strategy_holding 实体，当前共 {rows.length} 个节点。

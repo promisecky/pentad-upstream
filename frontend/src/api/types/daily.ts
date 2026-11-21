@@ -361,3 +361,27 @@ export interface StrategyEntityNav {
   points: StrategyEntityNavPoint[];
   stats: { days: number; cumulative: number | null; max_drawdown: number | null };
 }
+
+export interface StrategyEntityEvent {
+  strategy_id: string;
+  event_date: string;
+  event_type: 'defense_trigger' | 'defense_recover' | 'gate_cash' | 'gate_reopen' | string;
+  from_state: string | null;
+  to_state: string | null;
+  node_date: string | null;
+  reason: string | null;
+}
+
+export interface StrategyEntityToday {
+  strategy_id: string;
+  as_of: string;
+  state: StrategyEntityState;
+  holdings: Array<StrategyEntityHolding & {
+    last_price: number | null;
+    day_return: number | null;
+    node_return: number | null;
+  }>;
+  day_return: number | null;
+  node_return: number | null;
+  latest_nav: { date: string; nav: number } | null;
+}

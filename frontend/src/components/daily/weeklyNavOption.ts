@@ -27,6 +27,11 @@ export interface DefenseCurvePoint {
   nav: number;
 }
 
+export interface StrategyEventPoint {
+  date: string;
+  event_type: string;
+}
+
 export interface GateStats {
   cumulative: number | null;
   maxDrawdown: number | null;
@@ -144,30 +149,6 @@ export function gateOffRanges(window: DailyWindow): GateRange[] {
   return ranges;
 }
 
-interface HoldingLike {
-  code: string;
-  name: string | null;
-  entry_date: string;
-  rank: number | null;
-}
-
-function holdingsHtml(point: { node?: boolean; signal_date: string; gate?: 'above' | 'below' | null; holdings?: HoldingLike[] } | undefined, gate: GateMode): string {
-  if (!point) return '';
-  if (gate === 'on' && point.gate !== 'above') {
-    return '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线下方：空仓，无当前持仓</div>';
-  }
-  const holdings = point.holdings ?? [];
-  const prefix = gate === 'compare' && point.gate !== 'above'
-    ? '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线开启当前空仓；以下为年线关闭口径当前持仓：</div>'
-    : '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">当前持仓：</div>';
-  if (holdings.length === 0) return `${prefix}<div style="color:#8c8c8c">无持仓</div>`;
-  const rows = holdings.map((h) => {
-    const boughtToday = h.entry_date === point.signal_date ? '（本次买入）' : '';
-    return `<div style="line-height:20px"><b>${h.code}</b> ${h.name ?? ''} · 买入于 ${h.entry_date}${boughtToday}</div>`;
-  }).join('');
-  return `${prefix}${rows}`;
-}
-
 interface TooltipParam {
   marker: string;
   seriesName: string;
@@ -278,6 +259,29 @@ function defenseRanges(points: DailyWindow['points'], history: DefenseHistoryPoi
   return ranges;
 }
 
+function defenseDrawdown(points: DailyWindow['points'], curve: DefenseCurvePoint[]): Array<number | null> {
+  if (curve.length === 0) return points.map(() => null);
+  const nav = new Map(curve.map((p) => [p.date.slice(0, 10), p.nav]));
+  let peak = -Infinity;
+  return points.map((p) => {
+    const v = nav.get(p.signal_date);
+    if (v == null) return null;
+    peak = Math.max(peak, v);
+    return Number(((v / peak - 1) * 100).toFixed(2));
+  });
+}
+
+function defenseEventsMarkLine(points: DailyWindow['points'], events: StrategyEventPoint[]) {
+  const dates = new Set(points.map((p) => p.signal_date));
+  return events
+    .filter((e) => dates.has(e.date.slice(0, 10)))
+    .map((e) => ({
+      xAxis: e.date.slice(0, 10),
+      label: { formatter: e.event_type === 'defense_trigger' ? '触发' : '恢复', color: e.event_type === 'defense_trigger' ? '#fa8c16' : '#1677ff', fontSize: 10 },
+      lineStyle: { color: e.event_type === 'defense_trigger' ? '#fa8c16' : '#1677ff', type: 'dashed', width: 1 },
+    }));
+}
+
 function defenseLine(
   points: DailyWindow['points'],
   curve: DefenseCurvePoint[],
@@ -305,6 +309,8 @@ export function buildWeeklyNavOption(
   defenseHistory: DefenseHistoryPoint[] = [],
   defenseCurve: DefenseCurvePoint[] = [],
   strategyNodes: StrategyNodePoint[] = [],
+  events: StrategyEventPoint[] = [],
+  selectedStrategy: 'core' | 'gated' | 'defense' = 'core',
 ): EChartsOption {
   const points = sampling === 'node' ? window.points.filter((p) => p.node) : window.points;
   if (points.length === 0) return {} as EChartsOption;
@@ -316,6 +322,7 @@ export function buildWeeklyNavOption(
 
   const ranges = sampling === 'node' ? gateOffRangesWeekly(window) : gateOffRanges(window);
   const defenseValues = defenseLine(points, defenseCurve);
+  const defenseDd = defenseDrawdown(points, defenseCurve);
   // tooltip 每次 hover 只查表, 不重新遍历序列; O(1) 取累计/回撤。
   const tooltipValues = new Map(
     configs.map((c) => [c.label, { cum: sampleValues(points, c.key), dd: drawdownData(points, c.key) }]),
@@ -379,9 +386,22 @@ export function buildWeeklyNavOption(
       lineStyle: { width: 2, color: '#fa8c16', type: sampling === 'node' ? 'dashed' : 'solid' },
       itemStyle: { color: '#fa8c16' },
       z: 2,
+      markLine: { silent: true, symbol: 'none', data: defenseEventsMarkLine(points, events) },
+    });
+    series.push({
+      name: '策略+防御（40/60）·回撤',
+      type: 'line',
+      xAxisIndex: 1,
+      yAxisIndex: 1,
+      showSymbol: false,
+      connectNulls: false,
+      data: defenseDd,
+      lineStyle: { width: 1.5, color: '#fa8c16' },
+      itemStyle: { color: '#fa8c16' },
+      z: 2,
     });
   }
-  const legendNames = [...configs.map((c) => c.label), ...(defenseCurve.length > 0 ? ['策略+防御（40/60）'] : [])];
+  const legendNames = [...configs.map((c) => c.label), ...(defenseCurve.length > 0 ? ['策略+防御（40/60）', '策略+防御（40/60）·回撤'] : [])];
   return {
     animation: false,
     axisPointer: {
@@ -424,20 +444,21 @@ export function buildWeeklyNavOption(
           );
         }).join('') + (
           defenseCurve.length > 0 && defenseValues[index] != null
-            ? `<div style="line-height:19px"><span style="color:#fa8c16">●</span> 策略+防御（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b></div>`
+            ? `<div style="line-height:19px"><span style="color:#fa8c16">●</span> 策略+防御（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b> · 回撤 <b>${pctText(defenseDd[index])}</b></div>`
             : ''
         );
-        const buyBlock = holdingsHtml(point, gate);
         const strategyNode = strategyNodes.length > 0 ? latestStrategyNode(strategyNodes, point?.signal_date ?? first.axisValue) : undefined;
-        const gateBlock = strategyNode
-          ? `<div style="margin-top:5px;color:#8c8c8c">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
+        const selectedTitle = selectedStrategy === 'core' ? '原始策略持仓' : selectedStrategy === 'gated' ? '年线限制' : '策略+防御持仓';
+        const selectedBlock = strategyNode
+          ? selectedStrategy === 'gated'
+            ? `<div style="margin-top:5px;color:#8c8c8c">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
+            : selectedStrategy === 'defense'
+              ? strategyNode.defense_active ?? strategyNode.risk
+                ? strategyHoldingRows(selectedTitle, strategyNode.defense, '空仓')
+                : '<div style="margin-top:5px;color:#8c8c8c">防御策略：正常（沿用原始策略）</div>'
+              : strategyHoldingRows(selectedTitle, strategyNode.core, '空仓')
           : '';
-        const defenseBlock = strategyNode
-          ? strategyNode.defense_active ?? strategyNode.risk
-            ? strategyHoldingRows('防御策略（防御中）', strategyNode.defense, '空仓')
-            : '<div style="margin-top:5px;color:#8c8c8c">防御策略：正常（沿用原始策略）</div>'
-          : '';
-        return `<b>日期：${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${buyBlock}${gateBlock}${defenseBlock}`;
+        return `<b>日期：${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${selectedBlock}`;
       },
     },
     legend: { top: 0, data: legendNames },

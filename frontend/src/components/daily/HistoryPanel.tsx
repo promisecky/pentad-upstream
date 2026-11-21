@@ -3,13 +3,14 @@ import { useMemo } from 'react';
 import AttributionPanel from './AttributionPanel';
 import DefensePanel from './DefensePanel';
 import StrategyHoldingsPanel from './StrategyHoldingsPanel';
+import type { StrategyKey } from './StrategyNodeDetail';
 import HistoryTable from './HistoryTable';
 import SummaryCards from './SummaryCards';
 import TimelineTable from './TimelineTable';
 import { useDailyAttribution, useDailyDay, useDailyDays, useDailyTimeline } from '../../hooks/useDailyPick';
 
 /** 滚动历史: 累计净值 + 逐日记录 + 每只 ETF 的持有区间。 */
-export default function HistoryPanel() {
+export default function HistoryPanel({ strategy }: { strategy: StrategyKey }) {
   const days = useDailyDays();
   const attribution = useDailyAttribution();
   const timeline = useDailyTimeline();
@@ -35,9 +36,9 @@ export default function HistoryPanel() {
           <SummaryCards day={detail.data} />
         </Card>
       )}
-      <AttributionPanel data={attribution.data} />
+      <AttributionPanel data={attribution.data} strategy={strategy} />
       <DefensePanel />
-      <StrategyHoldingsPanel />
+      <StrategyHoldingsPanel strategy={strategy} />
       <TimelineTable spells={timeline.data ?? []} loading={timeline.isLoading} />
       <HistoryTable rows={rows} />
     </Space>
