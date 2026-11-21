@@ -341,6 +341,7 @@ export interface StrategyEntityNode {
   signal_date: string;
   state: StrategyEntityState | null;
   return: number | null;
+  return_end?: string | null;
   holdings: StrategyEntityHolding[];
 }
 
@@ -370,6 +371,8 @@ export interface StrategyEntityEvent {
   to_state: string | null;
   node_date: string | null;
   reason: string | null;
+  return?: number | null;
+  return_end?: string | null;
 }
 
 export interface StrategyEntityToday {

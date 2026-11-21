@@ -20,6 +20,8 @@ interface StrategyNodeView {
   gated: StrategyHolding[];
   defense: StrategyHolding[];
   defense_return: number | null;
+  return: number | null;
+  return_end: string | null;
 }
 
 interface NodeRowView {
@@ -94,10 +96,12 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         gated: (g?.holdings ?? []).map(toHolding),
         defense: (d?.holdings ?? []).map(toHolding),
         defense_return: d?.return ?? null,
+        return: strategy === 'defense' ? d?.return ?? null : core.return,
+        return_end: strategy === 'defense' ? d?.return_end ?? null : core.return_end ?? null,
       });
     }
     return map;
-  }, [coreNodes.data, gatedNodes.data, defenseNodes.data]);
+  }, [coreNodes.data, gatedNodes.data, defenseNodes.data, strategy]);
   const rows = useMemo<NodeRowView[]>(
     () => [...(nodes.data ?? [])].reverse().map((r) => ({ ...r, key: r.signal_date, kind: 'node' })),
     [nodes.data],
@@ -221,9 +225,14 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         if (row.kind === 'event') return <span style={{ color: '#8c8c8c' }}>—</span>;
         const node = nodeMap.get(row.signal_date);
         let value = v;
+        if (node) value = node.return;
         if (strategy === 'gated' && node && !node.gate) value = 0;
-        if (strategy === 'defense' && node?.risk) value = node.defense_return ?? null;
-        return <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>;
+        return (
+          <div>
+            <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>
+            {node?.return_end && <div style={{ color: '#8c8c8c', fontSize: 10 }}>至 {node.return_end}</div>}
+          </div>
+        );
       },
     },
     {
@@ -315,6 +324,11 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
                     <Space size={[4, 4]} wrap>
                       {e.holdings.map((h) => <Tag key={h.code}>{h.code} {h.name ?? ''} · {(h.weight * 100).toFixed(1)}%</Tag>)}
                     </Space>
+                    {e.return != null && (
+                      <Typography.Text style={{ color: returnColor(e.return) }}>
+                        {(e.return * 100).toFixed(2)}% 至 {e.return_end}
+                      </Typography.Text>
+                    )}
                   </Space>
                 ))}
               </Space>

@@ -59,6 +59,19 @@ def _enrich_defense(conn: sqlite3.Connection, signal_date: str, rows: list[dict[
     return out
 
 
+def _weighted_return(conn: sqlite3.Connection, rows: list[dict[str, Any]], start: str, end: str) -> float | None:
+    num = den = 0.0
+    for row in rows:
+        got = conn.execute(
+            "SELECT close FROM etf_daily WHERE code=? AND date IN (?, ?) ORDER BY date",
+            (row["code"], start, end),
+        ).fetchall()
+        if len(got) == 2 and got[0][0] and got[1][0] and row.get("weight") is not None:
+            num += float(row["weight"]) * (got[1][0] / got[0][0] - 1)
+            den += float(row["weight"])
+    return round(num / den, 6) if den else None
+
+
 @router.get("/definitions")
 def definitions() -> dict[str, Any]:
     return {
@@ -239,8 +252,16 @@ def nodes(
         params.append(end)
     sql += " ORDER BY signal_date DESC"
     dates = [r["signal_date"] for r in conn.execute(sql, params)]
-    ascending = sorted(dates)
+    all_dates = [
+        r["signal_date"]
+        for r in conn.execute(
+            "SELECT DISTINCT signal_date FROM strategy_holding WHERE strategy_id=? ORDER BY signal_date",
+            (sid.value,),
+        )
+    ]
+    ascending = sorted(all_dates)
     latest_day = dates[0] if dates else None
+    defense_events = strategy_store.events(conn, StrategyId.DEFENSE.value) if sid == StrategyId.DEFENSE else []
     out = []
     for day in dates:
         state = strategy_store.latest_state(conn, sid.value, day)
@@ -285,15 +306,23 @@ def nodes(
                     }
                 ]
         nxt = ascending[ascending.index(day) + 1] if ascending.index(day) + 1 < len(ascending) else None
+        segment_end = nxt
+        if sid == StrategyId.DEFENSE and nxt:
+            trig = next(
+                (e for e in defense_events if e["event_type"] == "defense_trigger" and day < e["event_date"] < nxt),
+                None,
+            )
+            if trig:
+                segment_end = trig["event_date"]
         node_return = 0.0 if state and state["state"] == "cash" else None
-        if rows and nxt:
+        if rows and segment_end:
             num = den = 0.0
             for h in rows:
                 if h.get("weight") is None:
                     continue
                 got = conn.execute(
                     "SELECT close FROM etf_daily WHERE code=? AND date IN (?, ?) ORDER BY date",
-                    (h["code"], day, nxt),
+                    (h["code"], day, segment_end),
                 ).fetchall()
                 if len(got) == 2 and got[0][0] and got[1][0]:
                     num += float(h["weight"]) * (got[1][0] / got[0][0] - 1)
@@ -304,6 +333,7 @@ def nodes(
                 "signal_date": day,
                 "state": state,
                 "return": node_return,
+                "return_end": segment_end if segment_end != nxt else None,
                 "holdings": _enrich_defense(conn, day, _enrich(conn, rows))
                 if sid == StrategyId.DEFENSE
                 else _enrich(conn, rows),
@@ -321,7 +351,13 @@ def events(
     sid = _validate(strategy_id)
     conn = get_conn()
     strategy_store.ensure_schema(conn)
-    return {"strategy_id": sid.value, "events": strategy_store.events(conn, sid.value, start, end)}
+    rows = strategy_store.events(conn, sid.value, start, end)
+    for event in rows:
+        if event["event_type"] == "defense_trigger" and event.get("node_date"):
+            holdings = strategy_store.holdings(conn, StrategyId.DEFENSE.value, event["node_date"])
+            event["return"] = _weighted_return(conn, holdings, event["event_date"], event["node_date"])
+            event["return_end"] = event["node_date"]
+    return {"strategy_id": sid.value, "events": rows}
 
 
 @router.get("/{strategy_id}/trades")
