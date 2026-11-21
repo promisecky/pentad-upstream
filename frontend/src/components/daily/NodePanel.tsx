@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Popconfirm, Progress, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Popconfirm, Progress, Segmented, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -102,21 +102,34 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
     }
     return map;
   }, [coreNodes.data, gatedNodes.data, defenseNodes.data, strategy]);
-  const rows = useMemo<NodeRowView[]>(
-    () => [...(nodes.data ?? [])].reverse().map((r) => ({ ...r, key: r.signal_date, kind: 'node' })),
-    [nodes.data],
-  );
-  const eventChain = useMemo(() => {
-    if (strategy !== 'defense') return [];
-    return [...(events.data?.events ?? [])]
-      .filter((e) => e.event_type === 'defense_trigger' || e.event_type === 'defense_recover')
-      .slice(-6)
-      .map((e) => ({
-        ...e,
-        action: e.event_type === 'defense_trigger' ? '卖原始 / 买防御' : '卖防御 / 买原始',
-        holdings: (e.event_type === 'defense_trigger' ? nodeMap.get(e.node_date ?? '')?.defense : nodeMap.get(e.node_date ?? '')?.core) ?? [],
-      }));
-  }, [events.data, nodeMap, strategy]);
+  const [sortAsc, setSortAsc] = useState(false);
+  const rows = useMemo<NodeRowView[]>(() => {
+    const base: NodeRowView[] = [...(nodes.data ?? [])].reverse().map((r) => ({ ...r, key: r.signal_date, kind: 'node' }));
+    const nodeDates = new Set(base.map((r) => r.signal_date));
+    const eventRows: NodeRowView[] = (events.data?.events ?? [])
+      .filter((e) => e.event_type === 'defense_trigger' && !nodeDates.has(e.event_date))
+      .map((e) => {
+        const nextNode = nodeMap.get(e.node_date ?? '');
+        return {
+          key: `event-${e.event_date}-${e.event_type}`,
+          kind: 'event',
+          signal_date: e.event_date,
+          next_rebalance: e.return_end ?? e.node_date ?? null,
+          generated_at: null,
+          rule_version: '—',
+          scored: 0,
+          holdings: [],
+          counts: { hold: 0, buy: 0, sell: 0 },
+          return: e.return ?? null,
+          top10_return: null,
+          hs300_return: null,
+          event: e,
+          eventHoldings: nextNode?.defense ?? [],
+        };
+      });
+    const combined = [...base, ...eventRows].sort((a, b) => b.signal_date.localeCompare(a.signal_date));
+    return sortAsc ? combined.reverse() : combined;
+  }, [nodes.data, events.data, nodeMap, sortAsc]);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const expanded = picked === undefined ? (rows[0]?.signal_date ?? null) : picked;
   const toggle = (date: string) => setPicked(date === expanded ? null : date);
@@ -138,13 +151,27 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
 
   const columns: ColumnsType<NodeRowView> = [
     {
-      title: '换仓日',
-      dataIndex: 'signal_date',
-      width: 120,
+      title: '类型',
+      key: 'kind',
+      width: 86,
       fixed: 'left',
+      render: (_, row) => (row.kind === 'event' ? <Tag color="orange">周中触发</Tag> : <Tag>节点</Tag>),
+    },
+    {
+      title: '开始日期',
+      dataIndex: 'signal_date',
+      width: 112,
       render: (date: string) => <Typography.Text strong>{date}</Typography.Text>,
     },
-    { title: '下次换仓', dataIndex: 'next_rebalance', width: 110, render: (v: string | null) => v ?? '—' },
+    {
+      title: '结束日期',
+      dataIndex: 'next_rebalance',
+      width: 112,
+      render: (v: string | null, row) => {
+        const node = nodeMap.get(row.signal_date);
+        return node?.return_end ?? v ?? '—';
+      },
+    },
     {
       title: '策略状态',
       width: 116,
@@ -217,7 +244,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       },
     },
     {
-      title: '策略节点收益',
+      title: '段收益',
       dataIndex: 'return',
       width: 112,
       align: 'right',
@@ -259,7 +286,8 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         title={`换仓节点 / 周中触发 · 每 ${REBALANCE_EVERY} 个交易日一次`}
         extra={
           <Space size={8} wrap>
-            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {(events.data?.events ?? []).filter((e) => e.event_type === 'defense_trigger' || e.event_type === 'defense_recover').length} 个周中事件</Typography.Text>
+            <Segmented size="small" value={sortAsc ? 'asc' : 'desc'} onChange={(v) => setSortAsc(v === 'asc')} options={[{ label: '最新在前', value: 'desc' }, { label: '时间正序', value: 'asc' }]} />
+            <Typography.Text type="secondary">共 {nodes.data?.length ?? 0} 个节点 · {(events.data?.events ?? []).filter((e) => e.event_type === 'defense_trigger' || e.event_type === 'defense_recover').length} 个事件</Typography.Text>
             <Popconfirm
               title="回填全部换仓节点？"
               description="从 2015-01-05 锚点起每 5 个交易日推演一次，历史越长耗时越久（约 5 分钟）。"
@@ -280,6 +308,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
             其余按节点收盘，等权、不扣费用。「前10等权」是同一节点评分前 10 名持有到下一节点的收盘收益，
             「沪深300」是同区间指数涨跌，两者都不含成本，用来对照集中到 5 只划不划算、涨跌里有多少是市场给的。
             点任意节点行就地展开该节点明细，同一时间只展开一个。
+            表格按“开始日期 / 结束日期”展示；若周中触发防御，上一段会在触发日截断，下一行从触发日开始防御段。切“时间正序”可看完整链路。
           </Typography.Text>
           {running && (
             <Progress
@@ -313,30 +342,6 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
               </Space>
             </Card>
           )}
-          {eventChain.length > 0 && (
-            <Card size="small" title="执行链路（周中触发单列）">
-              <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                {eventChain.map((e) => (
-                  <Space key={`${e.event_date}-${e.event_type}`} size={8} wrap>
-                    <Tag color={e.event_type === 'defense_trigger' ? 'orange' : 'blue'}>{e.event_date}</Tag>
-                    <Typography.Text strong>{e.event_type === 'defense_trigger' ? '防御触发' : '防御恢复'}</Typography.Text>
-                    <Typography.Text type="secondary">{e.action}</Typography.Text>
-                    <Space size={[4, 4]} wrap>
-                      {e.holdings.map((h) => <Tag key={h.code}>{h.code} {h.name ?? ''} · {(h.weight * 100).toFixed(1)}%</Tag>)}
-                    </Space>
-                    {e.return != null && (
-                      <Typography.Text style={{ color: returnColor(e.return) }}>
-                        {(e.return * 100).toFixed(2)}% 至 {e.return_end}
-                      </Typography.Text>
-                    )}
-                  </Space>
-                ))}
-              </Space>
-              <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-                节点表按日期倒序；“防御触发”不在 5 日节点上，单列在这里，不参与节点收益计算。
-              </Typography.Text>
-            </Card>
-          )}
           {nodes.error ? (
             <Alert type="error" showIcon message="节点列表加载失败" description={String(nodes.error)} />
           ) : (
@@ -350,7 +355,10 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
               sticky
               pagination={{ defaultPageSize: 20, showSizeChanger: true, pageSizeOptions: [20, 50, 100] }}
               rowClassName={(row) => (row.signal_date === expanded ? 'daily-row-active' : '')}
-              onRow={(row) => ({ onClick: () => row.kind === 'node' ? toggle(row.signal_date) : undefined, style: { cursor: row.kind === 'node' ? 'pointer' : 'default' } })}
+              onRow={(row) => ({
+                onClick: () => row.kind === 'node' ? toggle(row.signal_date) : undefined,
+                style: { cursor: row.kind === 'node' ? 'pointer' : 'default', background: row.kind === 'event' ? '#fff7e6' : undefined },
+              })}
               expandable={{
                 expandedRowKeys: expanded ? [expanded] : [],
                 onExpand: (isOpen, row) => setPicked(isOpen ? row.signal_date : null),
