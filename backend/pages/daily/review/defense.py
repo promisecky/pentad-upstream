@@ -1,7 +1,7 @@
 """动态防御篮子（只读研究预览）。
 
 不是自动交易，也不修改策略；该模块按当前数据计算：
-- breadth60 风险状态；
+- breadth60 < 30% 且沪深300 < MA250 风险状态；
 - 候选 ETF 的下跌捕获率/beta/波动/回撤；
 - 通过硬底线后按防御分数排序，选相关性 <= 0.8 的 top3；
 - 40% 动态权益 + 60% 国债，inverse-vol 权重。
@@ -103,7 +103,15 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
     valid60 = ma60.notna()
     breadth = ((close > ma60) & valid60).sum(axis=1) / valid60.sum(axis=1).replace(0, math.nan)
     breadth_now = float(breadth.get(pd.Timestamp(latest), math.nan))
-    risk = bool(math.isfinite(breadth_now) and breadth_now < BREADTH_THRESHOLD)
+    index = pd.read_sql(
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2016-01-01' ORDER BY date",
+        conn,
+    )
+    index["date"] = pd.to_datetime(index.date)
+    hs = index.set_index("date").close.sort_index()
+    hs_ma250 = hs.rolling(250).mean()
+    hs300_below = bool(hs.at[pd.Timestamp(latest)] < hs_ma250.get(pd.Timestamp(latest), math.nan))
+    risk = bool(math.isfinite(breadth_now) and breadth_now < BREADTH_THRESHOLD and hs300_below)
 
     market = pd.read_sql(
         "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= ? ORDER BY date",
@@ -209,14 +217,18 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         "risk": risk,
         "breadth60": round(breadth_now, 4) if math.isfinite(breadth_now) else None,
         "threshold": BREADTH_THRESHOLD,
-        "entry": "(breadth60 < 30%)",
-        "exit": "(breadth60 >= 30%)",
+        "entry": "(breadth60 < 30% 且沪深300 < MA250)",
+        "exit": "(breadth60 >= 30% 或沪深300 >= MA250)",
+        "hs300_below_ma250": hs300_below,
         "corr_cap": CORR_CAP,
         "equity_weight": EQUITY_WEIGHT,
         "treasury": treasury,
         "picks": picks,
         "candidate_count": len(candidates),
-        "note": "只读研究预览，不自动交易；40% 动态权益 + 60% 国债（回测经验参数），相关性 <= 0.8。",
+        "note": (
+            "只读研究预览，不自动交易；40% 动态权益 + 60% 国债（回测经验参数），相关性 <= 0.8；"
+            "防御条件为 breadth60<30% 且沪深300<MA250。"
+        ),
     }
 
 
@@ -238,10 +250,23 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
     ma60 = close.rolling(60).mean()
     valid = ma60.notna()
     breadth = ((close > ma60) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, math.nan)
+    index = pd.read_sql(
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2016-01-01' ORDER BY date",
+        conn,
+    )
+    index["date"] = pd.to_datetime(index.date)
+    hs = index.set_index("date").close.sort_index()
+    hs_ma250 = hs.rolling(250).mean()
     breadth = breadth.dropna()
     breadth = breadth[breadth.index >= pd.Timestamp("2018-01-01")]
-    points = [
-        {"date": idx.strftime("%Y-%m-%d"), "breadth60": round(float(v), 4), "risk": bool(v < BREADTH_THRESHOLD)}
-        for idx, v in breadth.items()
-    ]
+    points = []
+    for day, value in breadth.items():
+        below = bool(hs.get(day, math.nan) < hs_ma250.get(day, math.nan))
+        points.append(
+            {
+                "date": day.strftime("%Y-%m-%d"),
+                "breadth60": round(float(value), 4),
+                "risk": bool(value < BREADTH_THRESHOLD and below),
+            }
+        )
     return {"points": points}

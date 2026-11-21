@@ -237,6 +237,7 @@ export interface DefenseBasket {
   as_of: string | null;
   risk: boolean;
   breadth60: number | null;
+  hs300_below_ma250: boolean;
   threshold: number;
   entry: string;
   exit: string;

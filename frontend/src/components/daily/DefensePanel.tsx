@@ -117,7 +117,7 @@ export default function DefensePanel() {
             </Col>
           </Row>
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-            防御期配置：<b>{pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债</b>。这是
+            防御期配置：<b>{pct(d.equity_weight)} 动态权益 + {pct(1 - d.equity_weight)} 国债</b>；触发条件：{'breadth60<30% 且沪深300<MA250'}。这是
             Phase C 回测后的经验比例（回撤优先），不是理论最优；如需调整，修改后端
             <Typography.Text code style={{ fontSize: 11 }}>defense.EQUITY_WEIGHT</Typography.Text>
             后重跑回测与验收。
