@@ -53,7 +53,7 @@ export function buildFrequencyOption(points: FrequencyPoint[]): EChartsOption {
       trigger: 'axis',
       valueFormatter: (v) => `${Number(v).toFixed(2)}%`,
     },
-    legend: { top: 0, data: ['日频调仓（每日重排）', '周频调仓（5日节点）'] },
+    legend: { top: 0, data: ['日频调仓（次日开盘）', '周频调仓（5日节点）'] },
     grid: { left: 56, right: 24, top: 36, bottom: 46 },
     xAxis: { type: 'category', data: dates, axisLabel: { color: '#8c8c8c' } },
     yAxis: { type: 'value', axisLabel: { formatter: '{value}%', color: '#8c8c8c' }, splitLine: { lineStyle: { color: '#f0f0f0' } } },
@@ -63,7 +63,7 @@ export function buildFrequencyOption(points: FrequencyPoint[]): EChartsOption {
     ],
     series: [
       {
-        name: '日频调仓（每日重排）',
+        name: '日频调仓（次日开盘）',
         type: 'line',
         showSymbol: false,
         data: daily,
