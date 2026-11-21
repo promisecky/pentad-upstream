@@ -1,4 +1,5 @@
 import type { EChartsOption } from 'echarts';
+import { buysHtml } from './buysTooltip';
 import type { DailyWindow } from './window';
 
 export type Sampling = 'daily' | 'node';
@@ -201,6 +202,10 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
   configs.push({ label: '沪深300', key: 'hs300', color: '#722ed1' });
 
   const ranges = sampling === 'node' ? gateOffRangesWeekly(window) : gateOffRanges(window);
+  // tooltip 每次 hover 只查表, 不重新遍历序列; O(1) 取累计/回撤。
+  const tooltipValues = new Map(
+    configs.map((c) => [c.label, { cum: sampleValues(points, c.key), dd: drawdownData(points, c.key) }]),
+  );
   const series: Record<string, unknown>[] = [];
   // 两个 grid 各放一个背景层; 图例只显示累计线, 不显示背景。
   for (const gridIndex of [0, 1] as const) {
@@ -228,22 +233,36 @@ export function buildWeeklyNavOption(window: DailyWindow, sampling: Sampling, ga
   const legendNames = configs.map((c) => c.label);
   return {
     animation: false,
+    axisPointer: {
+      link: [{ xAxisIndex: 'all' }],
+      label: { backgroundColor: '#6e7079' },
+    },
     tooltip: {
       trigger: 'axis',
+      transitionDuration: 0,
+      confine: true,
+      extraCssText: 'max-width:520px;white-space:normal;',
       formatter: (raw: unknown): string => {
         const params = raw as TooltipParam[];
         const first = params[0];
         if (!first) return '';
-        const rows = params
-          .filter((p) => !p.seriesName.startsWith('MA250下方'))
-          .map((p) => {
-            const label = p.seriesName.endsWith('·回撤') ? '回撤' : '累计';
-            return `${p.marker}${p.seriesName.replace('·回撤', '')}&nbsp;&nbsp;${label} <b>${pctText(p.value)}</b>`;
-          })
-          .join('<br/>');
-        const point = points[first.dataIndex];
+        const index = first.dataIndex;
+        const point = points[index];
         const gateText = point?.gate === 'below' ? '年线下方（空仓）' : point?.gate === 'above' ? '年线上方（开仓）' : '年线未热身';
-        return `<b>${first.axisValue}</b><br/><span style="color:#8c8c8c">${gateText}</span><br/>${rows}`;
+        const rows = configs.map((c) => {
+          const values = tooltipValues.get(c.label);
+          const cum = values?.cum[index] ?? null;
+          const dd = values?.dd[index] ?? null;
+          return (
+            `<div style="line-height:19px"><span style="color:${c.color}">●</span> ${c.label}` +
+            `&nbsp;&nbsp;累计 <b>${pctText(cum == null ? null : cum * 100)}</b>` +
+            ` · 回撤 <b>${pctText(dd)}</b></div>`
+          );
+        }).join('');
+        const buyBlock = gate === 'off' || point?.gate === 'above'
+          ? buysHtml(point?.buys)
+          : '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px;color:#8c8c8c">年线下方：空仓，不执行买入</div>';
+        return `<b>${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${buyBlock}`;
       },
     },
     legend: { top: 0, data: legendNames },
