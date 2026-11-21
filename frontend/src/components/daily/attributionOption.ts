@@ -1,6 +1,7 @@
 import type { EChartsOption } from 'echarts';
 import { buysHtml } from './buysTooltip';
 import type { DailySeriesKey, DailyWindow } from './window';
+import type { GateMode } from './weeklyNavOption';
 
 const SERIES: ReadonlyArray<{ key: DailySeriesKey; name: string; color: string }> = [
   { key: 'core', name: '策略持仓', color: '#cf1322' },
@@ -99,8 +100,8 @@ export function buildDailyCumulativeOption(window: DailyWindow): EChartsOption {
   };
 }
 
-/** 每日涨跌: 策略持仓柱状(红涨绿跌) + 基线/沪深300 折线, 便于逐日判断幅度。 */
-export function buildDailyBarsOption(window: DailyWindow): EChartsOption {
+/** 每日涨跌: 策略持仓柱状(红涨绿跌) + 基线/沪深300 折线; gate=compare 时并列显示开关两组柱。 */
+export function buildDailyBarsOption(window: DailyWindow, gate: GateMode = 'off'): EChartsOption {
   const line = (name: string, color: string, data: Array<number | null>, dashed = false): Record<string, unknown> => ({
     name,
     type: 'line',
@@ -109,20 +110,27 @@ export function buildDailyBarsOption(window: DailyWindow): EChartsOption {
     itemStyle: { color },
     data,
   });
+  const bars = (name: string, values: Array<number | null>): Record<string, unknown> => ({
+    name,
+    type: 'bar',
+    barMaxWidth: gate === 'compare' ? 8 : 10,
+    barGap: gate === 'compare' ? '10%' : undefined,
+    data: values.map((v) => {
+      const pct = toPct(v);
+      return {
+        value: pct,
+        itemStyle: { color: v != null && v < 0 ? DOWN_COLOR : UP_COLOR },
+      };
+    }),
+  });
+  const strategy: Record<string, unknown>[] = [];
+  if (gate === 'off' || gate === 'compare') strategy.push(bars('年线关闭·日收益', window.daily.core));
+  if (gate === 'on' || gate === 'compare') strategy.push(bars('年线开启·日收益', window.daily.gated));
   return {
     ...baseOption(window),
     tooltip: { trigger: 'axis', formatter: dailyTooltip(window) },
     series: [
-      {
-        name: '策略持仓',
-        type: 'bar',
-        barMaxWidth: 10,
-        color: UP_COLOR,
-        data: window.daily.core.map((v) => ({
-          value: toPct(v),
-          itemStyle: { color: v != null && v < 0 ? DOWN_COLOR : UP_COLOR },
-        })),
-      },
+      ...strategy,
       line('基线前10', '#1677ff', window.daily.baseline.map(toPct)),
       line('沪深300', '#722ed1', window.daily.hs300.map(toPct), true),
     ],
