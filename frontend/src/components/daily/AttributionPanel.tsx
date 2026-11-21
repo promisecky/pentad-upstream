@@ -9,7 +9,6 @@ import { useDefenseHistory } from '../../hooks/useDailyPick';
 import { buildDailyWindow } from './window';
 import {
   buildWeeklyNavOption,
-  summarizeDailyBars,
   summarizeWeeklyNav,
   type DefenseCurvePoint,
   type GateMode,
@@ -18,7 +17,7 @@ import {
 import defenseCurve40 from '../../data/defenseCurve40.json';
 import strategyHoldings from '../../data/strategyHoldings.json';
 import type { StrategyNodePoint } from './weeklyNavOption';
-import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import { fmtSignedPct, returnColor } from '../common/format';
 
 interface Props {
   data: DailyAttribution | undefined;
@@ -102,6 +101,26 @@ function stitchDefenseCurve(
   return out;
 }
 
+function summarizeStitched(
+  points: { signal_date: string; node?: boolean }[],
+  curve: { date: string; nav: number }[],
+  sampling: Sampling,
+): { cumulative: number | null; maxDrawdown: number | null } {
+  const nav = new Map(curve.map((p) => [p.date, p.nav]));
+  const values = points
+    .filter((p) => sampling === 'daily' || p.node)
+    .map((p) => nav.get(p.signal_date))
+    .filter((v): v is number => v != null);
+  if (values.length === 0) return { cumulative: null, maxDrawdown: null };
+  let peak = values[0];
+  let worst = 0;
+  for (const v of values) {
+    peak = Math.max(peak, v);
+    worst = Math.min(worst, v / peak - 1);
+  }
+  return { cumulative: values[values.length - 1] - 1, maxDrawdown: worst };
+}
+
 function statColor(value: number | null | undefined): string | undefined {
   return value == null ? undefined : returnColor(value);
 }
@@ -128,18 +147,21 @@ export default function AttributionPanel({ data }: Props) {
   }, [cumulative]);
   const ytdYear = !since && range === 'ytd' ? year : undefined;
   const window = useMemo(() => buildDailyWindow(cumulative, { year: ytdYear, since }), [cumulative, ytdYear, since]);
+  // 日频柱状图按日展示, 采样开关只影响累计净值图。
+  const effectiveSampling: Sampling = view === 'daily' ? 'daily' : sampling;
   const stitchedDefense = useMemo(
     () => stitchDefenseCurve(window.points, defensePoints, defenseCurve40 as DefenseCurvePoint[]),
     [window.points, defensePoints],
   );
+  const defenseSummary = useMemo(
+    () => summarizeStitched(window.points, stitchedDefense, view === 'daily' ? 'daily' : effectiveSampling),
+    [window.points, stitchedDefense, view, effectiveSampling],
+  );
 
-  // 日频柱状图按日展示, 采样开关只影响累计净值图。
-  const effectiveSampling: Sampling = view === 'daily' ? 'daily' : sampling;
   const weekly = useMemo(
     () => summarizeWeeklyNav(window, effectiveSampling, gate),
     [window, effectiveSampling, gate],
   );
-  const bars = useMemo(() => summarizeDailyBars(window), [window]);
   // 所选日期可能落在非交易日, 展示吸附后的信号日, 保证标题与曲线起点一致。
   const startDate = since ? (window.points[0]?.signal_date ?? since) : null;
   const option = useMemo(() => {
@@ -153,39 +175,16 @@ export default function AttributionPanel({ data }: Props) {
 
   const rangeLabel = startDate ? `自 ${startDate} 起` : range === 'ytd' ? `${year ?? '-'} 年以来` : '全历史';
   const title = `频率对照归因（${rangeLabel}，${VIEW_LABELS[view]}）`;
-  const stats =
-    view === 'cumulative'
-      ? [
-          { title: '评估天数', value: weekly.days, color: undefined },
-          { title: '调仓节点', value: weekly.nodes, color: undefined },
-          ...(gate === 'off' || gate === 'compare'
-            ? [
-                { title: '年线关闭累计', value: fmtSignedPct(weekly.off.cumulative), color: statColor(weekly.off.cumulative) },
-                { title: '年线关闭回撤', value: fmtSignedPct(weekly.off.maxDrawdown), color: statColor(weekly.off.maxDrawdown) },
-              ]
-            : []),
-          ...(gate === 'on' || gate === 'compare'
-            ? [
-                { title: '年线开启累计', value: fmtSignedPct(weekly.on.cumulative), color: statColor(weekly.on.cumulative) },
-                { title: '年线开启回撤', value: fmtSignedPct(weekly.on.maxDrawdown), color: statColor(weekly.on.maxDrawdown) },
-              ]
-            : []),
-        ]
-      : [
-          { title: '评估天数', value: bars.samples, color: undefined },
-          ...(gate === 'off' || gate === 'compare'
-            ? [
-                { title: '关闭日均', value: fmtSignedPct(bars.offMean), color: statColor(bars.offMean) },
-                { title: '关闭胜率', value: fmtPct(bars.offHit, 1), color: undefined },
-              ]
-            : []),
-          ...(gate === 'on' || gate === 'compare'
-            ? [
-                { title: '开启日均', value: fmtSignedPct(bars.onMean), color: statColor(bars.onMean) },
-                { title: '开启胜率', value: fmtPct(bars.onHit, 1), color: undefined },
-              ]
-            : []),
-        ];
+  const stats = [
+    { title: '评估天数', value: weekly.days, color: undefined },
+    { title: '调仓节点', value: weekly.nodes, color: undefined },
+    { title: '年线关闭累计', value: fmtSignedPct(weekly.off.cumulative), color: statColor(weekly.off.cumulative) },
+    { title: '年线关闭回撤', value: fmtSignedPct(weekly.off.maxDrawdown), color: statColor(weekly.off.maxDrawdown) },
+    { title: '年线开启累计', value: fmtSignedPct(weekly.on.cumulative), color: statColor(weekly.on.cumulative) },
+    { title: '年线开启回撤', value: fmtSignedPct(weekly.on.maxDrawdown), color: statColor(weekly.on.maxDrawdown) },
+    { title: '策略+防御累计', value: fmtSignedPct(defenseSummary.cumulative), color: statColor(defenseSummary.cumulative) },
+    { title: '策略+防御回撤', value: fmtSignedPct(defenseSummary.maxDrawdown), color: statColor(defenseSummary.maxDrawdown) },
+  ];
   const anchorNote = startDate
     ? `，以 ${startDate} 为起点归零`
     : range === 'ytd'
@@ -271,7 +270,7 @@ export default function AttributionPanel({ data }: Props) {
       </Space>
       <Row gutter={16}>
         {stats.map((s) => (
-          <Col xs={12} sm={8} md={4} key={s.title}>
+          <Col xs={12} sm={8} md={3} key={s.title}>
             <Statistic title={s.title} value={s.value} valueStyle={{ color: s.color, fontSize: 20 }} />
           </Col>
         ))}
