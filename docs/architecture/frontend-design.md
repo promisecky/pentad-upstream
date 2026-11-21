@@ -318,3 +318,29 @@ Pentad
 - 历史持仓能按策略过滤；
 - 2015-2017 仅展示，不作正式结论；
 - 不自动交易。
+
+## 11. 当前落地情况
+
+已实现：
+
+- DailyReview 固定策略栏，Today/Node/History 同一位置，URL `strategy=` 持久化；
+- Today 增加统一 `StrategyTodaySummary`：
+  - 数据日、今日组合、节点以来、历史累计；
+  - 三策略统一持仓表：权重、最新价、今日涨跌、节点以来、买入日；
+  - 年线空仓显示 0.00% 和现金；
+- Node 增加最近策略事件（含周中防御触发/恢复），节点表和持仓按策略；
+- History：
+  - 三策略累计/回撤统计；
+  - 策略+防御回撤线；
+  - 防御触发/恢复竖向事件标记；
+  - tooltip 只显示选中策略持仓；
+  - 历史持仓面板按全局策略过滤；
+- 后端补 `strategy_event`、防御触发交易记录、`/events` API、Today 收益字段。
+
+已做验证：
+
+- 9 个页面/组合 smoke test 通过；
+- 策略栏在 Today/Node/History 的坐标一致；
+- 策略切换、tab 切换、历史 range/sampling/gate 控件可点击；
+- 浏览器无 console exception；
+- API 字段审计：三策略 today/holdings/nav/stats、防御事件/指标均通过。
