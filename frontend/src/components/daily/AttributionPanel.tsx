@@ -4,6 +4,7 @@ import ReactECharts from 'echarts-for-react';
 import { useMemo, useState } from 'react';
 import type { DailyAttribution } from '../../api/types';
 import { buildDailyBarsOption } from './attributionOption';
+import { DefenseStrip } from './DefensePanel';
 import { buildDailyWindow } from './window';
 import {
   buildWeeklyNavOption,
@@ -202,6 +203,7 @@ export default function AttributionPanel({ data }: Props) {
         </Space>
       }
     >
+      <DefenseStrip />
       <Space size={16} wrap style={{ marginBottom: 12 }}>
         <Tag color="blue">周度调仓</Tag>
         <Space size={4}>

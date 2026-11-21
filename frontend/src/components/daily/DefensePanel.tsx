@@ -28,6 +28,34 @@ const columns: ColumnsType<RowData> = [
   { title: '最大相关', dataIndex: 'corr_max', width: 88, align: 'right', render: (v, r) => (r.kind === 'treasury' ? '—' : num(v, 3)) },
 ];
 
+export function DefenseStrip() {
+  const { data } = useDefenseBasket();
+  if (!data) return null;
+  return (
+    <div
+      style={{
+        marginBottom: 10,
+        padding: '7px 10px',
+        borderRadius: 6,
+        background: data.risk ? '#fff2f0' : '#f6ffed',
+        border: `1px solid ${data.risk ? '#ffccc7' : '#b7eb8f'}`,
+      }}
+    >
+      <Space size={8} wrap>
+        <Tag color={data.risk ? 'red' : 'green'} style={{ marginInlineEnd: 0 }}>
+          动态防御：{data.risk ? '防御中' : '正常'}
+        </Tag>
+        <Typography.Text style={{ fontSize: 12 }}>
+          breadth60 <b>{pct(data.breadth60)}</b> / 阈值 {pct(data.threshold)}
+        </Typography.Text>
+        <a href="#defense-basket" style={{ fontSize: 12 }}>
+          查看候选防御篮子 ↓
+        </a>
+      </Space>
+    </div>
+  );
+}
+
 export default function DefensePanel() {
   const { data, isLoading, error } = useDefenseBasket();
   if (error) return <Alert type="error" showIcon message="防御篮子加载失败" description={String(error)} />;
@@ -56,6 +84,7 @@ export default function DefensePanel() {
       : []),
   ];
   return (
+    <div id="defense-basket">
     <Card
       size="small"
       loading={isLoading}
@@ -112,5 +141,6 @@ export default function DefensePanel() {
         </>
       )}
     </Card>
+    </div>
   );
 }
