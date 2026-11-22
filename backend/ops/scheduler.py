@@ -17,6 +17,7 @@ from __future__ import annotations
 import threading
 import time
 from datetime import datetime, timedelta
+from datetime import time as clock
 from typing import Any
 
 from ops import refresh_chain
@@ -26,6 +27,172 @@ RUN_SLOTS = (("shares", (0, 20)), ("close", (18, 30)), ("late", (22, 30)))
 CHECK_INTERVAL_SEC = 60
 RETRY_COOLDOWN_SEC = 30 * 60
 MAX_ATTEMPTS_PER_SLOT = 3
+
+# 定时任务页的静态说明：调度时刻/执行逻辑/影响数据以这里为唯一事实源。
+# 运行时状态(下次执行、当前阶段、上次完成)由 status() 与页面适配器补齐。
+SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "tick",
+        "group": "minute",
+        "name": "调度器心跳",
+        "schedule": "每 60 秒",
+        "short_schedule": "每 60 秒",
+        "schedule_note": "常驻线程；不是整分触发，启动后每 60 秒检查一次",
+        "scheduled": True,
+        "purpose": "检查是否到达刷新槽位，处理重试冷却、周末跳过与一键准备让路。",
+        "affects": ["调度器状态", "槽位完成标记", "重试冷却", "下次执行时间"],
+        "steps": [
+            "读取当前时间，计算并写入下一次自动任务时间。",
+            "若「一键准备」正在运行，本轮直接跳过，避免两套全量抓取并发。",
+            "按 00:20 → 18:30 → 22:30 顺序寻找今天尚未成功的槽位。",
+            "周末跳过行情链；周六只允许 00:20 份额链，周日全部跳过。",
+            "槽位到期则同步执行对应刷新链；执行期间不再启动第二个槽位。",
+            "失败后冷却 30 分钟，同一槽位最多重试 3 次；成功后写入当天完成标记。",
+        ],
+        "notes": [
+            "手动「一键准备」和手动任务仍是权威入口；自动链只补缺口。",
+            "进程重启后运行时完成标记清零，但所有步骤幂等，下一轮只补缺失数据。",
+            "主链运行约 10 分钟，心跳线程会等待链结束再进入下一轮检查。",
+        ],
+    },
+    {
+        "id": "shares",
+        "group": "daily",
+        "name": "凌晨份额链",
+        "schedule": "每日 00:20（周一至周六；周日跳过）",
+        "short_schedule": "00:20",
+        "schedule_note": "取交易所 T+1 发布的份额；周六只补周五份额",
+        "scheduled": True,
+        "purpose": "重拉最近 4 个交易日份额，补算节点日缺失的完整排名，并重算最近交易日记录。",
+        "affects": [
+            "L1 etf_shares（份额）",
+            "L3 fitted_core_pick（节点补算）",
+            "L2 fitted_daily_summary（日度记录）",
+            "L2 fact_macro_daily（宏观）",
+            "L3 strategy_*（策略实体）",
+            "L3 strategy_*_daily（日度账本）",
+            "筛选快照缓存",
+        ],
+        "steps": [
+            "检查 ETF 清单与日K是否存在；空库直接跳过并提示先执行一键准备。",
+            "刷新交易日历，确定最新交易日与最近 4 个份额补拉窗口。",
+            "重拉最近 4 个交易日份额（SHARES_RESYNC_DAYS=4），已覆盖日期自动跳过。",
+            "若最新节点日份额已落地但节点仍是预备目标，用完整排名重算该节点。",
+            "重算最近交易日日度记录：有缺口从缺口前一日开始，否则兜底重算最后 2 日。",
+            "预热最新筛选快照，避免页面首次打开时冷算。",
+            "同步 L2 宏观、L3 策略实体与日度账本，保证今日/交易记录/策略对比同源。",
+        ],
+        "notes": [
+            "份额在 T+1 凌晨 00:00 后才发布，节点日 T 的份额要到 T+1 才完整。",
+            "周六 00:20 只为周五份额跑一次；周日不跑。",
+            "所有抓取和重算均幂等，重复执行只补缺口。",
+        ],
+    },
+    {
+        "id": "close",
+        "group": "daily",
+        "name": "收盘主链",
+        "schedule": "交易日 18:30",
+        "short_schedule": "18:30",
+        "schedule_note": "非交易日由交易日历排除；主链约 10 分钟",
+        "scheduled": True,
+        "purpose": "收盘后补日K/指数/份额，重算换仓节点与日度记录，并刷新策略读模型。",
+        "affects": [
+            "L1 trade_calendar（交易日历）",
+            "L1 etf_daily（日K终值）",
+            "L1 index_daily（指数）",
+            "L1 etf_shares（份额）",
+            "L3 fitted_core_pick（换仓节点）",
+            "L2 fitted_daily_summary（日度记录）",
+            "L2 fact_macro_daily（宏观）",
+            "L3 strategy_*（策略实体）",
+            "L3 strategy_*_daily（日度账本）",
+            "筛选快照缓存",
+        ],
+        "steps": [
+            "检查 ETF 清单、交易日历与当天是否为交易日；不满足则跳过。",
+            "增量抓取全部在册标的日K；16:15 后重拉当天终值，覆盖盘中快照。",
+            "增量抓取指数日线，中证官方数据晚于收盘时下一趟继续补。",
+            "补齐缺失份额；当天份额通常尚未发布，缺失属正常。",
+            "若最新换仓节点未落库，重建节点；若当天就是节点且已过 16:15，按收盘终值重算。",
+            "若节点日份额已落地，补算该节点，确定周五开盘补买/顺延卖名单。",
+            "重算日度记录：有缺口从缺口前一日开始，否则兜底重算最后 2 日。",
+            "预热最新筛选快照，并同步 L2 宏观、L3 策略实体与日度账本。",
+        ],
+        "notes": [
+            "16:15 前写入的当天 K 线只是盘中快照，收盘链必须让最后一次落库取到收盘价。",
+            "当天不是交易日、日历未更新或清单为空时，链会提前结束。",
+            "失败不推进当晚完成标记，冷却 30 分钟后重试，最多 3 次。",
+        ],
+    },
+    {
+        "id": "late",
+        "group": "daily",
+        "name": "晚间补抓链",
+        "schedule": "交易日 22:30",
+        "short_schedule": "22:30",
+        "schedule_note": "等中证指数当晚发布后再补一趟",
+        "scheduled": True,
+        "purpose": "执行与收盘主链相同的增量逻辑，补齐晚发布的指数/份额并再次结算。",
+        "affects": [
+            "L1 etf_daily（日K终值）",
+            "L1 index_daily（指数）",
+            "L1 etf_shares（份额）",
+            "L3 fitted_core_pick（换仓节点）",
+            "L2 fitted_daily_summary（日度记录）",
+            "L2 fact_macro_daily（宏观）",
+            "L3 strategy_*（策略实体）",
+            "L3 strategy_*_daily（日度账本）",
+            "筛选快照缓存",
+        ],
+        "steps": [
+            "复用收盘主链 close_chain，不维护第二套执行逻辑。",
+            "检查交易日与清单；非交易日或空库直接跳过。",
+            "补当天日K终值、指数日线和缺失份额。",
+            "按需重算换仓节点、日度记录、筛选快照与策略读模型。",
+            "若中证指数仍未发布，保留缺口，等待次日 00:20 份额链和下一晚主链继续补。",
+        ],
+        "notes": [
+            "22:30 仍可能拿不到中证指数；这不是失败，后续槽位会继续兜底。",
+            "没有新数据时只做增量检查，不重复写相同行。",
+            "与 18:30 主链共用同一套幂等步骤和失败重试机制。",
+        ],
+    },
+    {
+        "id": "core_cycle",
+        "group": "weekly",
+        "name": "策略换仓节点",
+        "schedule": "每 5 个交易日（通常周五）",
+        "short_schedule": "每 5 个交易日",
+        "schedule_note": "不是独立定时器；由收盘链/份额链按交易日历检测",
+        "scheduled": False,
+        "purpose": "核心策略的换仓节奏：每 5 个交易日重排 top5，已持有排名 ≤15 可继续持有。",
+        "affects": [
+            "L3 fitted_core_pick（换仓节点）",
+            "L3 fitted_daily_pick（每日 core 排名）",
+            "L3 strategy_ranking / state / holding / trade / event / nav",
+            "L3 strategy_*_daily（日度账本）",
+            "今日 / 交易记录 / 策略对比",
+        ],
+        "steps": [
+            "以 2015-01-05 为锚点，按交易日历每 5 个交易日生成一个换仓节点。",
+            "18:30 收盘链发现最新节点未落库时，重建节点并写入 top5 与缓冲带结果。",
+            "若当天正是节点且已过 16:15，按收盘价重算节点，覆盖盘中快照。",
+            "次日 00:20 份额发布后，若节点日份额已落地，用完整排名补算节点。",
+            "同步 L3 策略实体与日度账本，今日/交易记录/策略对比使用同一份持仓。",
+        ],
+        "notes": [
+            "每 5 个交易日不等于固定周几；遇到节假日会顺延。",
+            "节点不是承诺持有到下一节点：周中防御触发会截断当前段并另起新段。",
+            "缓冲带规则：已持有排名 ≤15 继续持有，否则下一节点调出。",
+        ],
+    },
+)
+
+
+def specs() -> list[dict[str, Any]]:
+    """定时任务页的静态定义；运行时状态由 status() 与页面适配器补齐。"""
+    return [dict(item) for item in SCHEDULE_SPECS]
 
 _STATE_LOCK = threading.Lock()
 _CHAIN_LOCK = threading.Lock()
@@ -43,6 +210,7 @@ _STATE: dict[str, Any] = {
     "finished_at": None,
     "detail": None,
     "next_run": None,
+    "last_tick_at": None,
 }
 
 
@@ -123,6 +291,36 @@ def _next_run(now: datetime) -> str:
     return _stamp(first)
 
 
+def next_run_for(slot: str, now: datetime, calendar: list[str] | None = None) -> str | None:
+    """单个槽位的下次执行时间。
+
+    close/late 优先按交易日历跳过节假日；日历没有未来日期时退回工作日估算。
+    shares 固定检查周一至周六的 00:20；tick/core_cycle 没有独立的下次执行时刻。
+    """
+    slot_times = dict(RUN_SLOTS)
+    if slot not in slot_times:
+        return None
+    hour, minute = slot_times[slot]
+    days = set(calendar or [])
+    today = now.strftime("%Y-%m-%d")
+    has_future_calendar = any(day > today for day in days)
+    for offset in range(0, 15):
+        target_day = (now + timedelta(days=offset)).date()
+        target = datetime.combine(target_day, clock(hour, minute))
+        if target <= now:
+            continue
+        if slot == "shares":
+            if target_day.weekday() == 6:
+                continue
+        elif has_future_calendar:
+            if target_day.isoformat() not in days:
+                continue
+        elif target_day.weekday() >= 5:
+            continue
+        return _stamp(target)
+    return None
+
+
 def _mark_done(slot: str, today: str) -> None:
     with _STATE_LOCK:
         _DONE[slot] = today
@@ -140,7 +338,7 @@ def _manual_bootstrap_running() -> bool:
 
 
 def _tick(now: datetime) -> None:
-    _set(next_run=_next_run(now))
+    _set(next_run=_next_run(now), last_tick_at=_stamp(now))
     if _manual_bootstrap_running():
         return
     slot = _due_slot(now)

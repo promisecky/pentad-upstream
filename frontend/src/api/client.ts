@@ -23,6 +23,7 @@ import type {
   RealtimeQuotesResponse,
   RebuildStatus,
   SchedulerStatus,
+  SchedulesResponse,
   StrategyEntityNav,
   StrategyEntityNodes,
   StrategyEntityEvent,
@@ -82,6 +83,8 @@ export const fetchQuotes = (codes: string[]) =>
 export const fetchJobs = () => getJson<JobsResponse>('/api/data/jobs');
 
 export const fetchScheduler = () => getJson<SchedulerStatus>('/api/data/scheduler');
+
+export const fetchSchedules = () => getJson<SchedulesResponse>('/api/data/schedules');
 
 export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary', HEAVY_TIMEOUT_MS);
 

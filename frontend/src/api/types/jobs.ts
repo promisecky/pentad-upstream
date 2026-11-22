@@ -33,8 +33,38 @@ export interface SchedulerStatus {
   finished_at: string | null;
   detail: string | null;
   next_run: string | null;
+  /** 调度器最后一次心跳时间。 */
+  last_tick_at?: string | null;
   /** 今晚已完成的槽位: {close: '2026-11-18'}。 */
   done: Record<string, string>;
+}
+
+export type ScheduleGroup = 'minute' | 'daily' | 'weekly';
+export type ScheduleState = 'idle' | 'running' | 'done' | 'failed' | 'skipped' | 'event';
+
+/** 定时任务页的单个任务：后端调度定义 + 运行时状态。 */
+export interface ScheduleTask {
+  id: string;
+  group: ScheduleGroup;
+  name: string;
+  schedule: string;
+  short_schedule: string;
+  schedule_note: string | null;
+  scheduled: boolean;
+  purpose: string;
+  affects: string[];
+  steps: string[];
+  notes: string[];
+  next_run: string | null;
+  state: ScheduleState | string;
+  state_detail: string | null;
+  last_done: string | null;
+}
+
+export interface SchedulesResponse {
+  server_now: string;
+  tasks: ScheduleTask[];
+  scheduler: SchedulerStatus;
 }
 
 export type BootstrapState = 'idle' | 'running' | 'done' | 'failed';

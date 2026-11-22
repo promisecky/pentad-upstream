@@ -184,6 +184,17 @@ def _with_returns(
     return out
 
 
+def _segment_days(conn: sqlite3.Connection, start: str | None, end: str | None) -> int:
+    """本段起点后已经走过的交易日数；起点当天收盘建仓记为 0。"""
+    if not start or not end or end <= start:
+        return 0
+    row = conn.execute(
+        "SELECT COUNT(*) FROM trade_calendar WHERE date > ? AND date <= ?",
+        (start, end),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def _segment_return(
     conn: sqlite3.Connection,
     rows: list[dict[str, Any]],
@@ -252,13 +263,14 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]
             raise HTTPException(status_code=404, detail=f"{sid.value} 尚无策略状态")
         holdings = strategy_store.holdings(conn, sid.value, state["date"])
     as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    segment_start = state.get("decision_date") or state.get("node_date") or state["date"]
     enriched = _enrich(conn, holdings)
     node_ranks = _node_ranks(conn, sid, state, [row["code"] for row in enriched])
     enriched = [{**row, "node_rank": node_ranks.get(row["code"])} for row in enriched]
     if sid == StrategyId.DEFENSE:
         metric_day = state.get("node_date") or state["date"]
         enriched = _enrich_defense(conn, metric_day, enriched)
-    enriched = _with_returns(conn, as_of, state.get("decision_date") or state["date"], enriched)
+    enriched = _with_returns(conn, as_of, segment_start, enriched)
     weighted_day = weighted_node = 0.0
     total_weight = 0.0
     for h in enriched:
@@ -269,6 +281,13 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]
         if h["node_return"] is not None:
             weighted_node += h["weight"] * h["node_return"]
         total_weight += h["weight"]
+    # 今日贡献与“今日涨跌”同一分母，保证各持仓贡献之和等于策略今日收益。
+    for h in enriched:
+        h["day_contribution"] = (
+            round(h["weight"] / total_weight * h["day_return"], 6)
+            if total_weight and h.get("weight") is not None and h.get("day_return") is not None
+            else None
+        )
     nav = strategy_store.nav(conn, sid.value)
     latest_nav = nav[-1] if nav else None
     return {
@@ -276,6 +295,8 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]
         "as_of": as_of,
         "state": state,
         "holdings": enriched,
+        "segment_start": segment_start,
+        "segment_days": _segment_days(conn, segment_start, as_of),
         "day_return": round(weighted_day / total_weight, 6)
         if total_weight
         else (0.0 if state["state"] == "cash" else None),
@@ -722,6 +743,7 @@ def ledger_summary(
                 "trades": _enrich(conn, cell["trades"]),
                 "holdings_start": _slim_positions(_enrich(conn, cell["holdings_start"])),
                 "holdings_end": _slim_positions(_enrich(conn, cell["holdings_end"])),
+                "holdings_pnl": _enrich(conn, cell.get("holdings_pnl", [])),
             }
             for sid, cell in period["strategies"].items()
         }

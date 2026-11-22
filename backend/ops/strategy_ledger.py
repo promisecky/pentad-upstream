@@ -185,7 +185,13 @@ def _defense_decisions(
             elif state == "normal":
                 reason = "5日节点"
             else:
-                reason = str(state_row.get("reason") or "defense_trigger")
+                raw_reason = str(state_row.get("reason") or "defense_trigger")
+                trigger = raw_reason.split("=", 1)[1] if "=" in raw_reason else None
+                if day in triggers or previous_state != "defense":
+                    reason = raw_reason
+                else:
+                    # 已经处于防御、只是到节点做篮子再平衡，不是新触发。
+                    reason = f"defense_node={trigger}" if trigger else "defense_node"
             node_date = day
             source = "ledger"
         else:
@@ -493,6 +499,108 @@ def _period_return(rows: list[dict[str, Any]]) -> float | None:
     return round(value - 1, 8)
 
 
+def _period_prices(
+    conn: sqlite3.Connection,
+    codes: set[str],
+    start: str,
+    end: str,
+) -> dict[tuple[str, str], float]:
+    wanted = sorted(codes)
+    if not wanted:
+        return {}
+    code_marks = ",".join("?" * len(wanted))
+    rows = conn.execute(
+        f"SELECT code, date, close FROM etf_daily "
+        f"WHERE code IN ({code_marks}) AND date BETWEEN ? AND ? AND close IS NOT NULL",
+        (*wanted, start, end),
+    ).fetchall()
+    return {(str(row["code"]), str(row["date"])[:10]): float(row["close"]) for row in rows}
+
+
+def _holding_pnl(
+    bucket: list[dict[str, Any]],
+    prev_by_day: dict[str, str],
+    prices: dict[tuple[str, str], float],
+) -> list[dict[str, Any]]:
+    """按“每日开盘权重 × ETF 当日涨跌”拆解区间贡献。
+
+    这样才能解释“量”和“幅度”：
+    - 日均权重：持有期间每天权重的均值；
+    - ETF区间涨跌：持有期间每日涨跌复利；
+    - 贡献：Σ(每日权重 × 每日涨跌)，来自实际逐日持仓，而不是期末权重 × 区间收益。
+    """
+    codes: set[str] = set()
+    for row in bucket:
+        codes.update(p["code"] for p in row.get("positions_start", []))
+        codes.update(t["code"] for t in row.get("trades", []))
+
+    first_row = bucket[0]
+    last_row = bucket[-1]
+    held_at_start = {
+        p["code"] for p in first_row.get("positions_start", []) if float(p.get("weight") or 0) > EPS
+    }
+    end_held = {p["code"] for p in last_row.get("positions", []) if float(p.get("weight") or 0) > EPS}
+
+    stats: dict[str, dict[str, Any]] = {}
+    for row in bucket:
+        day = str(row["date"])[:10]
+        prev_day = prev_by_day.get(day)
+        if not prev_day:
+            continue
+        for position in row.get("positions_start", []):
+            code = position["code"]
+            weight = float(position.get("weight") or 0)
+            if weight <= EPS:
+                continue
+            close = prices.get((code, day))
+            prev_close = prices.get((code, prev_day))
+            if close is None or prev_close in (None, 0):
+                continue
+            pct = float(close) / float(prev_close) - 1
+            item = stats.setdefault(
+                code,
+                {
+                    "weight_sum": 0.0,
+                    "days": 0,
+                    "contribution": 0.0,
+                    "compound": 1.0,
+                    "first_prev": prev_day,
+                    "last_day": day,
+                },
+            )
+            item["weight_sum"] += weight
+            item["days"] += 1
+            item["contribution"] += weight * pct
+            item["compound"] *= 1 + pct
+            item["last_day"] = day
+
+    out: list[dict[str, Any]] = []
+    for code, item in stats.items():
+        days = int(item["days"])
+        if days <= 0:
+            continue
+        weight = float(item["weight_sum"]) / days
+        status = ("held" if code in held_at_start else "bought") if code in end_held else "sold"
+        start_price = prices.get((code, item["first_prev"]))
+        end_price = prices.get((code, item["last_day"]))
+        out.append(
+            {
+                "code": code,
+                "weight": round(weight, 6),
+                "days": days,
+                "status": status,
+                "start_date": item["first_prev"],
+                "start_price": start_price,
+                "end_date": item["last_day"],
+                "end_price": end_price,
+                "return": round(float(item["compound"]) - 1, 8),
+                "contribution": round(float(item["contribution"]), 8),
+            }
+        )
+    out.sort(key=lambda row: (-(float(row["contribution"] or 0)), -float(row["weight"] or 0), row["code"]))
+    return out
+
+
 def summary(
     conn: sqlite3.Connection,
     group: str = "week",
@@ -507,6 +615,8 @@ def summary(
         return {"group": group, "as_of": None, "periods": []}
     as_of = str(as_of)[:10]
     end_day = end or as_of
+    calendar = [day for day in features.trading_days(conn) if day <= end_day]
+    prev_by_day = {calendar[index]: calendar[index - 1] for index in range(1, len(calendar))}
     strategies: dict[str, dict[str, dict[str, Any]]] = {}
     for sid in StrategyId:
         rows = daily(conn, sid.value, start, end_day)
@@ -540,6 +650,19 @@ def summary(
                     )
                 previous_state = state
             trades = [trade for row in bucket for trade in row.get("trades", [])]
+            codes = {
+                p["code"]
+                for row in bucket
+                for p in [*row.get("positions_start", []), *row.get("positions", [])]
+            } | {trade["code"] for trade in trades}
+            price_start = prev_by_day.get(first["date"], first["date"])
+            prices = _period_prices(conn, codes, price_start, last["date"])
+            period_return = _period_return([nav_by_day.get(row["date"], {}) for row in bucket])
+            holdings_pnl = _holding_pnl(bucket, prev_by_day, prices)
+            contribution_sum = round(
+                sum(float(row["contribution"] or 0) for row in holdings_pnl),
+                8,
+            )
             periods[key] = {
                 "key": key,
                 "label": _period_label(key, group),
@@ -548,9 +671,14 @@ def summary(
                 "state_start": first.get("state"),
                 "state_end": last.get("state"),
                 "state_changes": state_changes,
-                "return": _period_return([nav_by_day.get(row["date"], {}) for row in bucket]),
+                "return": period_return,
                 "holdings_start": first.get("positions", []),
                 "holdings_end": last.get("positions", []),
+                "holdings_pnl": holdings_pnl,
+                "contribution_sum": contribution_sum,
+                "contribution_gap": (
+                    round(period_return - contribution_sum, 8) if period_return is not None else None
+                ),
                 "trades": trades,
                 "trade_count": len(trades),
                 "buy_count": sum(1 for trade in trades if trade["action"] == "buy"),

@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { Alert, Button, Card, Col, Popconfirm, Progress, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { Link } from 'react-router-dom';
 import type { JobStatus } from '../api/types';
 import BootstrapCard from '../components/data/BootstrapCard';
 import DatasetReadiness from '../components/dataset/DatasetReadiness';
 import { useDailyCoreStatus, useDailyStatus, useRebuildDaily, useRebuildDailyCore } from '../hooks/useDailyPick';
 import { useEtfs } from '../hooks/useEtfs';
-import { useJobs, useSchedulerStatus, useStartJob } from '../hooks/useJobs';
+import { useJobs, useStartJob } from '../hooks/useJobs';
 
 interface JobMeta {
   key: string;
@@ -38,25 +39,6 @@ const STATE_TAG: Record<string, { color: string; text: string }> = {
   running: { color: 'processing', text: '运行中' },
   done: { color: 'success', text: '已完成' },
   failed: { color: 'error', text: '失败' },
-};
-
-const SCHEDULER_TAG: Record<string, { color: string; text: string }> = {
-  idle: { color: 'default', text: '待机' },
-  running: { color: 'processing', text: '运行中' },
-  done: { color: 'success', text: '已完成' },
-  skipped: { color: 'warning', text: '已跳过' },
-  failed: { color: 'error', text: '失败' },
-};
-
-const STAGE_TEXT: Record<string, string> = {
-  starting: '准备中',
-  calendar: '交易日历',
-  daily: '日K',
-  index: '指数日线',
-  shares: '份额',
-  core: '换仓节点',
-  records: '日度记录',
-  strategy: '策略实体',
 };
 
 function progressOf(status?: JobStatus): number {
@@ -126,23 +108,14 @@ function fiveYearsAgo(): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-function SchedulerCard() {
-  const { data } = useSchedulerStatus();
-  const tag = data ? SCHEDULER_TAG[data.state] : undefined;
+function SchedulesLinkCard() {
   return (
-    <Card size="small" title="收盘自动刷新" extra={tag && <Tag color={tag.color}>{tag.text}</Tag>}>
+    <Card size="small" title="定时任务">
       <Space direction="vertical" size={4}>
         <Typography.Text type="secondary">
-          交易日 18:30 补日K/指数/份额并重算节点与日度记录；22:30 再补一次，等中证指数当晚发布；次日 00:20 重拉最近 4 个交易日份额并再结算一次。
+          后台自动刷新链的倒计时、影响数据和完整执行逻辑，已统一放到定时任务页。
         </Typography.Text>
-        {data?.stage && <Typography.Text>当前阶段：{STAGE_TEXT[data.stage] ?? data.stage}</Typography.Text>}
-        {data?.signal_date && <Typography.Text>最新信号日：{data.signal_date}</Typography.Text>}
-        {data?.finished_at && data.detail && (
-          <Typography.Text type="secondary">
-            上次结果 {data.finished_at} · {data.detail}
-          </Typography.Text>
-        )}
-        {data?.next_run && <Typography.Text type="secondary">下次执行 {data.next_run}</Typography.Text>}
+        <Link to="/schedules">查看定时任务与倒计时 →</Link>
       </Space>
     </Card>
   );
@@ -224,7 +197,7 @@ export default function Jobs() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <BootstrapCard />
-      <SchedulerCard />
+      <SchedulesLinkCard />
       <StrategyMaintenanceCard />
       <Row gutter={16}>
         <Col span={6}>

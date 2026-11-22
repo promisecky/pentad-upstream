@@ -173,6 +173,19 @@ def test_warm_screen_reports_and_swallows_failure(monkeypatch: pytest.MonkeyPatc
     assert "预热失败" in (events[-1][1] or "")
 
 
+def test_next_run_for_uses_calendar_and_share_weekend_rule() -> None:
+    now = datetime(2026, 11, 20, 19, 0)  # noqa: DTZ001 - 与应用内 naive 本地时间一致
+    calendar = ["2026-11-20", "2026-11-23", "2026-11-24"]
+    assert scheduler.next_run_for("close", now, calendar) == "2026-11-23 18:30:00"
+    assert scheduler.next_run_for("late", now, calendar) == "2026-11-20 22:30:00"
+    friday_night = datetime(2026, 11, 20, 23, 0)  # noqa: DTZ001
+    assert scheduler.next_run_for("late", friday_night, calendar) == "2026-11-23 22:30:00"
+    # 份额链允许周六凌晨；周日跳过。
+    assert scheduler.next_run_for("shares", now, calendar) == "2026-11-21 00:20:00"
+    saturday = datetime(2026, 11, 21, 1, 0)  # noqa: DTZ001
+    assert scheduler.next_run_for("shares", saturday, calendar) == "2026-11-23 00:20:00"
+
+
 def test_tick_yields_to_running_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
     """一键准备运行期间自动链让路; 结束后同一槽位仍会补跑。"""
     from ops import bootstrap

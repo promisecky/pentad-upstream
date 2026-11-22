@@ -58,8 +58,10 @@ function reasonBlock(overview: StrategyOverview, id: StrategyIdKey) {
     return '沪深300 在 MA250 下方：年线限制不执行买入，现金 100%，今日/本段收益记 0。';
   }
   if (state.state === 'defense') {
-    const trigger = state.reason?.startsWith('defense_trigger=') ? state.reason.split('=')[1] : null;
-    return `breadth60 低于 30% 且沪深300 在 MA250 下方：${trigger ?? '—'} 收盘触发，锁到节点 ${state.node_date ?? '—'}；防御期 40% 动态权益 + 60% 国债。`;
+    const trigger = state.reason?.startsWith('defense_trigger=') || state.reason?.startsWith('defense_node=')
+      ? state.reason.split('=')[1]
+      : null;
+    return `breadth60 低于 30% 且沪深300 在 MA250 下方：${trigger ?? '—'} 收盘触发；防御期 40% 动态权益 + 60% 国债。下一复核节点 ${strategy.action?.next_node ?? '—'}。`;
   }
   if (id === 'gated') return '沪深300 在 MA250 上方：沿用原始策略 top5。';
   if (id === 'defense') return '未同时满足 breadth60<30% 与 MA250 下方：正常沿用原始策略 top5。';
@@ -91,8 +93,8 @@ export default function StrategyDetailDrawer({
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Typography.Paragraph style={{ marginBottom: 0 }}>{reasonBlock(overview, id)}</Typography.Paragraph>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            状态生效 {strategy.state.date} · 决策节点 {strategy.state.node_date ?? '—'} · 累计净值截至{' '}
-            {strategy.nav_as_of ?? '—'}
+            状态生效 {strategy.state.date} · 决策节点 {strategy.state.node_date ?? '—'} · 历史累计{' '}
+            {strategy.latest_nav ? fmtPct(strategy.latest_nav.nav - 1, 1) : '—'}（截至 {strategy.nav_as_of ?? '—'}）
           </Typography.Text>
           <Table
             size="small"

@@ -140,6 +140,14 @@ def backfill_nodes(conn: sqlite3.Connection) -> dict[str, int]:
                     action = "hold"
                 else:
                     continue
+                reason = states[strategy][1]
+                if (
+                    strategy == StrategyId.DEFENSE
+                    and node.get("defense_active")
+                    and node.get("trigger") != day
+                ):
+                    # 触发日之后的节点再平衡不是新触发，避免所有防御调仓都写成 defense_trigger。
+                    reason = "防御锁定 · 节点调仓"
                 trades.append(
                     {
                         "trade_date": day,
@@ -148,7 +156,7 @@ def backfill_nodes(conn: sqlite3.Connection) -> dict[str, int]:
                         "weight": after or None,
                         "price": _close(conn, code, day),
                         # 用该策略自己的 reason; 不能复用 states 循环残留的最后一个 state。
-                        "reason": states[strategy][1],
+                        "reason": reason,
                     }
                 )
             trades_n += strategy_store.replace_trades(conn, strategy.value, day, trades)

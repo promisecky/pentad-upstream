@@ -1,8 +1,9 @@
-import { Alert, Card, Col, Row, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Col, Row, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type {
+  StrategyHoldingPnl,
   StrategyIdKey,
   StrategyLedgerDay,
   StrategyLedgerSegment,
@@ -37,28 +38,83 @@ function HoldingList({
   rows,
   limit = 6,
   empty = '现金',
+  pnlMap,
+  showContribution = false,
 }: {
   rows: Array<{ code: string; name?: string | null; weight: number }>;
   limit?: number;
   empty?: string;
+  pnlMap?: Map<string, StrategyHoldingPnl>;
+  showContribution?: boolean;
 }) {
   if (!rows.length) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>{empty}</Typography.Text>;
   return (
     <Space direction="vertical" size={1} style={{ width: '100%' }}>
-      {rows.slice(0, limit).map((row) => (
-        <div key={row.code} style={{ display: 'flex', gap: 4, alignItems: 'baseline', fontSize: 12, minWidth: 0 }}>
-          <span style={{ fontFamily: 'monospace' }}>{row.code}</span>
-          <Tooltip title={`${row.name ?? row.code} · ${fmtPct(row.weight, 1)}`}>
-            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {row.name ?? '—'}
-            </span>
-          </Tooltip>
-          <span style={{ color: '#8c8c8c' }}>{fmtPct(row.weight, 0)}</span>
-        </div>
-      ))}
+      {rows.slice(0, limit).map((row) => {
+        const pnl = pnlMap?.get(row.code);
+        return (
+          <div key={row.code} style={{ display: 'flex', gap: 4, alignItems: 'baseline', fontSize: 12, minWidth: 0 }}>
+            <span style={{ fontFamily: 'monospace' }}>{row.code}</span>
+            <Tooltip title={`${row.name ?? row.code} · ${fmtPct(row.weight, 1)}`}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {row.name ?? '—'}
+              </span>
+            </Tooltip>
+            <span style={{ color: '#8c8c8c', width: 32, textAlign: 'right' }}>{fmtPct(row.weight, 0)}</span>
+            {pnl?.return != null && (
+              <Tooltip
+                title={`ETF区间 ${fmtSignedPct(pnl.return)} · 日均权重 ${fmtPct(pnl.weight, 1)} · 贡献（日权重×日涨跌）${fmtSignedPct(pnl.contribution)}`}
+              >
+                <span style={{ color: returnColor(pnl.return), width: 52, textAlign: 'right' }}>
+                  {fmtSignedPct(pnl.return)}
+                </span>
+              </Tooltip>
+            )}
+            {showContribution && pnl?.contribution != null && (
+              <span style={{ color: returnColor(pnl.contribution), width: 52, textAlign: 'right' }}>
+                {fmtSignedPct(pnl.contribution)}
+              </span>
+            )}
+          </div>
+        );
+      })}
       {rows.length > limit && (
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>另有 {rows.length - limit} 只</Typography.Text>
       )}
+    </Space>
+  );
+}
+
+function pnlMapOf(cell: StrategyPeriodCell): Map<string, StrategyHoldingPnl> {
+  return new Map(cell.holdings_pnl.map((row) => [row.code, row]));
+}
+
+function HoldingPnlList({ rows }: { rows: StrategyHoldingPnl[] }) {
+  if (!rows.length) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>本期没有持仓</Typography.Text>;
+  const statusLabel: Record<StrategyHoldingPnl['status'], string> = {
+    held: '持有中',
+    bought: '本期买入',
+    sold: '已卖出',
+  };
+  return (
+    <Space direction="vertical" size={0} style={{ width: '100%' }}>
+      {rows.map((row) => (
+        <div key={row.code} style={{ borderTop: '1px solid #f0f0f0', padding: '5px 0', width: '100%' }}>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
+            <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{row.code}</span>
+            <Tooltip title={row.name ?? row.code}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
+                {row.name ?? '—'}
+              </span>
+            </Tooltip>
+            <span style={{ color: returnColor(row.return), fontSize: 12 }}>{fmtSignedPct(row.return)}</span>
+          </div>
+          <div style={{ fontSize: 11, color: '#8c8c8c' }}>
+            {statusLabel[row.status]} · 日均权重 {fmtPct(row.weight, 0)} · 持有 {row.days} 天 ·{' '}
+            {row.start_date ?? '—'} → {row.end_date ?? '—'} · 贡献 {fmtSignedPct(row.contribution)}
+          </div>
+        </div>
+      ))}
     </Space>
   );
 }
@@ -69,6 +125,8 @@ function reasonLabel(reason?: string | null): string {
   if (reason === '5日节点') return '5日节点';
   if (reason.startsWith('defense_trigger=')) return `防御触发 ${reason.split('=')[1]}`;
   if (reason === 'defense_trigger') return '防御触发';
+  if (reason.startsWith('defense_node=')) return '防御锁定 · 节点调仓';
+  if (reason === 'defense_node') return '防御锁定 · 节点调仓';
   if (reason === 'defense_recover') return '恢复原始';
   if (reason === 'ma250_above') return '年线上方沿用原始';
   if (reason === 'ma250_below_cash') return '年线下方空仓';
@@ -146,6 +204,12 @@ function TradesTable({ trades, compact = false }: { trades: StrategyLedgerTrade[
 function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
   if (!cell) return <Typography.Text type="secondary">—</Typography.Text>;
   const changes = cell.state_changes;
+  const sortedPnl = [...cell.holdings_pnl].sort(
+    (a, b) => (b.contribution ?? -Infinity) - (a.contribution ?? -Infinity),
+  );
+  const best = sortedPnl[0];
+  const worst = sortedPnl[sortedPnl.length - 1];
+  const soldCount = cell.holdings_pnl.filter((row) => row.status === 'sold').length;
   return (
     <Space direction="vertical" size={2} style={{ width: '100%' }}>
       <div style={{ fontSize: 11 }}>
@@ -165,8 +229,22 @@ function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
       <span style={{ color: returnColor(cell.return), fontWeight: 600 }}>{fmtSignedPct(cell.return)}</span>
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
         买 {cell.buy_count} 笔 / 卖 {cell.sell_count} 笔 · 换手 {fmtPct(cell.turnover, 0)}
+        {soldCount > 0 ? ` · 已卖出 ${soldCount} 只` : ''}
       </Typography.Text>
-      <HoldingList rows={cell.holdings_end} limit={6} />
+      {best && worst && best.code !== worst.code && (
+        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+          贡献最佳 {best.code} {fmtSignedPct(best.contribution)} · 贡献最差 {worst.code}{' '}
+          {fmtSignedPct(worst.contribution)}
+        </Typography.Text>
+      )}
+      <Typography.Text type="secondary" style={{ fontSize: 11 }}>期末持仓</Typography.Text>
+      <div style={{ display: 'flex', gap: 4, fontSize: 10, color: '#8c8c8c' }}>
+        <span style={{ flex: 1 }}>代码 / 名称</span>
+        <span style={{ width: 32, textAlign: 'right' }}>权重</span>
+        <span style={{ width: 52, textAlign: 'right' }}>ETF涨跌</span>
+        <span style={{ width: 52, textAlign: 'right' }}>贡献</span>
+      </div>
+      <HoldingList rows={cell.holdings_end} limit={6} pnlMap={pnlMapOf(cell)} showContribution />
     </Space>
   );
 }
@@ -207,6 +285,7 @@ function TradeTimeline({ trades }: { trades: StrategyLedgerTrade[] }) {
 }
 
 function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: StrategyIdKey }) {
+  const [showTrades, setShowTrades] = useState(false);
   if (!cell) {
     return (
       <div>
@@ -215,6 +294,9 @@ function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: 
       </div>
     );
   }
+  const pnlRows = [...cell.holdings_pnl].sort(
+    (a, b) => (b.contribution ?? -Infinity) - (a.contribution ?? -Infinity),
+  );
   return (
     <div style={{ height: '100%' }}>
       <Space size={6} wrap style={{ marginBottom: 4 }}>
@@ -229,11 +311,25 @@ function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: 
         {cell.start} → {cell.end} · 期初 {cell.holdings_start.length} 只 · 期末 {cell.holdings_end.length} 只 ·
         买 {cell.buy_count} / 卖 {cell.sell_count}
       </Typography.Text>
-      <Typography.Text type="secondary" style={{ fontSize: 11 }}>期末持仓</Typography.Text>
-      <HoldingList rows={cell.holdings_end} limit={5} />
-      <div style={{ marginTop: 6 }}>
-        <TradeTimeline trades={cell.trades} />
-      </div>
+      <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
+        本期持仓盈亏（含已卖出）
+      </Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 2 }}>
+        贡献 = Σ(每日开盘权重 × ETF当日涨跌)，来自逐日持仓；ETF区间为持有期间复利，日均权重为持有日权重均值。
+      </Typography.Text>
+      <HoldingPnlList rows={pnlRows} />
+      <Space size={8} wrap style={{ marginTop: 8, fontSize: 11 }}>
+        <Typography.Text type="secondary">官方净值 {fmtSignedPct(cell.return)}</Typography.Text>
+        <Typography.Text type="secondary">持仓贡献合计 {fmtSignedPct(cell.contribution_sum)}</Typography.Text>
+        <Typography.Text type="secondary">差异 {fmtSignedPct(cell.contribution_gap)}</Typography.Text>
+      </Space>
+      <Typography.Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 4 }}>
+        差异来自现金、权重变化、换手成本与官方净值口径，不能强行相加。
+      </Typography.Text>
+      <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setShowTrades((value) => !value)}>
+        {showTrades ? '收起逐笔成交' : `查看逐笔成交（${cell.trades.length} 笔）`}
+      </Button>
+      {showTrades && <TradeTimeline trades={cell.trades} />}
     </div>
   );
 }

@@ -31,7 +31,7 @@ function details(row: DefenseCandidate) {
         <span>Beta：{fmtNum(row.beta, 2)}</span>
         <span>60日波动：{fmtPct(row.vol, 1)}</span>
         <span>最大相关：{fmtNum(row.corr_max, 2)}</span>
-        <span>20日均额：{fmtNum(row.amount_yi, 2)} 亿</span>
+        <span>最新成交额：{fmtNum(row.amount_yi, 2)} 亿</span>
         <span>120日回撤：{fmtPct(row.dd120, 1)}</span>
         <span>状态：{row.status}</span>
       </Space>

@@ -1,15 +1,19 @@
-import { Alert, Card, Col, Row, Space, Statistic, Steps, Tag, Typography } from 'antd';
+import { Alert, Card, Col, Row, Space, Statistic, Steps, Tabs, Tag, Typography } from 'antd';
+import { useSearchParams } from 'react-router-dom';
 import FactorPanel from '../components/daily/FactorPanel';
+import BreadthGuide from '../components/factors/BreadthGuide';
+import DefenseScreeningGuide from '../components/factors/DefenseScreeningGuide';
+import { useDefenseBasket } from '../hooks/useDailyPick';
 
 const PIPELINE = [
   { title: '取数', description: '取数 ≤ 信号日 T 的日K、份额与指数' },
   { title: '漏斗', description: '指数型股票 → A股 → ≥62根K线 → 有份额 → 规模≥2亿' },
   { title: '评分', description: '启用因子当日截面 rank_z 加权求和' },
   { title: '换仓', description: '每 5 个交易日一个节点；前 15 名内继续持有' },
-  { title: '结算', description: '周四收盘卖、周五开盘买卖，日度按 T+1 收盘跟踪' },
+  { title: '结算', description: '研究回测：周四收盘卖、周五开盘买；账本：决策日收盘再平衡' },
 ];
 
-export default function FactorGuide() {
+function CoreFactorContent() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card size="small">
@@ -52,6 +56,10 @@ export default function FactorGuide() {
           <Typography.Text type="secondary">
             已持有名字只要仍在预备排名前 15，就继续留在缓冲带；空位按当日排名补足。缓冲带是为了降低换手，不是每天追最强 5 只。
           </Typography.Text>
+          <Typography.Text type="secondary">
+            口径提示：研究回测按“周四收盘卖、周五开盘买”结算；实盘交易账本按决策日收盘同时再平衡。
+            两者在换仓日可能有差异，交易记录页展示的是后者。
+          </Typography.Text>
         </Space>
       </Card>
 
@@ -69,7 +77,7 @@ export default function FactorGuide() {
         }
       />
 
-      <Card size="small" title="防御因子（策略+防御专用）">
+      <Card size="small" title="防御因子（策略+防御专用，摘要）">
         <Row gutter={[24, 12]}>
           <Col xs={24} lg={12}>
             <Typography.Title level={5}>先过硬底线</Typography.Title>
@@ -79,8 +87,8 @@ export default function FactorGuide() {
             <Space direction="vertical" size={4}>
               <Typography.Text>· 60 日下跌捕获 &lt; 1：跌的时候要比沪深300 少跌</Typography.Text>
               <Typography.Text>· 60 日 Beta &lt; 1：不能比宽基更敏感</Typography.Text>
-              <Typography.Text>· 20 日均额 ≥ 5000 万：要有可交易流动性</Typography.Text>
-              <Typography.Text>· 排除宽基/QDII/港股/商品/债券</Typography.Text>
+              <Typography.Text>· 最新成交额 ≥ 5000 万：要有可交易流动性（当前取最新日，不是 20 日均额）</Typography.Text>
+              <Typography.Text>· 排除 QDII/港股/海外/商品/黄金/债券；宽基不按名字排除</Typography.Text>
             </Space>
           </Col>
           <Col xs={24} lg={12}>
@@ -96,24 +104,59 @@ export default function FactorGuide() {
             </Typography.Text>
           </Col>
         </Row>
-        <div style={{ marginTop: 12 }}>
-          <Typography.Text strong>举个当前例子：</Typography.Text>
-          <Space size={[6, 6]} wrap style={{ marginTop: 6 }}>
-            <Tag>515300 300红利低波</Tag>
-            <Tag>下跌捕获 -0.52</Tag>
-            <Tag>Beta -0.37</Tag>
-            <Tag>60日波动 11.9%</Tag>
-            <Tag>防御分 0.79</Tag>
-            <Tag color="green">原始排名第 1，入选</Tag>
-          </Space>
-          <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
-            最终还要做相关性去重：如果第 2 名与已选标的的 120 日相关性 &gt; 0.80，就跳过，所以最终 top3
-            不一定是原始防御分的前三名。权重按 1/60日波动分配，防御期总权益 40%，国债 60%。
-          </Typography.Paragraph>
-        </div>
+        <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
+          完整筛选链路、相关性去重和当前实时候选见上方「防御 ETF 筛选」标签页；这里只保留摘要。
+        </Typography.Paragraph>
       </Card>
 
       <FactorPanel />
+    </Space>
+  );
+}
+
+/** 因子说明：核心因子、breadth60、防御 ETF 筛选三页。 */
+export default function FactorGuide() {
+  const [params, setParams] = useSearchParams();
+  const raw = params.get('tab');
+  const tab = raw === 'breadth60' || raw === 'defense' ? raw : 'factors';
+  const defense = useDefenseBasket();
+
+  const setTab = (key: string) => {
+    const next = new URLSearchParams(params);
+    if (key === 'factors') next.delete('tab');
+    else next.set('tab', key);
+    setParams(next, { replace: true });
+  };
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card size="small">
+        <Space direction="vertical" size={4} style={{ width: '100%' }}>
+          <Typography.Title level={4} style={{ margin: 0 }}>因子与规则说明</Typography.Title>
+          <Typography.Text type="secondary">
+            核心因子与换仓规则 · breadth60 市场宽度 · 防御 ETF 筛选
+          </Typography.Text>
+        </Space>
+      </Card>
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          { key: 'factors', label: '核心因子与系统', children: <CoreFactorContent /> },
+          {
+            key: 'breadth60',
+            label: 'breadth60 市场宽度',
+            children: <BreadthGuide data={defense.data} loading={defense.isLoading} error={defense.error} />,
+          },
+          {
+            key: 'defense',
+            label: '防御 ETF 筛选',
+            children: (
+              <DefenseScreeningGuide data={defense.data} loading={defense.isLoading} error={defense.error} />
+            ),
+          },
+        ]}
+      />
     </Space>
   );
 }

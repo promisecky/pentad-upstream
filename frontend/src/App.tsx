@@ -1,4 +1,5 @@
-import { Layout, Space, Typography } from 'antd';
+import { DownOutlined } from '@ant-design/icons';
+import { Dropdown, Layout, Space, Typography } from 'antd';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import StrategyExecution, { type StrategyView } from './pages/StrategyExecution';
 import EtfDetail from './pages/EtfDetail';
@@ -6,21 +7,28 @@ import EtfList from './pages/EtfList';
 import Home from './pages/Home';
 import FactorGuide from './pages/FactorGuide';
 import Jobs from './pages/Jobs';
+import Schedules from './pages/Schedules';
 
 const { Header, Content } = Layout;
 
 const NAV_ITEMS = [
   { to: '/', label: '首页', match: (path: string) => path === '/' },
   { to: '/strategy/today', label: '策略', match: (path: string) => path.startsWith('/strategy') || path === '/daily' },
+  { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
+];
+
+const OPS_ITEMS = [
   { to: '/etfs', label: '标的清单', match: (path: string) => path === '/etfs' || path.startsWith('/etf/') },
   { to: '/jobs', label: '数据任务', match: (path: string) => path === '/jobs' },
-  { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
+  { to: '/schedules', label: '定时任务', match: (path: string) => path === '/schedules' },
 ];
 
 const ACTIVE_STYLE = { color: '#1677ff', fontWeight: 600 };
 
 function HeaderNav() {
   const { pathname } = useLocation();
+  const opsActive = OPS_ITEMS.some((item) => item.match(pathname));
+  const currentOps = OPS_ITEMS.find((item) => item.match(pathname));
   return (
     <Space size={16}>
       {NAV_ITEMS.map((item) => (
@@ -28,6 +36,21 @@ function HeaderNav() {
           {item.label}
         </Link>
       ))}
+      <Dropdown
+        trigger={['click']}
+        placement="bottomLeft"
+        menu={{
+          selectedKeys: currentOps ? [currentOps.to] : [],
+          items: OPS_ITEMS.map((item) => ({
+            key: item.to,
+            label: <Link to={item.to}>{item.label}</Link>,
+          })),
+        }}
+      >
+        <span style={{ cursor: 'pointer', ...(opsActive ? ACTIVE_STYLE : {}) }}>
+          运维 <DownOutlined style={{ fontSize: 10 }} />
+        </span>
+      </Dropdown>
     </Space>
   );
 }
@@ -85,6 +108,7 @@ export default function App() {
           <Route path="/strategy/:view" element={<StrategyRoute />} />
           <Route path="/daily" element={<LegacyDailyRedirect />} />
           <Route path="/jobs" element={<Jobs />} />
+          <Route path="/schedules" element={<Schedules />} />
           <Route path="/factors" element={<FactorGuide />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

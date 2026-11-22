@@ -5,13 +5,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from data.store import calendar_repo
+from data.store.database import get_conn
 from ops import bootstrap, jobs, scheduler
 from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
+from services.scoring.core import rebalance
 
 router = APIRouter(prefix="/api/data", tags=["data"])
 
@@ -29,6 +33,74 @@ def _work(name: str) -> WorkFn:
         return jobs.run_job(name, on_progress=progress)
 
     return run
+
+
+_SLOT_IDS = {slot for slot, _ in scheduler.RUN_SLOTS}
+
+
+def _task_state(task_id: str, status: dict[str, Any], today: str) -> tuple[str, str | None]:
+    """把调度器全局状态映射到单个任务：只有当前槽位显示 running/failed/skipped。"""
+    running_slot = status.get("slot")
+    state = status.get("state")
+    if task_id == "tick":
+        # 心跳本身没有阶段；阶段属于当前正在执行的槽位，避免把 shares 的阶段挂到 tick 上。
+        return ("running" if state == "running" else "idle", None)
+    if task_id in _SLOT_IDS:
+        if running_slot == task_id and state == "running":
+            return "running", status.get("stage")
+        if (status.get("done") or {}).get(task_id) == today:
+            return "done", None
+        if running_slot == task_id and state in ("failed", "skipped"):
+            return str(state), status.get("detail")
+        return "idle", None
+    return "event", None
+
+
+def _core_cycle_run(now: datetime, calendar: list[str]) -> tuple[str | None, str | None]:
+    """每 5 个交易日节点：返回（上次节点, 下次节点 18:30）。
+
+    节点日当天 18:30 前，把当天算作下一次执行；收盘后则指向下一个节点。
+    """
+    conn = get_conn()
+    last_bar = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    if not last_bar:
+        return None, None
+    nodes = rebalance.rebalance_nodes(calendar, end=last_bar)
+    if not nodes:
+        return None, None
+    latest = nodes[-1]
+    today = now.strftime("%Y-%m-%d")
+    if latest == today and (now.hour, now.minute) < (18, 30):
+        return (nodes[-2] if len(nodes) > 1 else None), f"{today} 18:30:00"
+    nxt = rebalance.next_rebalance(calendar, latest)
+    return latest, (f"{nxt} 18:30:00" if nxt else None)
+
+
+def build_schedules(now: datetime | None = None) -> dict[str, Any]:
+    """定时任务页：静态执行逻辑 + 下次执行时间 + 当前调度状态。"""
+    now = now or datetime.now()
+    status = scheduler.status()
+    calendar = calendar_repo.all_dates()
+    today = now.strftime("%Y-%m-%d")
+    tasks: list[dict[str, Any]] = []
+    for spec in scheduler.specs():
+        task = dict(spec)
+        task_id = str(task["id"])
+        state, detail = _task_state(task_id, status, today)
+        task["state"] = state
+        task["state_detail"] = detail
+        task["next_run"] = scheduler.next_run_for(task_id, now, calendar)
+        task["last_done"] = (status.get("done") or {}).get(task_id)
+        if task_id == "tick":
+            task["last_done"] = status.get("last_tick_at")
+        if task_id == "core_cycle":
+            task["last_done"], task["next_run"] = _core_cycle_run(now, calendar)
+        tasks.append(task)
+    return {
+        "server_now": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "tasks": tasks,
+        "scheduler": status,
+    }
 
 
 @router.post("/jobs")
@@ -53,6 +125,12 @@ def list_jobs() -> dict[str, dict[str, Any]]:
 def scheduler_status() -> dict[str, Any]:
     """收盘自动刷新链的状态: 当前阶段、今晚完成的槽位与下次执行时间。"""
     return scheduler.status()
+
+
+@router.get("/schedules")
+def schedules() -> dict[str, Any]:
+    """定时任务页: 全部后台任务的定义、执行逻辑、影响数据与倒计时。"""
+    return build_schedules()
 
 
 @router.post("/bootstrap")

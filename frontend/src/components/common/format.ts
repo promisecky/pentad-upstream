@@ -1,12 +1,14 @@
 export function fmtPct(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  return `${(value * 100).toFixed(digits)}%`;
+  const rounded = Number((value * 100).toFixed(digits));
+  return `${rounded.toFixed(digits)}%`;
 }
 
 export function fmtSignedPct(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  const sign = value > 0 ? '+' : '';
-  return `${sign}${(value * 100).toFixed(digits)}%`;
+  const rounded = Number((value * 100).toFixed(digits));
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toFixed(digits)}%`;
 }
 
 export function fmtNum(value: number | null | undefined, digits = 2): string {

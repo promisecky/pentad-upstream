@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchBootstrap, fetchJobs, fetchScheduler, startBootstrap, startJob } from '../api/client';
+import { fetchBootstrap, fetchJobs, fetchScheduler, fetchSchedules, startBootstrap, startJob } from '../api/client';
 
 export function useJobs() {
   return useQuery({
@@ -14,6 +14,15 @@ export function useSchedulerStatus() {
     queryKey: ['scheduler'],
     queryFn: fetchScheduler,
     refetchInterval: 5000,
+  });
+}
+
+/** 定时任务页：静态定义 + 下次执行/当前状态；倒计时在页面内按秒递减。 */
+export function useSchedules() {
+  return useQuery({
+    queryKey: ['schedules'],
+    queryFn: fetchSchedules,
+    refetchInterval: 15000,
   });
 }
 

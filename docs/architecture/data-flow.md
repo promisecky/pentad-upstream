@@ -124,6 +124,10 @@ strategy_id, signal_date, state, target_weights, entry_date, reason
   中证指数晚发布时补算
 ```
 
+定时任务页 `/schedules` 读取 `/api/data/schedules`：任务定义/执行步骤/影响表来自
+`ops/scheduler.SCHEDULE_SPECS`，`next_run` 由 `scheduler.next_run_for` 按交易日历计算；
+每 5 个交易日节点是策略节奏，由收盘链/份额链检测，不是独立定时器。
+
 ## 6. 迁移原则
 
 1. **新表先写、旧表双读**：不直接删旧字段。

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from data.store.database import get_conn
 from ops import strategy_ledger, strategy_sync
 from pages.strategy import router
@@ -186,6 +188,12 @@ def test_ledger_weekly_summary_aggregates_all_strategies_from_daily_rows() -> No
     assert core["buy_count"] == 2
     assert any(period["strategies"]["core"]["return"] is not None for period in data["periods"])
 
+    period = next(p for p in data["periods"] if p["start"] == "2024-01-09")
+    pnl = {row["code"]: row for row in period["strategies"]["core"]["holdings_pnl"]}
+    assert pnl["510300"]["return"] == pytest.approx(0.1)
+    assert pnl["510500"]["status"] == "sold"
+    assert pnl["510500"]["return"] == pytest.approx(-0.05)
+
 
 def test_overview_exposes_daily_position_and_action() -> None:
     conn = get_conn()
@@ -197,6 +205,11 @@ def test_overview_exposes_daily_position_and_action() -> None:
     assert core["state"]["date"] == "2024-01-23"
     assert [h["code"] for h in core["holdings"]] == ["510300"]
     assert core["holdings"][0]["node_rank"] == 1
+    # 今日页只讲本段：起点是最近决策节点，且持仓必须给出今日贡献。
+    assert core["segment_start"] == "2024-01-16"
+    assert core["segment_days"] == 1
+    assert core["holdings"][0]["day_contribution"] == pytest.approx(0.1)
+    assert sum(h["day_contribution"] for h in core["holdings"]) == pytest.approx(core["day_return"])
     assert core["action"]["code"] == "hold"
     assert core["action"]["next_check"] == "2024-01-23"
     assert core["action"]["next_node"] is None

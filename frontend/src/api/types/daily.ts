@@ -417,11 +417,17 @@ export interface StrategyEntityToday {
   holdings: Array<StrategyEntityHolding & {
     last_price: number | null;
     day_return: number | null;
+    /** 该持仓今日对策略收益的贡献；同一分母，各项之和等于策略 day_return。 */
+    day_contribution?: number | null;
     node_return: number | null;
     entry_return?: number | null;
   }>;
   day_return: number | null;
   node_return: number | null;
+  /** 本段收益起点：最近决策节点收盘。 */
+  segment_start?: string | null;
+  /** 起点后已运行的交易日数；0 表示决策日收盘建仓。 */
+  segment_days?: number | null;
   latest_nav: { date: string; nav: number } | null;
   nav_as_of?: string | null;
   action?: StrategyAction;
@@ -493,6 +499,22 @@ export interface StrategyLedger {
   segments: StrategyLedgerSegment[];
 }
 
+export interface StrategyHoldingPnl {
+  code: string;
+  name?: string | null;
+  /** 持有期间每日权重的均值。 */
+  weight: number;
+  /** 实际参与计算的有效持有天数。 */
+  days: number;
+  status: 'held' | 'bought' | 'sold';
+  start_date: string | null;
+  start_price: number | null;
+  end_date: string | null;
+  end_price: number | null;
+  return: number | null;
+  contribution: number | null;
+}
+
 export interface StrategyPeriodCell {
   key: string;
   label: string;
@@ -509,6 +531,11 @@ export interface StrategyPeriodCell {
   return: number | null;
   holdings_start: StrategyLedgerPosition[];
   holdings_end: StrategyLedgerPosition[];
+  /** 周/月内触碰过的每只标的的区间收益与近似贡献。 */
+  holdings_pnl: StrategyHoldingPnl[];
+  /** 持仓贡献合计（近似）与官方净值的差异。 */
+  contribution_sum: number;
+  contribution_gap: number | null;
   trades: StrategyLedgerTrade[];
   trade_count: number;
   buy_count: number;
