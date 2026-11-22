@@ -63,9 +63,14 @@ def run_defense(
     core_by_node: dict[str, list[Holding]],
     defense_by_node: dict[str, list[Holding]],
     prices: dict[str, dict[str, float]],
+    defense_by_day: dict[str, list[Holding]] | None = None,
     cost: float = 0.0,
 ) -> ExecutionResult:
-    """按日推进持仓；返回真实段落与净值，供节点/历史展示对账。"""
+    """按日推进持仓；返回真实段落与净值，供节点/历史展示对账。
+
+    defense_by_day 是周中触发日的防御篮子（只能用触发日及之前的数据算出）。
+    缺失时不能回退到“下一节点”的篮子，否则会把未来选股用到触发日。
+    """
     if not dates:
         return ExecutionResult([], [])
     state = StrategyStateKind.NORMAL
@@ -91,8 +96,10 @@ def run_defense(
         if state_value == StrategyStateKind.DEFENSE:
             if day in defense_by_node:
                 return defense_by_node[day]
-            later = sorted(d for d in defense_by_node if d >= day)
-            return defense_by_node[later[0]] if later else []
+            # 周中触发: 只允许用触发日当天的篮子; 没有就空仓, 绝不借用下一节点。
+            if defense_by_day is not None:
+                return defense_by_day.get(day, [])
+            return []
         return core_by_node.get(day, [])
 
     for i, day in enumerate(dates):

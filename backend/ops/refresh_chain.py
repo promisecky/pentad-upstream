@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from data.store.database import get_conn
-from ops import core_backfill
+from ops import core_backfill, strategy_sync
 from ops import jobs as raw_jobs
 from pages.daily.review import attribution, build
 from pages.daily.screen import cache
@@ -143,6 +143,12 @@ def _warm_screen(conn: Any, day: str, report: Report) -> None:
         report("screen", f"预热失败({e}), 页面首次打开时重算")
 
 
+def _refresh_strategy_layer(conn: Any, report: Report) -> None:
+    """节点/日度记录落库后刷新 L2 宏观与 L3 策略读模型, 保证三个 tab 同一事实源。"""
+    report("strategy", "同步宏观与三策略实体")
+    strategy_sync.sync_all(conn)
+
+
 def close_chain(report: Report) -> dict[str, Any]:
     """收盘主链: 行情/指数/份额 → 节点 → 日度记录; 未到收盘/未发布时提前结束。
 
@@ -198,6 +204,7 @@ def close_chain(report: Report) -> dict[str, Any]:
 
     record_days = _rebuild_records(conn, calendar, last_bar, report)
     _warm_screen(conn, last_bar, report)
+    _refresh_strategy_layer(conn, report)
     report(None, None)
     return {"last_bar": last_bar, "core_nodes": core_written, "record_days": record_days}
 
@@ -223,6 +230,7 @@ def shares_chain(report: Report) -> dict[str, Any]:
         nodes = 1
     record_days = _rebuild_records(conn, calendar, last_bar, report)
     _warm_screen(conn, last_bar, report)
+    _refresh_strategy_layer(conn, report)
     report(None, None)
     return {
         "last_bar": last_bar,

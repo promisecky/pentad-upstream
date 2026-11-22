@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
+import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
 from data.store.database import get_conn
@@ -266,6 +267,14 @@ def test_attribution_gate_keys_none_when_ma_not_warmed_up() -> None:
     assert data["overall"]["gate_on_days"] == 0
     assert data["overall"]["gate_off_days"] == 0
     assert data["overall"]["gated_cumulative"] is None
+
+
+def test_defense_breadth_excludes_treasury() -> None:
+    dates = pd.date_range("2024-01-01", periods=3)
+    close = pd.DataFrame({"A": [2.0, 2.0, 2.0], "B": [1.0, 1.0, 1.0], "511010": [3.0, 3.0, 3.0]}, index=dates)
+    ma60 = pd.DataFrame({"A": [1.0, 1.0, 1.0], "B": [2.0, 2.0, 2.0], "511010": [1.0, 1.0, 1.0]}, index=dates)
+    got = defense._breadth(close, ma60, {"A", "B"})
+    assert list(got) == [0.5, 0.5, 0.5], "国债 511010 不能进入 breadth60 的分子/分母"
 
 
 def test_defense_weights_sum_and_cap() -> None:

@@ -4,7 +4,11 @@ import {
   fetchStrategyNav,
   fetchStrategyNodes,
   fetchStrategyToday,
+  fetchStrategyOverview,
+  fetchStrategyCompare,
   fetchStrategyEvents,
+  fetchStrategyLedger,
+  fetchStrategyLedgerSummary,
   fetchStrategyTrades,
   fetchDefenseBasket,
   fetchDefenseHistory,
@@ -75,12 +79,21 @@ export function useRefreshDailyLive() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['daily', 'live'] });
       queryClient.invalidateQueries({ queryKey: ['daily', 'live-ranking'] });
+      queryClient.invalidateQueries({ queryKey: ['daily', 'defense'] });
+      queryClient.invalidateQueries({ queryKey: ['strategy', 'overview'] });
+      queryClient.invalidateQueries({ queryKey: ['quotes'] });
     },
   });
 }
 
-export function useDefenseBasket() {
-  return useQuery({ queryKey: ['daily', 'defense'], queryFn: fetchDefenseBasket, staleTime: 300000 });
+/** 防御篮子：今日页需要盘中更新时传 refetchInterval=60000；其他页面默认 5 分钟。 */
+export function useDefenseBasket(refetchInterval?: number) {
+  return useQuery({
+    queryKey: ['daily', 'defense'],
+    queryFn: fetchDefenseBasket,
+    staleTime: refetchInterval ?? 300000,
+    refetchInterval,
+  });
 }
 
 export function useDefenseHistory() {
@@ -178,6 +191,26 @@ export function useStrategyToday(strategy: string) {
   });
 }
 
+/** 三策略今日同屏总览: 一次请求同时拿到宏观、三套持仓/收益、下一节点。 */
+export function useStrategyOverview() {
+  return useQuery({
+    queryKey: ['strategy', 'overview'],
+    queryFn: fetchStrategyOverview,
+    staleTime: 60000,
+  });
+}
+
+/** 三策略 + 沪深300 同轴对比; start/end 变化时后端按区间重新归零。 */
+export function useStrategyCompare(start?: string, end?: string) {
+  return useQuery({
+    queryKey: ['strategy', 'compare', start ?? null, end ?? null],
+    queryFn: () => fetchStrategyCompare(start, end),
+    staleTime: 60000,
+    // 每日持仓/宏观是后加的载荷；进入页面时强制拿一次新契约，避免热更新后仍用旧缓存。
+    refetchOnMount: 'always',
+  });
+}
+
 export function useStrategyEvents(strategy: string) {
   return useQuery({
     queryKey: ['strategy', 'events', strategy],
@@ -192,5 +225,30 @@ export function useStrategyTrades(strategy: string, start?: string, end?: string
     queryKey: ['strategy', 'trades', strategy, start, end],
     queryFn: () => fetchStrategyTrades(strategy, start, end),
     staleTime: 300000,
+  });
+}
+
+/** 单策略日度账本：每日持仓 + 原子成交 + 决策段。 */
+export function useStrategyLedger(strategy: string, start?: string, end?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['strategy', 'ledger', strategy, start ?? null, end ?? null],
+    queryFn: () => fetchStrategyLedger(strategy, start, end),
+    staleTime: 120000,
+    enabled,
+  });
+}
+
+/** 周/月汇总：从三策略日度账本按同一周期键聚合。 */
+export function useStrategyLedgerSummary(
+  group: 'week' | 'month',
+  start?: string,
+  end?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['strategy', 'ledger', 'summary', group, start ?? null, end ?? null],
+    queryFn: () => fetchStrategyLedgerSummary(group, start, end),
+    staleTime: 120000,
+    enabled,
   });
 }

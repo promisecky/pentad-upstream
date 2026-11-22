@@ -29,7 +29,11 @@ _TABLES = (
     "strategy_state",
     "strategy_holding",
     "strategy_trade",
+    "strategy_event",
     "strategy_nav",
+    "strategy_state_daily",
+    "strategy_position_daily",
+    "strategy_trade_ledger",
 )
 
 

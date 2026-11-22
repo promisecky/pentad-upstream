@@ -1,0 +1,164 @@
+import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { useMemo } from 'react';
+import type { DailyRow, DailyScreenRow } from '../../api/types';
+import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
+
+function percentile(values: number[], q: number): number | null {
+  if (values.length === 0) return null;
+  const pos = (values.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return values[lo];
+  return values[lo] + (values[hi] - values[lo]) * (pos - lo);
+}
+
+interface LiveStats {
+  n: number;
+  up: number;
+  down: number;
+  flat: number;
+  median: number;
+  mean: number;
+  top: Array<{ code: string; name: string | null; pct: number }>;
+  bottom: Array<{ code: string; name: string | null; pct: number }>;
+}
+
+/** 市场温度：实时用全量排名行算涨跌家数/中位数；非实时用最近结算日的股票池均值/上涨占比。 */
+export default function MarketTemperature({
+  rows,
+  settled,
+  live,
+  loading,
+}: {
+  rows?: DailyScreenRow[];
+  settled?: DailyRow;
+  live: boolean;
+  loading?: boolean;
+}) {
+  const stats = useMemo<LiveStats | null>(() => {
+    const values = (rows ?? [])
+      .filter((row) => row.fund_type === '指数型-股票' && row.quote?.pct != null)
+      .map((row) => ({ code: row.code, name: row.name, pct: row.quote!.pct! }));
+    if (values.length === 0) return null;
+    const sorted = [...values].sort((a, b) => a.pct - b.pct);
+    const up = values.filter((v) => v.pct > 0).length;
+    const down = values.filter((v) => v.pct < 0).length;
+    return {
+      n: values.length,
+      up,
+      down,
+      flat: values.length - up - down,
+      median: percentile(sorted.map((v) => v.pct), 0.5) ?? 0,
+      mean: values.reduce((sum, v) => sum + v.pct, 0) / values.length,
+      top: [...values].sort((a, b) => b.pct - a.pct).slice(0, 3),
+      bottom: [...values].sort((a, b) => a.pct - b.pct).slice(0, 3),
+    };
+  }, [rows]);
+
+  const settledMean = settled?.universe_mean ?? null;
+  const settledHit = settled?.universe_hit ?? null;
+  const coreMean = settled?.core_mean ?? null;
+  const coreHit = settled?.core_hit ?? null;
+  const score = live ? stats?.median ?? null : settledMean;
+  const temperature = score == null ? '—' : score > 0.005 ? '偏热' : score < -0.005 ? '偏冷' : '中性';
+  const temperatureColor = score == null ? 'default' : score > 0.005 ? 'red' : score < -0.005 ? 'green' : 'default';
+
+  const titleExtra = live ? (
+    <Space size={8}>
+      <Tag color={temperatureColor}>{temperature}</Tag>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {stats ? `${stats.n} 只股票型 ETF · 盘中` : '等待实时排名'}
+      </Typography.Text>
+    </Space>
+  ) : (
+    <Space size={8}>
+      <Tag color={temperatureColor}>{temperature}</Tag>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {settled ? `最近结算 ${settled.signal_date} → ${settled.next_signal ?? '—'}` : '等待收盘结算'}
+      </Typography.Text>
+    </Space>
+  );
+
+  return (
+    <Card size="small" loading={loading && !stats && !settled} title="市场温度" extra={titleExtra}>
+      {live && stats ? (
+        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          <Row gutter={8}>
+            <Col span={6}>
+              <Statistic title="上涨" value={stats.up} suffix={`/ ${stats.n}`} valueStyle={{ color: '#cf1322', fontSize: 20 }} />
+            </Col>
+            <Col span={6}>
+              <Statistic title="下跌" value={stats.down} suffix={`/ ${stats.n}`} valueStyle={{ color: '#3f8600', fontSize: 20 }} />
+            </Col>
+            <Col span={6}>
+              <Statistic title="平盘" value={stats.flat} suffix={`/ ${stats.n}`} valueStyle={{ fontSize: 20 }} />
+            </Col>
+            <Col span={6}>
+              <Statistic
+                title="中位数"
+                value={fmtSignedPct(stats.median)}
+                valueStyle={{ color: returnColor(stats.median), fontSize: 20 }}
+              />
+            </Col>
+          </Row>
+          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: '#f0f0f0' }}>
+            <div style={{ width: `${(stats.up / stats.n) * 100}%`, background: '#cf1322' }} />
+            <div style={{ width: `${(stats.flat / stats.n) * 100}%`, background: '#d9d9d9' }} />
+            <div style={{ width: `${(stats.down / stats.n) * 100}%`, background: '#3f8600' }} />
+          </div>
+          <Space size={[6, 4]} wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>领涨</Typography.Text>
+            {stats.top.map((row) => (
+              <Tag key={row.code} color="red">
+                {row.code} {row.name ?? ''} {fmtSignedPct(row.pct)}
+              </Tag>
+            ))}
+            <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>领跌</Typography.Text>
+            {stats.bottom.map((row) => (
+              <Tag key={row.code} color="green">
+                {row.code} {row.name ?? ''} {fmtSignedPct(row.pct)}
+              </Tag>
+            ))}
+          </Space>
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            实时温度按全市场股票型 ETF 涨跌幅计算；排名批次 10 分钟一批，价格按 15 秒行情更新。
+          </Typography.Text>
+        </Space>
+      ) : settled ? (
+        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          <Row gutter={8}>
+            <Col span={6}>
+              <Statistic
+                title="股票池均值"
+                value={fmtSignedPct(settledMean)}
+                valueStyle={{ color: returnColor(settledMean), fontSize: 20 }}
+              />
+            </Col>
+            <Col span={6}>
+              <Statistic title="上涨占比" value={fmtPct(settledHit, 1)} valueStyle={{ fontSize: 20 }} />
+            </Col>
+            <Col span={6}>
+              <Statistic
+                title="核心持仓均值"
+                value={fmtSignedPct(coreMean)}
+                valueStyle={{ color: returnColor(coreMean), fontSize: 20 }}
+              />
+            </Col>
+            <Col span={6}>
+              <Statistic title="核心上涨占比" value={fmtPct(coreHit, 1)} valueStyle={{ fontSize: 20 }} />
+            </Col>
+          </Row>
+          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: '#f0f0f0' }}>
+            <div style={{ width: `${(settledHit ?? 0) * 100}%`, background: '#cf1322' }} />
+            <div style={{ width: `${(1 - (settledHit ?? 0)) * 100}%`, background: '#3f8600' }} />
+          </div>
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            收盘温度用最近结算日的股票池次日收益；上涨占比 = 次日收益为正的标的占比。盘中打开页面后会切换到实时温度。
+          </Typography.Text>
+        </Space>
+      ) : (
+        <Typography.Text type="secondary">暂无温度数据</Typography.Text>
+      )}
+    </Card>
+  );
+}

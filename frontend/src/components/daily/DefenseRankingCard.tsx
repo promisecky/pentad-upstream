@@ -1,0 +1,285 @@
+import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import type { DefenseBasket, DefenseCandidate, RealtimeQuote } from '../../api/types';
+import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
+
+function shortName(name?: string | null, max = 10) {
+  if (!name) return '';
+  return name.length > max ? `${name.slice(0, max)}…` : name;
+}
+
+function resultTag(row: DefenseCandidate) {
+  if (row.selected) return <Tag color="green">入选</Tag>;
+  if (row.status.startsWith('相关性')) {
+    return (
+      <Tooltip title={row.status}>
+        <Tag color="orange">相关 {fmtNum(row.corr_max, 2)}</Tag>
+      </Tooltip>
+    );
+  }
+  return <Tag>{row.status}</Tag>;
+}
+
+function details(row: DefenseCandidate) {
+  const parts = row.score_parts;
+  return (
+    <Space direction="vertical" size={6} style={{ fontSize: 12 }}>
+      <Space size={20} wrap>
+        <span>主题：{row.theme}</span>
+        <span>Beta：{fmtNum(row.beta, 2)}</span>
+        <span>60日波动：{fmtPct(row.vol, 1)}</span>
+        <span>最大相关：{fmtNum(row.corr_max, 2)}</span>
+        <span>20日均额：{fmtNum(row.amount_yi, 2)} 亿</span>
+        <span>120日回撤：{fmtPct(row.dd120, 1)}</span>
+        <span>状态：{row.status}</span>
+      </Space>
+      {parts && (
+        <Space size={16} wrap>
+          <Typography.Text type="secondary">防御分拆解（截面分，越高越好）：</Typography.Text>
+          <span>下跌捕获 {fmtNum(parts.down_capture, 2)}</span>
+          <span>下跌超额 {fmtNum(parts.down_excess, 2)}</span>
+          <span>Beta {fmtNum(parts.beta, 2)}</span>
+          <span>波动 {fmtNum(parts.vol, 2)}</span>
+          <span>回撤 {fmtNum(parts.dd120, 2)}</span>
+          <Typography.Text type="secondary">防御分 = 五项截面分均值</Typography.Text>
+        </Space>
+      )}
+    </Space>
+  );
+}
+
+/** 防御策略全量排名：硬底线后的候选全部可搜索/分页；盘中价格实时，指标按日频数据。 */
+export default function DefenseRankingCard({
+  data,
+  quotes,
+  currentHoldings,
+  currentState,
+  loading,
+  error,
+  onSelect,
+}: {
+  data?: DefenseBasket;
+  quotes?: Record<string, RealtimeQuote>;
+  currentHoldings?: Array<{ code: string; name: string | null; weight: number }>;
+  currentState?: 'normal' | 'cash' | 'defense' | null;
+  loading: boolean;
+  error: unknown;
+  onSelect: (code: string) => void;
+}) {
+  const [keyword, setKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const filtered = useMemo(() => {
+    const rows = data?.ranking ?? [];
+    const text = keyword.trim().toLowerCase();
+    if (!text) return rows;
+    return rows.filter((row) => `${row.code} ${row.name ?? ''} ${row.theme}`.toLowerCase().includes(text));
+  }, [data, keyword]);
+  const currentEquity = (currentHoldings ?? []).filter((row) => row.code !== '511010');
+  const currentCodes = new Set(currentEquity.map((row) => row.code));
+  const selectedCodes = new Set((data?.ranking ?? []).filter((row) => row.selected).map((row) => row.code));
+  const previewIn = (data?.ranking ?? []).filter((row) => row.selected && !currentCodes.has(row.code));
+  const previewOut = currentEquity.filter((row) => !selectedCodes.has(row.code));
+  const rankByCode = new Map((data?.ranking ?? []).map((row) => [row.code, row.rank]));
+
+  if (error) {
+    return <Alert type="error" showIcon message="防御策略排名加载失败" description={String(error)} />;
+  }
+
+  const columns: ColumnsType<DefenseCandidate> = [
+    { title: '排名', dataIndex: 'rank', width: 48, align: 'right' },
+    {
+      title: '标的',
+      width: 138,
+      render: (_, row) => (
+        <div>
+          <Link to={`/etf/${row.code}`}>{row.code}</Link>
+          <div style={{ fontSize: 11, color: '#8c8c8c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {row.name ?? row.code}
+          </div>
+        </div>
+      ),
+    },
+    { title: '防御分', dataIndex: 'score', width: 70, align: 'right', render: (v: number) => fmtNum(v, 3) },
+    {
+      title: '今日涨跌',
+      key: 'pct',
+      width: 76,
+      align: 'right',
+      render: (_, row) => {
+        const pct = quotes?.[row.code]?.pct ?? row.last_pct;
+        return <span style={{ color: returnColor(pct) }}>{fmtSignedPct(pct)}</span>;
+      },
+    },
+    {
+      title: (
+        <Tooltip title="下跌捕获 < 1 表示跌得比沪深300少；越小越抗跌。">
+          <span>下跌捕获</span>
+        </Tooltip>
+      ),
+      dataIndex: 'down_capture',
+      width: 78,
+      align: 'right',
+      render: (v: number) => fmtNum(v, 3),
+    },
+    {
+      title: (
+        <Tooltip title="下跌日相对沪深300的超额收益；正值表示跑赢。">
+          <span>下跌超额</span>
+        </Tooltip>
+      ),
+      dataIndex: 'down_excess',
+      width: 78,
+      align: 'right',
+      render: (v: number) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
+    },
+    { title: '结果', width: 96, render: (_, row) => resultTag(row) },
+  ];
+
+  return (
+    <Card
+      size="small"
+      title={
+        <Space size={8} wrap>
+          <span>防御策略排名</span>
+          <Tag color={data?.risk ? 'orange' : 'default'}>{data?.risk ? '防御中' : '未触发'}</Tag>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            全量候选
+          </Typography.Text>
+        </Space>
+      }
+      extra={
+        <Space size={8} wrap>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {data?.as_of ? `指标 ${data.as_of}` : '—'} · 候选 {data?.candidate_count ?? '—'} · 相关上限{' '}
+            {data?.corr_cap ?? '—'}
+          </Typography.Text>
+        </Space>
+      }
+    >
+      <Space size={6} wrap style={{ marginBottom: 8 }}>
+        <Input.Search
+          allowClear
+          size="small"
+          value={keyword}
+          placeholder="搜索代码/名称/主题"
+          style={{ width: 240 }}
+          onSearch={(value) => {
+            setKeyword(value);
+            setPage(1);
+          }}
+          onChange={(event) => {
+            setKeyword(event.target.value);
+            setPage(1);
+          }}
+        />
+        {keyword && (
+          <Button
+            size="small"
+            onClick={() => {
+              setKeyword('');
+              setPage(1);
+            }}
+          >
+            清除筛选
+          </Button>
+        )}
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {keyword ? `已按“${keyword}”筛选` : '支持全量搜索'}
+        </Typography.Text>
+      </Space>
+      <Space direction="vertical" size={4} style={{ width: '100%', marginBottom: 8 }}>
+        <Space size={[4, 4]} wrap>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前防御持仓</Typography.Text>
+          {currentState === 'defense' && currentEquity.length > 0 ? (
+            currentEquity.map((row) => {
+              const rank = rankByCode.get(row.code);
+              return (
+                <Tag key={row.code} color={selectedCodes.has(row.code) ? 'green' : 'orange'}>
+                  {row.code} {shortName(row.name)} {fmtPct(row.weight, 0)}
+                  {rank != null ? ` · #${rank}` : ''}
+                </Tag>
+              );
+            })
+          ) : (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {currentState === 'defense' ? '切换中 / 暂无权益' : '当前正常，未持有防御篮子'}
+            </Typography.Text>
+          )}
+          {currentState === 'defense' && <Tag color="orange">国债 60%</Tag>}
+        </Space>
+        <Space size={[4, 4]} wrap>
+          <Tooltip title="只按最新排名预览；防御触发后锁到下一节点，盘中不调仓。">
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>下一节点预览</Typography.Text>
+          </Tooltip>
+          {currentState !== 'defense' ? (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {data?.risk ? '风险成立：收盘确认后次日买入下方 top3 + 国债。' : '风险未成立，继续沿用原始策略。'}
+            </Typography.Text>
+          ) : !data?.risk ? (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>风险已解除，下一节点恢复原始策略。</Typography.Text>
+          ) : previewIn.length === 0 && previewOut.length === 0 ? (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前防御持仓与候选一致，下一节点预计不变。</Typography.Text>
+          ) : (
+            <>
+              {previewIn.length > 0 && (
+                <span style={{ fontSize: 12 }}>
+                  调入：
+                  {previewIn.map((row) => (
+                    <Tag key={row.code} color="red" style={{ marginInlineStart: 4 }}>
+                      {row.code} {shortName(row.name)}
+                    </Tag>
+                  ))}
+                </span>
+              )}
+              {previewOut.length > 0 && (
+                <span style={{ fontSize: 12 }}>
+                  调出：
+                  {previewOut.map((row) => (
+                    <Tag key={row.code} color="green" style={{ marginInlineStart: 4 }}>
+                      {row.code} {shortName(row.name)}
+                    </Tag>
+                  ))}
+                </span>
+              )}
+            </>
+          )}
+        </Space>
+      </Space>
+      <Table<DefenseCandidate>
+        size="small"
+        rowKey="code"
+        loading={loading}
+        columns={columns}
+        dataSource={filtered}
+        pagination={{
+          current: page,
+          pageSize,
+          showSizeChanger: true,
+          pageSizeOptions: ['20', '50', '100'],
+          showTotal: (total) => `共 ${total} 只`,
+          onChange: (nextPage, nextSize) => {
+            setPage(nextPage);
+            setPageSize(nextSize);
+          },
+        }}
+        scroll={{ x: 620 }}
+        locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无防御候选' }}
+        onRow={(row) => ({
+          onClick: () => onSelect(row.code),
+          style: { cursor: 'pointer', background: row.selected ? '#f6ffed' : undefined },
+        })}
+        expandable={{
+          expandedRowRender: (row) => details(row),
+          rowExpandable: () => true,
+        }}
+      />
+      <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
+        硬底线后按防御分排序；相关性 &gt; {data?.corr_cap ?? 0.8} 跳过，最多 top3；防御期 40% 权益 + 60% 国债。
+        指标按日频数据，盘中价格实时；展开行看因子拆解与 Beta/波动/相关性。
+      </Typography.Text>
+    </Card>
+  );
+}

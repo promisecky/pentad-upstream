@@ -83,6 +83,12 @@ def _row(
         "stage": stage,
         "stage_text": screen_rank.STAGE_TEXT[stage],
         "last_bar": bars[-1]["date"] if bars else None,
+        "last_close": float(bars[-1]["close"]) if bars and bars[-1].get("close") else None,
+        "last_pct": (
+            round(float(bars[-1]["close"]) / float(bars[-2]["close"]) - 1, 6)
+            if bars and len(bars) >= 2 and bars[-2].get("close")
+            else None
+        ),
         "bars": len(bars) if bars else 0,
         "rank": rank,
         "core8_rank": core8["core_rank"] if core8 else None,

@@ -1,0 +1,137 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Pentad (repo `dailyscope`): an ETF daily-review and backtest system. FastAPI + SQLite backend, React 18 + antd 5 + ECharts frontend. It answers: today's macro state, what each of three strategies (`core` / `gated` / `defense`) should hold, and how those holdings performed by segment.
+
+`AGENTS.md` is the repo-level rulebook; `docs/rules/{finance,engineering,product,coding}.md` are the detailed rules. Read those before changing behavior. The non-negotiables: no future data in any `signal_date` computation, one canonical entity per concept, strategies are computed only in the backend, and a display-only fix that leaves backend semantics wrong is not a fix.
+
+## Commands
+
+Backend commands run from `backend/` with the repo-root virtualenv (Python 3.9).
+
+```bash
+# one-time install
+cd backend && python3 -m venv ../.venv && ../.venv/bin/pip install -r requirements.txt
+cd ../frontend && npm install
+
+# run (backend has no --reload; restart uvicorn after Python edits)
+cd backend && ../.venv/bin/python -m uvicorn main:app --port 8003
+cd frontend && npm run dev        # :5177, proxies /api -> 127.0.0.1:8003
+
+# checks required by AGENTS.md — these are green today
+cd backend
+../.venv/bin/ruff check .
+../.venv/bin/python -m pytest -q
+
+cd ../frontend
+npm run lint
+npm run build                     # includes `tsc`
+
+# single test
+cd backend
+../.venv/bin/python -m pytest tests/test_execution_engine.py -q
+../.venv/bin/python -m pytest tests/test_strategy_state_machine.py::test_defense_triggers_midweek_and_locks_until_node -q
+
+# data backfill CLIs
+../.venv/bin/python scripts/analytics_backfill.py --start 2015-01-01
+../.venv/bin/python scripts/strategy_backfill.py
+../.venv/bin/python scripts/build_seed.py               # regenerate backend/seed snapshots
+```
+
+Tests need no network: `tests/conftest.py` redirects `DAILYSCOPE_HOME` to a temp directory and wipes all tables before each test.
+
+From a browser, `/jobs` →「一键准备」 calls `POST /api/data/bootstrap` and polls `GET /api/data/bootstrap`; it is the supported way to populate an empty database.
+
+## Architecture
+
+```text
+data/fetch/ + data/store/   L1 raw layer: etfs, etf_daily, etf_shares, etf_share_scale,
+                            trade_calendar, indices, index_daily
+        ↓
+services/scoring/           pure calculations: features, core six-factor score,
+                            rebalance grid, MACD states
+        ↓
+L2 daily tables             fact_macro_daily, factor_core_daily, factor_defense_daily
+                            (data/store/analytics_repo.py)
+        ↓
+domain/                     pure strategy state machine + daily execution engine (no I/O)
+        ↓
+L3 strategy tables          strategy_ranking / state / holding / trade / event / nav
+                            (node decisions; services/strategy_store.py, ops/strategy_sync.py)
+        ↓
+L3 daily ledger             strategy_state_daily / position_daily / trade_ledger
+                            (actual daily positions + atomic buy/sell; ops/strategy_ledger.py)
+        ↓
+pages/*/router.py           API adapters; routers read entities, never recompute strategies
+        ↓
+frontend/                   React Query hooks -> api/client.ts -> components (read-only)
+```
+
+- `backend/main.py` — FastAPI entry, schema bootstrap, starts the refresh scheduler.
+- `backend/domain/strategy.py` — pure three-strategy transition function.
+- `backend/domain/execution.py` — daily engine that produces segments/nav and truncates a segment on a midweek risk event. Midweek defense uses `defense_by_day`; it must never borrow the next node's basket.
+- `backend/domain/contracts.py` — shared strategy parameters: breadth threshold 0.30, corr cap 0.80, equity weight 0.40, treasury `511010`, evaluation start `2018-01-01`.
+- `backend/services/scoring/core/score.py` — core anchor `2015-01-05`, rebalance every 5 trading days, top 5, buffer rank 15, six factors.
+- `backend/pages/daily/review/defense.py` — dynamic defense basket (hard floors, correlation dedupe, 40/60 inverse-vol weights). Market breadth/risk comes from `fact_macro_daily`; local constants must stay in sync with `domain/contracts.py`.
+- `backend/ops/strategy_sync.py` — builds the L3 node read model from the fresh legacy `fitted_core_*` / attribution data; creates gated cash nodes, real entry dates, node trades/events and normalized nav. Defense `normal` nodes are re-pointed to the core holdings/trades (defense normal is by definition core); only defense-active nodes keep the migration basket.
+- `backend/domain/ledger.py` — pure projection from node decisions to daily positions and atomic trades: both sells and buys execute at decision-day close; daily snapshot after that close.
+- `backend/ops/strategy_ledger.py` — rebuilds `strategy_state_daily` / `strategy_position_daily` / `strategy_trade_ledger`; derives decision segments and week/month summaries from the daily rows. Called at the end of `strategy_sync.sync_all`.
+- `backend/ops/` — `bootstrap.py` (10-stage cold start), `jobs.py` (individual backfills), `refresh_chain.py` (idempotent chain steps; ends with macro + strategy sync + ledger), `scheduler.py` (slots and retries).
+- `backend/pages/strategy/router.py` — canonical `/api/strategies/*` API, including `/overview` (three strategies today + action), `/compare` (three strategies + HS300), `/ledger` (week/month aggregation) and `/{id}/ledger` (daily ledger + segments).
+
+`fitted_core_*` / `fitted_daily_*` are the fresh legacy computation layer; `strategy_*` is the read model consumed by the strategy pages. `/api/dailypick/*` remains for legacy pages and the expanded core-node detail. Do not add new strategy logic to `fitted_*` or the frontend.
+
+## Time semantics (the most common source of bugs)
+
+- `signal_date`: close of the signal day. Any computation for it may read only `date <= signal_date`.
+- `trade_date`: actual execution; default is the next trading day after close confirmation.
+- `effective_date`: first trading day the new target/holding is actually in force.
+- `segment_start` / `segment_end`: the real holding window. **A node is a decision checkpoint, not a promise to hold until the next node.** A midweek risk trigger ends the current segment on the trigger day and starts a new one; never attribute the old segment's return past that date.
+- Daily ledger: `strategy_position_daily[date]` is the post-close balance after open buys and close sells; `strategy_trade_ledger` holds only atomic buy/sell rows. Week/month records are aggregations of these daily rows plus `strategy_nav`; there is no separate weekly trade fact.
+- Current execution convention in the daily ledger and `strategy_trade`: both sells and buys execute at decision-day close (no intraday buy-order/sell-order round trip). The official `strategy_nav` remains the legacy backtest series; daily ledger segment returns compound that series, so a switch day may differ slightly from a trade-price recomputation. The UI labels this explicitly.
+- Segment returns use the execution convention: new buys start at the trade-day open in the legacy backtest; names held through the node start at the node close. Daily ledger/Trades show the actual close-rebalance execution separately.
+- Shares are published T+1, so a node built on day T uses T-1 shares only as a preliminary target. It is rebuilt next morning when T shares land (`refresh_chain.node_to_complete`).
+- `core`: every 5 trading days, top 5 with a top-15 buffer.
+- `gated`: core while HS300 is above MA250, otherwise cash (return 0). Cash nodes must exist in `strategy_state` and the nodes API even though they have no `strategy_holding` rows.
+- `defense`: normally core. Risk day = `breadth60 < 30%` **and** HS300 below MA250 → trigger at close, execute next trading day. Holding: 40% inverse-vol equity (top 3 after correlation cap 0.80) + 60% treasury `511010`. Locked until the next node; recovery can only happen at a node. The trigger-day basket must be computed only from data ≤ trigger date.
+- For K-lines, the final bar is only valid after 16:15 (`DAILY_FINAL_TIME`); earlier bars are intraday snapshots and must be overwritten.
+
+## Frontend
+
+- Routes (`src/App.tsx`): `/` Home, `/strategy/today` (three strategies at once), `/strategy/trades` (strategy filter in `?strategy=core|gated|defense`), `/strategy/backtest` (three strategies + HS300), `/etfs`, `/etf/:code`, `/jobs`, `/factors`. `/strategy/live` and `/daily?tab=...` redirect to the new routes.
+- `src/pages/StrategyExecution.tsx` owns only the tabs (今日 / 交易记录 / 策略对比); there is no global strategy switcher. `TodayPanel`, `TradesPanel`, `BacktestPanel` are the three views.
+- `TodayPanel` uses `/api/strategies/overview` plus, during trading, `/api/dailypick/live` + `/live/ranking`; outside trading it falls back to the latest close `/api/dailypick/days/{date}/screen`. It also shows the `/api/dailypick/defense` ranking, `/api/etfs/quotes` prices, a live clock/market status and market temperature. Rank tables are full-universe with client-side search/pagination, expandable factor details, and a held/current-position row that must remain visible even outside the scoring pool. Strategy cards show current selected ETFs, their ranks, an action label and a next-node preview.
+- `TradesPanel` defaults to `LedgerTradesPanel`: week/month comparison from `/api/strategies/ledger`; expanded rows show three side-by-side strategy columns, each with period return, ending holdings and close-rebalance trades (all sells/buys at decision close). Single-strategy shows decision segments from `/{id}/ledger` with daily positions and trade rows. `?view=detail` keeps the old per-strategy `/nodes` + defense `/events` node comparison, execution table and K-lines. `?strategy=` and `?group=week|month` are URL-persisted.
+- `/api/strategies/compare` returns an aligned macro series, per-strategy daily state/holdings/day returns, and defense selection metrics. The compare chart has a top macro grid (MA250 gap + breadth60), then NAV and drawdown grids; backgrounds encode four regimes (green=both fine, orange=MA250 below only, blue=breadth60<30% only, red=both bad). The tooltip lists each strategy's ETFs, single-day moves, portfolio weighted move and (for defense) trigger conditions/selection rationale.
+- API types in `src/api/types/`; fetch functions in `src/api/client.ts`; React Query hooks in `src/hooks/`; query keys are `['daily', ...]` and `['strategy', ...]` (plus `strategy/overview` and `strategy/compare`).
+- Reuse `src/components/common/format.ts` (`fmtPct`, `fmtSignedPct`, `fmtNum`, `returnColor`) so units stay consistent.
+- The frontend must not recompute strategy state or returns. If a column lacks a field, add it to the API instead of deriving it in the page.
+- `VITE_APP_BASE` supports subpath deployment; `vite.config.ts` proxies `/api` to port 8003.
+- Data maintenance (rebuild nodes / daily records) lives on `/jobs`, not on the strategy pages.
+
+## Data and refresh
+
+- Runtime DB: `~/.dailyscope/dailyscope.db` (SQLite WAL). `DAILYSCOPE_HOME` relocates the whole data directory.
+- `backend/seed/*.csv.gz` + `manifest.json` are cold-start snapshots, loaded only into empty tables; then incremental fetches fill the rest.
+- Scheduler slots: 00:20 shares chain (T+1 shares), 18:30 close chain, 22:30 late chain (waits for CSIndex publication). Both chains end with `analytics_backfill.rebuild_macro` + `strategy_sync.sync_all`, which rebuilds L2 macro, L3 node decisions and the daily ledger, so Today/Trades/Compare stay on one fact source. Manual jobs still exist and are authoritative; every step is idempotent and failures retry with cooldown.
+- All upserts must be non-destructive (do not overwrite existing fields with NULL); backfills must be safe to re-run for the same `signal_date`.
+- Treat `PROJECT.md` as a large historical technical document (pre-refactor "core8" naming). For current behavior, `AGENTS.md`, `docs/rules/`, and `docs/architecture/` win.
+
+## Coding conventions and gotchas
+
+- Python 3.9: use `from __future__ import annotations`. FastAPI endpoints must use `Optional[...]` with `# noqa: UP045`; pydantic v2 cannot resolve `X | None` at runtime on 3.9.
+- `ruff` line length 120. `mypy` has `disallow_untyped_defs`. Domain code must not import FastAPI or SQLite.
+- `PROJECT.md` §2.5 also lists `ruff format --check .` and `mypy .`, but the tree is not currently clean for either (12 files would be reformatted; 12 mypy errors in `ops/analytics_backfill.py`, `ops/strategy_backfill.py`, `pages/daily/review/defense.py`, `tests/test_daily_records.py`). Treat that as pre-existing baseline, not something to fix inside an unrelated change.
+- TypeScript is strict with `noUnusedLocals` / `noUnusedParameters`; unused variables fail `npm run build`.
+- `research/` is untracked exploratory work, not production code.
+- Do not commit static JSON/data snapshots as a production fact source, do not hardcode "latest dates" in pages, and do not claim a strategy change is validated from static data alone.
+
+## Definition of done
+
+- Add at least one failing domain fixture / API contract / frontend field assertion before changing behavior.
+- Domain invariants and segment boundaries have tests; API time ranges (`return_end`, `segment_start/end`) are asserted.
+- Page fields match the API; K-line start/end equals segment start/end; empty, loading, and error states are visible; every control is exercised once.
+- Report actual evidence: commands run, test counts, real output, and commit.

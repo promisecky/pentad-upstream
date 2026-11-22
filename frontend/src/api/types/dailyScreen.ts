@@ -31,6 +31,9 @@ export interface DailyScreenRow {
   stage: string;
   stage_text: string;
   last_bar: string | null;
+  /** 最近一根日K的收盘价/涨跌幅；收盘快照用它，盘中优先用 quote。 */
+  last_close?: number | null;
+  last_pct?: number | null;
   bars: number;
   /** 综合分排名(仅在评分池内), null 表示未到评分级。 */
   rank: number | null;

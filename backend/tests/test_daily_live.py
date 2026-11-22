@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from data.store.database import get_conn
 from pages.daily.live import context, preview
 
 
@@ -25,6 +26,22 @@ def test_synthetic_bar_uses_quote_fields() -> None:
 def test_synthetic_bar_rejects_halted_quote() -> None:
     assert context.synthetic_bar("2026-11-17", {"price": 0, "volume": 0}) is None
     assert context.synthetic_bar("2026-11-17", {"price": None, "volume": 1.0}) is None
+
+
+def test_non_trading_day_still_returns_clock_and_last_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """非交易日没有实时排名，但页面仍要知道当前时间、最近收盘日与交易状态。"""
+    conn = get_conn()
+    with conn:
+        conn.execute("INSERT INTO trade_calendar (date) VALUES ('2026-11-20')")
+    monkeypatch.setattr(preview.realtime, "is_trading_time", lambda: False)
+
+    payload = preview._compute(conn, "2026-11-22", force=True)
+
+    assert payload["live"] is False
+    assert payload["reason"] == "今日非交易日"
+    assert payload["last_day"] == "2026-11-20"
+    assert payload["is_trading"] is False
+    assert payload["server_now"] > 0
 
 
 def test_cache_ttl_follows_trading_hours(monkeypatch: pytest.MonkeyPatch) -> None:

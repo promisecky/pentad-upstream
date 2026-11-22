@@ -1,10 +1,17 @@
 import { Card, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
-import type { StrategyEntityEvent, StrategyEntityTrade, StrategyHolding } from '../../api/types';
+import type { StrategyEntityEvent, StrategyEntityTrade } from '../../api/types';
 import { useStrategyTrades } from '../../hooks/useDailyPick';
 import { fmtNum } from '../common/format';
 import ExpandedKline from './ExpandedKline';
+
+/** 事件明细只需要代码/名称/权重; 新旧两种持仓类型都能传入。 */
+export interface EventHolding {
+  code: string;
+  name: string | null;
+  weight: number;
+}
 
 function actionTag(action: string) {
   return <Tag color={action === 'buy' ? 'red' : action === 'sell' ? 'blue' : 'default'}>{action === 'buy' ? '买入' : action === 'sell' ? '卖出' : '持有'}</Tag>;
@@ -18,7 +25,7 @@ const tradeColumns: ColumnsType<StrategyEntityTrade> = [
   { title: '价格', dataIndex: 'price', width: 84, align: 'right', render: (v: number | null) => fmtNum(v, 3) },
 ];
 
-export default function EventDetailCard({ event, holdings }: { event: StrategyEntityEvent; holdings: StrategyHolding[] }) {
+export default function EventDetailCard({ event, holdings }: { event: StrategyEntityEvent; holdings: EventHolding[] }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const trades = useStrategyTrades('defense', event.event_date, event.event_date);
   const exitDate = event.return_end ?? event.node_date;
@@ -40,7 +47,7 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
         scroll={{ x: 520 }}
       />
       <Typography.Text type="secondary" style={{ display: 'block', marginTop: 12 }}>防御持仓 K 线（触发日 → 节点）</Typography.Text>
-      <Table<StrategyHolding>
+      <Table<EventHolding>
         style={{ marginTop: 6 }}
         size="small"
         rowKey="code"

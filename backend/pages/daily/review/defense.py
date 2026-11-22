@@ -18,6 +18,8 @@ from typing import Any
 
 import pandas as pd
 
+from data.store import analytics_repo
+
 BREADTH_THRESHOLD = 0.30
 CORR_CAP = 0.80
 # 防御期配置：40% 动态权益 + 60% 国债。
@@ -47,6 +49,13 @@ def _theme(name: str | None) -> str:
         if pattern.search(text):
             return label
     return "其他"
+
+
+def _breadth(close: pd.DataFrame, ma60: pd.DataFrame, codes: set[str]) -> pd.Series:
+    """市场广度只统计权益候选；国债 511010 只用于防御组合，不能进 breadth60 分母。"""
+    columns = [code for code in close.columns if code in codes]
+    valid = ma60[columns].notna()
+    return ((close[columns] > ma60[columns]) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, math.nan)
 
 
 def _z(series: pd.Series) -> pd.Series:
@@ -102,8 +111,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
     returns = close.pct_change(fill_method=None)
 
     ma60 = close.rolling(60).mean()
-    valid60 = ma60.notna()
-    breadth = ((close > ma60) & valid60).sum(axis=1) / valid60.sum(axis=1).replace(0, math.nan)
+    breadth = _breadth(close, ma60, all_codes)
     breadth_now = float(breadth.get(pd.Timestamp(latest), math.nan))
     index = pd.read_sql(
         "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01' ORDER BY date",
@@ -113,7 +121,21 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
     hs = index.set_index("date").close.sort_index()
     hs_ma250 = hs.rolling(250).mean()
     hs300_below = bool(hs.at[pd.Timestamp(latest)] < hs_ma250.get(pd.Timestamp(latest), math.nan))
-    risk = bool(math.isfinite(breadth_now) and breadth_now < BREADTH_THRESHOLD and hs300_below)
+    # 市场状态以 fact_macro_daily 为唯一事实源；防御模块只在缺 L2 快照时回退自算。
+    macro = analytics_repo.get_macro(conn, latest)
+    if macro is None:
+        row = conn.execute(
+            "SELECT * FROM fact_macro_daily WHERE signal_date<=? ORDER BY signal_date DESC LIMIT 1",
+            (latest,),
+        ).fetchone()
+        macro = dict(row) if row else None
+    if macro:
+        if macro.get("breadth60") is not None:
+            breadth_now = float(macro["breadth60"])
+        hs300_below = bool(macro.get("hs300_below_ma250"))
+        risk = bool(macro.get("risk_condition"))
+    else:
+        risk = bool(math.isfinite(breadth_now) and breadth_now < BREADTH_THRESHOLD and hs300_below)
 
     market = pd.read_sql(
         "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= ? ORDER BY date",
@@ -148,6 +170,12 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         vol = float(rr.std() * math.sqrt(252))
         dd = float(close.at[pd.Timestamp(latest), code] / close[code].loc[: pd.Timestamp(latest)].tail(120).max() - 1)
         liq = float(amount.at[pd.Timestamp(latest), code])
+        valid_close = close[code].loc[: pd.Timestamp(latest)].dropna()
+        last_pct = (
+            float(valid_close.iloc[-1] / valid_close.iloc[-2] - 1)
+            if len(valid_close) >= 2 and valid_close.iloc[-2]
+            else None
+        )
         if not all(math.isfinite(x) for x in (down_capture, down_excess, beta, vol, dd, liq)):
             continue
         if liq < 50_000_000 or down_capture >= 1.0 or beta >= 1.0:
@@ -157,6 +185,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                 "code": code,
                 "name": meta.set_index("code").name.get(code),
                 "theme": _theme(meta.set_index("code").name.get(code)),
+                "last_pct": round(last_pct, 6) if last_pct is not None else None,
                 "down_capture": round(down_capture, 4),
                 "down_excess": round(down_excess, 5),
                 "beta": round(beta, 3),
@@ -172,12 +201,17 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         corr_values: dict[str, float] = {}
         ranking: list[dict[str, Any]] = []
     else:
+        frame["z_down_capture"] = _z(-frame["down_capture"])
+        frame["z_down_excess"] = _z(frame["down_excess"])
+        frame["z_beta"] = _z(-frame["beta"])
+        frame["z_vol"] = _z(-frame["vol"])
+        frame["z_dd120"] = _z(frame["dd120"])
         frame["score"] = (
-            _z(-frame["down_capture"])
-            + _z(frame["down_excess"])
-            + _z(-frame["beta"])
-            + _z(-frame["vol"])
-            + _z(frame["dd120"])
+            frame["z_down_capture"]
+            + frame["z_down_excess"]
+            + frame["z_beta"]
+            + frame["z_vol"]
+            + frame["z_dd120"]
         ) / 5
         frame = frame.sort_values("score", ascending=False)
         history = returns.loc[: pd.Timestamp(latest)].tail(120)
@@ -210,7 +244,15 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                     "code": code,
                     "name": row["name"],
                     "theme": row["theme"],
+                    "last_pct": row["last_pct"],
                     "score": round(float(row["score"]), 4),
+                    "score_parts": {
+                        "down_capture": round(float(row["z_down_capture"]), 4),
+                        "down_excess": round(float(row["z_down_excess"]), 4),
+                        "beta": round(float(row["z_beta"]), 4),
+                        "vol": round(float(row["z_vol"]), 4),
+                        "dd120": round(float(row["z_dd120"]), 4),
+                    },
                     "down_capture": row["down_capture"],
                     "down_excess": row["down_excess"],
                     "beta": row["beta"],
@@ -235,7 +277,6 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
             }
             for c in selected
         ]
-        ranking = ranking[:40]
     treasury = {"code": TREASURY_CODE, "name": "国债ETF国泰", "weight": round(1 - sum(p["weight"] for p in picks), 6)}
     return {
         "as_of": latest,

@@ -28,6 +28,10 @@ import type {
   StrategyEntityEvent,
   StrategyEntityToday,
   StrategyEntityTrade,
+  StrategyCompare,
+  StrategyLedger,
+  StrategyLedgerSummary,
+  StrategyOverview,
   SharesResponse,
 } from './types';
 
@@ -151,11 +155,26 @@ export const fetchStrategyTrades = (strategy: string, start?: string, end?: stri
 export const fetchStrategyToday = (strategy: string) =>
   getJson<StrategyEntityToday>(`/api/strategies/${strategy}/today`);
 
+export const fetchStrategyOverview = () => getJson<StrategyOverview>('/api/strategies/overview', HEAVY_TIMEOUT_MS);
+
+export const fetchStrategyCompare = (start?: string, end?: string) =>
+  getJson<StrategyCompare>(`/api/strategies/compare${rangeQuery(start, end)}`, HEAVY_TIMEOUT_MS);
+
 export const fetchStrategyEvents = (strategy: string, start?: string, end?: string) =>
   getJson<{ strategy_id: string; events: StrategyEntityEvent[] }>(`/api/strategies/${strategy}/events${rangeQuery(start, end)}`);
 
 export const fetchStrategyNav = (strategy: string, start?: string, end?: string) =>
   getJson<StrategyEntityNav>(`/api/strategies/${strategy}/nav${rangeQuery(start, end)}`);
+
+export const fetchStrategyLedger = (strategy: string, start?: string, end?: string) =>
+  getJson<StrategyLedger>(`/api/strategies/${strategy}/ledger${rangeQuery(start, end)}`);
+
+export const fetchStrategyLedgerSummary = (group: 'week' | 'month', start?: string, end?: string) => {
+  const params = new URLSearchParams({ group });
+  if (start) params.set('start', start);
+  if (end) params.set('end', end);
+  return getJson<StrategyLedgerSummary>(`/api/strategies/ledger?${params.toString()}`);
+};
 
 export const fetchDailyAttribution = (start?: string, end?: string) =>
   getJson<DailyAttribution>(`/api/dailypick/attribution${rangeQuery(start, end)}`);

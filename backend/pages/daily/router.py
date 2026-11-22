@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from data.store.database import get_conn
-from ops import core_backfill
+from ops import core_backfill, strategy_sync
 from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
 from pages.daily import nodes
 from pages.daily.live import context, preview
@@ -147,16 +147,24 @@ def _warm_latest_screen() -> None:
         cache.warm(get_conn())
 
 
+def _sync_strategy_layer(conn: Any) -> dict[str, Any]:
+    """手动重建后同步 L2 宏观 + L3 策略，避免策略页仍旧读到迁移快照。"""
+    return strategy_sync.sync_all(conn)
+
+
 def _records_work(req: RebuildRequest) -> WorkFn:
     """日度记录重算: 连接必须在后台线程内取(每线程一条 SQLite 连接)。"""
 
     def work(progress: ProgressFn) -> dict[str, Any]:
-        return build.rebuild(
-            get_conn(),
+        conn = get_conn()
+        result = build.rebuild(
+            conn,
             start_date=req.start_date or build.DEFAULT_START,
             end_date=req.end_date or datetime.now().strftime("%Y-%m-%d"),
             on_progress=progress,
         )
+        result["strategy"] = _sync_strategy_layer(conn)
+        return result
 
     return work
 
@@ -165,12 +173,15 @@ def _core_work(req: RebuildRequest) -> WorkFn:
     """换仓节点回填: 同上, 连接在后台线程内取。"""
 
     def work(progress: ProgressFn) -> dict[str, Any]:
-        return core_backfill.rebuild(
-            get_conn(),
+        conn = get_conn()
+        result = core_backfill.rebuild(
+            conn,
             start=req.start_date,
             end=req.end_date or datetime.now().strftime("%Y-%m-%d"),
             on_progress=progress,
         )
+        result["strategy"] = _sync_strategy_layer(conn)
+        return result
 
     return work
 

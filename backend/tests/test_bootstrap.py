@@ -64,7 +64,7 @@ def test_bootstrap_runs_stages_in_order(monkeypatch: pytest.MonkeyPatch) -> None
     assert calls == list(bootstrap.STAGE_LABELS)
     assert state["percent"] == 100
     assert all(s["state"] == "done" for s in state["stages"])
-    assert state["stages"][-1]["detail"] == "records 完成"
+    assert state["stages"][-1]["detail"] == "strategy 完成"
 
 
 def test_bootstrap_stops_at_failed_stage(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -31,7 +31,7 @@ from services.scoring.reason.ranking import reason_json, reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 2  # 行结构变更时递增: 旧落盘快照缺字段, 自动失效重算
+PAYLOAD_VERSION = 3  # 行结构变更时递增: 旧落盘快照缺字段, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -160,6 +160,12 @@ def _row(
         "stage": stage,
         "stage_text": STAGE_TEXT[stage],
         "last_bar": bars[-1]["date"] if bars else None,
+        "last_close": float(bars[-1]["close"]) if bars and bars[-1].get("close") else None,
+        "last_pct": (
+            round(float(bars[-1]["close"]) / float(bars[-2]["close"]) - 1, 6)
+            if bars and len(bars) >= 2 and bars[-2].get("close")
+            else None
+        ),
         "bars": len(bars) if bars else 0,
         "rank": rank,
         "core8_rank": core8["core_rank"] if core8 else None,

@@ -1,171 +1,406 @@
-import { Alert, Col, Row, Space } from 'antd';
-import { useMemo, useState } from 'react';
-import type { LiveHeldPick, TodayTopPick } from '../../api/types';
+import { Alert, Button, Card, Col, Row, Space, Tag, Typography } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import type { CoreFactor, DailyRow, RealtimeQuote, StrategyIdKey } from '../../api/types';
 import {
   useDailyCore,
   useDailyDays,
-  useDefenseBasket,
   useDailyLive,
+  useDailyLiveRanking,
   useDailyScreen,
+  useDefenseBasket,
+  useRefreshDailyLive,
+  useStrategyOverview,
 } from '../../hooks/useDailyPick';
 import { useQuotes } from '../../hooks/useQuotes';
 import { todayStr } from '../common/format';
-import HoldingCard from './HoldingCard';
-import LiveKlinePanel from './LiveKlinePanel';
-import { HOLD_BUFFER_RANK, HOLD_TOP, TODAY_TOP_N } from './rankBounds';
-import TopRankCard from './TopRankCard';
-import DefensePanel from './DefensePanel';
-import StrategyTodaySummary from './StrategyTodaySummary';
-import type { StrategyKey } from './StrategyNodeDetail';
+import CoreRankingCard, { type CoreHeldRank, type CoreRankRow } from './CoreRankingCard';
+import DefenseRankingCard from './DefenseRankingCard';
+import ExpandedKline from './ExpandedKline';
+import HoldingsMatrix from './HoldingsMatrix';
+import LiveStatusBar from './LiveStatusBar';
+import MacroBar from './MacroBar';
+import MarketTemperature from './MarketTemperature';
+import StrategyCards from './StrategyCards';
+import StrategyDetailDrawer from './StrategyDetailDrawer';
 
+interface SelectedHolding {
+  code: string;
+  strategy: StrategyIdKey;
+  entryDate: string | null;
+  source: '持仓对照' | '原始排名' | '防御排名';
+  held: boolean;
+}
+
+interface HeldRef {
+  coreRank: number;
+  action: string;
+  nodeClose: number | null;
+  todayRank: number | null;
+}
+
+interface CoreBase {
+  rank: number;
+  code: string;
+  name: string | null;
+  score: number | null;
+  nodeClose: number | null;
+  lastClose: number | null;
+  lastPct: number | null;
+  theme: string | null;
+  stage: string | null;
+  reasonText: string | null;
+  factors: CoreFactor[] | null;
+}
+
+const STRATEGY_LABEL: Record<StrategyIdKey, string> = {
+  core: '原始策略',
+  gated: '年线限制',
+  defense: '策略+防御',
+};
 
 /**
- * 今日: 上部双卡(TOP 对照 + 当前持仓) → K线面板。
- * 盘中左卡用实时排名; 收盘后实时预演让位正式记录, 左卡改用当日收盘快照的策略排名。
+ * 今日实时看板：时钟/交易状态 + 宏观 + 三策略状态 + 市场温度 + 原始/防御排名 + 持仓对照 + K 线。
+ * 盘中读实时排名，非盘中/非交易日读最近收盘快照，排名始终可见。
  */
-export default function TodayPanel({ strategy }: { strategy: StrategyKey }) {
+export default function TodayPanel() {
   const today = todayStr();
-  const defense = useDefenseBasket();
+  const overview = useStrategyOverview();
   const live = useDailyLive();
   const liveOn = Boolean(live.data?.live);
-  const core = useDailyCore(liveOn ? undefined : today);
-
   const days = useDailyDays();
-  const latest = useMemo(() => {
-    const rows = days.data ?? [];
-    return [...rows].reverse().find((d) => (d.scored ?? 0) > 0 && d.signal_date <= today);
-  }, [days.data, today]);
-  const screen = useDailyScreen(!liveOn ? latest?.signal_date : undefined);
-
-  /** 收盘快照日的策略排名(升序), 用于左卡 TOP 名单和持仓的「今日名次」。 */
-  const closeRanked = useMemo(() => {
-    const ranked = (screen.data?.rows ?? []).flatMap((r) =>
-      r.core8_rank == null
-        ? []
-        : [{ code: r.code, name: r.name, rank: r.core8_rank, score: r.core8_score ?? 0, node_close: r.node_close ?? null }],
-    );
-    return ranked.sort((a, b) => a.rank - b.rank);
-  }, [screen.data]);
-  const closeRankByCode = useMemo(() => new Map(closeRanked.map((r) => [r.code, r.rank])), [closeRanked]);
-  const closeTop = useMemo<TodayTopPick[]>(
-    () =>
-      closeRanked
-        .slice(0, TODAY_TOP_N)
-        .map(({ rank, code, name, score, node_close }) => ({ rank, code, name, score, node_close })),
-    [closeRanked],
+  const latestClose = useMemo(
+    () => [...(days.data ?? [])].reverse().find((row) => (row.scored ?? 0) > 0 && row.signal_date <= today),
+    [days.data, today],
   );
-
-  const picks = useMemo(() => (liveOn ? (live.data?.picks?.core ?? []) : []), [liveOn, live.data]);
-  const held: LiveHeldPick[] = useMemo(
-    () =>
-      liveOn
-        ? (live.data?.held ?? [])
-        : (core.data?.holdings ?? []).map((p) => ({
-            code: p.code,
-            name: p.name,
-            core_rank: p.core_rank,
-            core_score: p.core_score,
-            action: p.action === 'buy' ? 'buy' : 'hold',
-            node_close: p.node_close ?? null,
-            today_rank: closeRankByCode.get(p.code) ?? null,
-          })),
-    [liveOn, live.data, core.data, closeRankByCode],
+  const latestSettled = useMemo<DailyRow | undefined>(
+    () => [...(days.data ?? [])].reverse().find((row) => row.universe_mean != null || row.core_mean != null),
+    [days.data],
   );
-  const targetCodes = useMemo(
-    () => new Set((liveOn ? picks : (core.data?.holdings ?? [])).map((p) => p.code)),
-    [liveOn, picks, core.data],
-  );
+  const closeDate = latestClose?.signal_date;
+  const screen = useDailyScreen(liveOn ? undefined : closeDate);
+  const liveRanking = useDailyLiveRanking(liveOn);
+  const coreNode = useDailyCore(liveOn ? undefined : closeDate);
+  const defense = useDefenseBasket(liveOn ? 60_000 : undefined);
+  const refresh = useRefreshDailyLive();
 
-  const topRows = useMemo<TodayTopPick[]>(
-    () => (liveOn ? (live.data?.today_top ?? []) : closeTop),
-    [liveOn, live.data, closeTop],
-  );
-  // 收盘模式下只要知道快照日就先立起左卡(加载态): 等 3.5MB 排名返回再渲染会让右卡先满宽再被挤开。
-  const showTop = liveOn ? Boolean(live.data) : Boolean(latest);
-  const topLoading = !liveOn && Boolean(latest) && screen.isLoading;
-  const holdTop = live.data?.hold_top ?? HOLD_TOP;
-  const bufferRank = live.data?.buffer_rank ?? HOLD_BUFFER_RANK;
+  const [drawer, setDrawer] = useState<StrategyIdKey | null>(null);
+  const [selected, setSelected] = useState<SelectedHolding | null>(null);
 
-  const [selected, setSelected] = useState<string | null>(null);
-  const selectedCode = selected ?? picks[0]?.code ?? held[0]?.code ?? topRows[0]?.code ?? null;
+  const coreBase = useMemo<CoreBase[]>(() => {
+    const liveRows = liveRanking.data?.rows ?? [];
+    if (liveOn && liveRows.length > 0) {
+      return liveRows
+        .filter((row) => row.core8_rank != null)
+        .map((row) => ({
+          rank: row.core8_rank as number,
+          code: row.code,
+          name: row.name,
+          score: row.core8_score,
+          nodeClose: row.node_close ?? null,
+          lastClose: row.last_close ?? row.quote?.price ?? null,
+          lastPct: row.quote?.pct ?? row.last_pct ?? null,
+          theme: row.theme,
+          stage: row.stage_text,
+          reasonText: row.reason_text,
+          factors: row.core_factors,
+        }))
+        .sort((a, b) => a.rank - b.rank);
+    }
+    if (liveOn) {
+      // 全量排名未返回/失败时，先用轻量 live 的 today_top 兜底，排名不能整块消失。
+      return (live.data?.today_top ?? [])
+        .map((row) => ({
+          rank: row.rank,
+          code: row.code,
+          name: row.name,
+          score: row.score,
+          nodeClose: row.node_close ?? null,
+          lastClose: null,
+          lastPct: null,
+          theme: null,
+          stage: null,
+          reasonText: null,
+          factors: null,
+        }))
+        .sort((a, b) => a.rank - b.rank);
+    }
+    return (screen.data?.rows ?? [])
+      .filter((row) => row.core8_rank != null)
+      .map((row) => ({
+        rank: row.core8_rank as number,
+        code: row.code,
+        name: row.name,
+        score: row.core8_score,
+        nodeClose: row.node_close ?? null,
+        lastClose: row.last_close ?? null,
+        lastPct: row.last_pct ?? null,
+        theme: row.theme,
+        stage: row.stage_text,
+        reasonText: row.reason_text,
+        factors: row.core_factors,
+      }))
+      .sort((a, b) => a.rank - b.rank);
+  }, [liveOn, liveRanking.data, live.data, screen.data]);
 
-  const quoteCodes = useMemo(
-    () => Array.from(new Set([...picks.map((p) => p.code), ...held.map((h) => h.code), ...topRows.map((t) => t.code)])),
-    [picks, held, topRows],
+  const heldMap = useMemo(() => {
+    const map = new Map<string, HeldRef>();
+    if (liveOn) {
+      for (const holding of live.data?.held ?? []) {
+        map.set(holding.code, {
+          coreRank: holding.core_rank,
+          action: holding.action,
+          nodeClose: holding.node_close ?? null,
+          todayRank: holding.today_rank ?? null,
+        });
+      }
+    } else {
+      for (const holding of coreNode.data?.holdings ?? []) {
+        map.set(holding.code, {
+          coreRank: holding.core_rank,
+          action: holding.action,
+          nodeClose: holding.node_close ?? null,
+          todayRank: null,
+        });
+      }
+    }
+    return map;
+  }, [liveOn, live.data, coreNode.data]);
+
+  const targetSet = useMemo(() => {
+    if (liveOn) return new Set((live.data?.picks?.core ?? []).map((pick) => pick.code));
+    return new Set((coreNode.data?.holdings ?? []).map((holding) => holding.code));
+  }, [liveOn, live.data, coreNode.data]);
+
+  const coreEntry = useMemo(
+    () => new Map((overview.data?.strategies.core.holdings ?? []).map((holding) => [holding.code, holding.entry_date])),
+    [overview.data],
   );
+  const defenseEntry = useMemo(
+    () => new Map((overview.data?.strategies.defense.holdings ?? []).map((holding) => [holding.code, holding.entry_date])),
+    [overview.data],
+  );
+  const defenseRows = useMemo(() => defense.data?.ranking ?? [], [defense.data]);
+
+  const quoteCodes = useMemo(() => {
+    const codes = new Set<string>();
+    for (const row of coreBase.slice(0, 40)) codes.add(row.code);
+    for (const code of heldMap.keys()) codes.add(code);
+    for (const row of defenseRows.slice(0, 40)) codes.add(row.code);
+    for (const holding of overview.data?.strategies.core.holdings ?? []) codes.add(holding.code);
+    for (const holding of overview.data?.strategies.defense.holdings ?? []) codes.add(holding.code);
+    return Array.from(codes);
+  }, [coreBase, heldMap, defenseRows, overview.data]);
   const quotes = useQuotes(quoteCodes, quoteCodes.length > 0);
+  const quotesTrading = quotes.data?.is_trading;
+  const liveTrading = live.data?.is_trading;
+  const liveRefetch = live.refetch;
 
-  if (strategy === 'gated' && defense.data?.hs300_below_ma250) {
-    return (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <StrategyTodaySummary strategy={strategy} />
-        <Alert
-          type="error"
-          showIcon
-          message="年线限制：MA250 下方 · 空仓"
-          description="当前不持有 ETF，也不执行买入计划；等待沪深300 回到 MA250 上方。"
-        />
-      </Space>
-    );
+  // 开盘后行情接口先发现 is_trading；主动触发一次 live 查询，避免等到 5 分钟轮询才切到盘中。
+  useEffect(() => {
+    if (quotesTrading && !liveTrading) {
+      void liveRefetch();
+    }
+  }, [quotesTrading, liveTrading, liveRefetch]);
+
+  const coreRows = useMemo<CoreRankRow[]>(
+    () =>
+      coreBase.map((row) => {
+        const held = heldMap.get(row.code);
+        const quote = quotes.data?.quotes[row.code];
+        const price = quote?.price ?? row.lastClose;
+        const pct = quote?.pct ?? row.lastPct;
+        const nodeClose = row.nodeClose ?? held?.nodeClose ?? null;
+        const nodePct = price != null && nodeClose ? price / nodeClose - 1 : null;
+        const status = held ? (held.action === 'buy' ? 'buy' : 'hold') : targetSet.has(row.code) ? 'target' : 'none';
+        return {
+          rank: row.rank,
+          code: row.code,
+          name: row.name,
+          score: row.score,
+          pct,
+          nodePct,
+          status,
+          nodeRank: held?.coreRank ?? null,
+          theme: row.theme,
+          stage: row.stage,
+          reasonText: row.reasonText,
+          factors: row.factors,
+        };
+      }),
+    [coreBase, heldMap, quotes.data, targetSet],
+  );
+
+  const rankByCode = useMemo(() => new Map(coreRows.map((row) => [row.code, row.rank])), [coreRows]);
+  const holdingNames = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const strategy of Object.values(overview.data?.strategies ?? {})) {
+      for (const holding of strategy.holdings) map.set(holding.code, holding.name);
+    }
+    return map;
+  }, [overview.data]);
+  // 持仓若已跌出评分池，仍要在全量排名里保留一行，否则“持有行始终可见”只是文案。
+  const coreRowsWithHeld = useMemo<CoreRankRow[]>(() => {
+    const codes = new Set(coreRows.map((row) => row.code));
+    const extras: CoreRankRow[] = Array.from(heldMap.entries())
+      .filter(([code]) => !codes.has(code))
+      .map(([code, held]) => ({
+        rank: held.todayRank,
+        code,
+        name: holdingNames.get(code) ?? null,
+        score: null,
+        pct: quotes.data?.quotes[code]?.pct ?? null,
+        nodePct: null,
+        status: held.action === 'buy' ? 'buy' : 'hold',
+        nodeRank: held.coreRank,
+        theme: null,
+        stage: '已跌出评分池',
+        reasonText: '当前持仓不在当日可评分候选池；仍保留在账本中，下一节点按缓冲带规则处理。',
+        factors: null,
+      }));
+    return [...coreRows, ...extras].sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
+  }, [coreRows, heldMap, holdingNames, quotes.data]);
+  const coreHeld = useMemo<CoreHeldRank[]>(
+    () =>
+      Array.from(heldMap.entries()).map(([code, held]) => ({
+        code,
+        name: holdingNames.get(code) ?? null,
+        nodeRank: held.coreRank,
+        todayRank: rankByCode.get(code) ?? held.todayRank,
+        status: held.action === 'buy' ? 'buy' : 'hold',
+      })),
+    [heldMap, rankByCode, holdingNames],
+  );
+
+  const quoteAsOf = useMemo(() => {
+    const quoteMap: Record<string, RealtimeQuote> = quotes.data?.quotes ?? {};
+    const times = Object.values(quoteMap)
+      .map((quote) => quote.time)
+      .filter((time): time is string => Boolean(time))
+      .sort();
+    return times.length ? times[times.length - 1] : null;
+  }, [quotes.data]);
+
+  if (overview.isLoading) {
+    return <Card size="small" loading />;
+  }
+  if (overview.error) {
+    return <Alert type="error" showIcon message="策略总览加载失败" description={String(overview.error)} />;
+  }
+  if (!overview.data) {
+    return <Alert type="warning" showIcon message="尚无策略数据" description="请先在数据任务页执行一键准备或重建策略实体。" />;
   }
 
-  if (strategy === 'defense' && defense.data?.risk) {
-    return (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <StrategyTodaySummary strategy={strategy} />
-        <DefensePanel />
-      </Space>
-    );
-  }
+  const data = overview.data;
+  const nodeDate = liveOn ? (live.data?.last_node ?? data.latest_node) : (coreNode.data?.signal_date ?? data.latest_node);
+  const selectedNodeDate = selected
+    ? selected.strategy === 'defense' && !selected.held
+      ? defense.data?.as_of ?? data.strategies.defense.state.date
+      : data.strategies[selected.strategy].state.date
+    : null;
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <StrategyTodaySummary strategy={strategy} />
-      {!liveOn && live.data?.reason && (
-        <Alert type="info" showIcon message={`盘中预演未开启（${live.data.reason}），左卡使用最近收盘快照。`} />
-      )}
+      <LiveStatusBar
+        overview={data}
+        live={live.data}
+        quoteAsOf={quoteAsOf}
+        refreshedAt={refresh.data?.refreshed_at ?? null}
+        refreshing={refresh.isPending}
+        onRefresh={() => refresh.mutate()}
+      />
+      <MacroBar overview={data} />
+      <StrategyCards
+        overview={data}
+        ranks={rankByCode}
+        defenseRanks={new Map((defense.data?.ranking ?? []).map((row) => [row.code, row.rank]))}
+        onSelect={setDrawer}
+      />
+      <MarketTemperature
+        rows={liveOn ? liveRanking.data?.rows : undefined}
+        settled={latestSettled}
+        live={liveOn}
+        loading={liveOn ? liveRanking.isLoading : days.isLoading}
+      />
 
       <Row gutter={[16, 16]}>
-        {showTop && (
-          <Col xs={24} lg={12}>
-            <TopRankCard
-              mode={liveOn ? 'live' : 'close'}
-              top={topRows}
-              held={held}
-              quotes={quotes.data?.quotes}
-              holdTop={holdTop}
-              bufferRank={bufferRank}
-              asOf={live.data?.as_of}
-              snapshotDate={latest?.signal_date}
-              nodeDate={liveOn ? live.data?.last_node : core.data?.signal_date}
-              rebalance={live.data?.rebalance}
-              nextRebalance={live.data?.next_rebalance}
-              loading={topLoading}
-              onSelect={setSelected}
-            />
-          </Col>
-        )}
-        <Col xs={24} lg={showTop ? 12 : 24}>
-          <HoldingCard
-            held={held}
-            targetCodes={targetCodes}
-            nodeLabel={liveOn ? live.data?.last_node : core.data?.signal_date}
+        <Col xs={24} xl={13}>
+          <CoreRankingCard
+            rows={coreRowsWithHeld}
+            held={coreHeld}
+            mode={liveOn ? 'live' : 'close'}
+            asOf={liveOn ? (live.data?.as_of ?? null) : closeDate}
+            nodeDate={nodeDate}
+            nextNode={live.data?.next_rebalance ?? data.next_node}
+            rebalance={liveOn ? live.data?.rebalance : undefined}
+            holdTop={live.data?.hold_top ?? 5}
+            bufferRank={live.data?.buffer_rank ?? 15}
+            loading={liveOn ? liveRanking.isLoading : screen.isLoading}
+            error={liveOn ? liveRanking.error : screen.error}
+            onSelect={(code) =>
+              setSelected({
+                code,
+                strategy: 'core',
+                entryDate: coreEntry.get(code) ?? nodeDate,
+                source: '原始排名',
+                held: heldMap.has(code),
+              })
+            }
+          />
+        </Col>
+        <Col xs={24} xl={11}>
+          <DefenseRankingCard
+            data={defense.data}
             quotes={quotes.data?.quotes}
-            rankBounds={{ holdTop, bufferRank }}
-            onSelect={setSelected}
+            currentHoldings={data.strategies.defense.holdings}
+            currentState={data.strategies.defense.state.state}
+            loading={defense.isLoading}
+            error={defense.error}
+            onSelect={(code) =>
+              setSelected({
+                code,
+                strategy: 'defense',
+                entryDate: defenseEntry.get(code) ?? defense.data?.as_of ?? null,
+                source: '防御排名',
+                held: defenseEntry.has(code),
+              })
+            }
           />
         </Col>
       </Row>
 
-      {selectedCode && (
-        <LiveKlinePanel
-          code={selectedCode}
-          asOf={live.data?.as_of ?? null}
-          nodeDate={liveOn ? (live.data?.last_node ?? null) : (core.data?.signal_date ?? null)}
-          live={liveOn}
-        />
+      <HoldingsMatrix
+        overview={data}
+        onSelect={(code, strategy, entryDate) =>
+          setSelected({ code, strategy, entryDate, source: '持仓对照', held: true })
+        }
+      />
+
+      {selected && (
+        <Card
+          size="small"
+          title={
+            <Space size={8} wrap>
+              持有期 K 线 · {selected.code}
+              <Tag>{STRATEGY_LABEL[selected.strategy]}</Tag>
+              <Tag color={selected.held ? 'green' : 'default'}>{selected.held ? '持有中' : '候选/未持有'}</Tag>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {selected.source}
+                {selected.entryDate ? ` · 起点 ${selected.entryDate}` : ''}
+              </Typography.Text>
+            </Space>
+          }
+          extra={<Button size="small" type="text" onClick={() => setSelected(null)}>收起</Button>}
+        >
+          <ExpandedKline
+            code={selected.code}
+            nodeDate={selectedNodeDate}
+            entryDate={selected.entryDate ?? selectedNodeDate}
+            exitDate={undefined}
+          />
+        </Card>
       )}
 
+      <StrategyDetailDrawer id={drawer} overview={data} onClose={() => setDrawer(null)} />
     </Space>
   );
 }

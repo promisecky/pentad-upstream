@@ -233,12 +233,22 @@ export interface DefensePick {
   amount_yi: number;
 }
 
+export interface DefenseScoreParts {
+  down_capture: number;
+  down_excess: number;
+  beta: number;
+  vol: number;
+  dd120: number;
+}
+
 export interface DefenseCandidate {
   rank: number;
   code: string;
   name: string | null;
   theme: string;
   score: number;
+  score_parts?: DefenseScoreParts;
+  last_pct?: number | null;
   down_capture: number;
   down_excess: number;
   beta: number;
@@ -320,6 +330,21 @@ export interface StrategyEntityState {
   state: 'normal' | 'cash' | 'defense';
   reason: string | null;
   node_date: string | null;
+  /** 日度账本：该状态由哪一天的决策生效。 */
+  decision_date?: string | null;
+  source?: string;
+}
+
+export interface StrategyAction {
+  code: string;
+  label: string;
+  state: 'normal' | 'cash' | 'defense' | null;
+  risk: boolean;
+  as_of: string | null;
+  next_check: string | null;
+  next_node: string | null;
+  position_date: string | null;
+  decision_date: string | null;
 }
 
 export interface StrategyEntityHolding {
@@ -329,6 +354,8 @@ export interface StrategyEntityHolding {
   entry_date: string | null;
   effective_date: string | null;
   signal_date: string;
+  /** 买入节点当日的排名；防御 active 用防御分排名。 */
+  node_rank?: number | null;
   down_capture?: number | null;
   down_excess?: number | null;
   beta?: number | null;
@@ -341,11 +368,14 @@ export interface StrategyEntityHolding {
 export interface StrategyEntityNode {
   signal_date: string;
   state: StrategyEntityState | null;
+  next_node?: string | null;
+  ongoing?: boolean;
   return: number | null;
   return_end?: string | null;
   top10_return?: number | null;
   hs300_return?: number | null;
   holdings: StrategyEntityHolding[];
+  counts?: { hold: number; buy: number; sell: number };
 }
 
 export interface StrategyEntityNodes {
@@ -388,10 +418,203 @@ export interface StrategyEntityToday {
     last_price: number | null;
     day_return: number | null;
     node_return: number | null;
+    entry_return?: number | null;
   }>;
   day_return: number | null;
   node_return: number | null;
   latest_nav: { date: string; nav: number } | null;
+  nav_as_of?: string | null;
+  action?: StrategyAction;
+}
+
+/** 日度账本：每日持仓 + 原子成交。 */
+export interface StrategyLedgerPosition {
+  code: string;
+  name?: string | null;
+  weight: number;
+  entry_date: string | null;
+  signal_date?: string | null;
+  source?: string;
+}
+
+export interface StrategyLedgerTrade {
+  trade_date: string;
+  signal_date: string;
+  code: string;
+  name?: string | null;
+  action: 'buy' | 'sell';
+  prev_weight: number | null;
+  target_weight: number | null;
+  delta_weight: number | null;
+  price: number | null;
+  /** open=次日开盘成交，close=决策日收盘成交。 */
+  timing?: 'open' | 'close';
+  reason: string | null;
+  source: string;
+}
+
+export interface StrategyLedgerDay {
+  date: string;
+  state: 'normal' | 'cash' | 'defense' | null;
+  state_reason: string | null;
+  decision_date: string | null;
+  node_date: string | null;
+  nav_day_return: number | null;
+  /** 收盘后持仓：当前账户实际余额。 */
+  positions: StrategyLedgerPosition[];
+  /** 开盘成交后、收盘成交前持仓：解释当天涨跌由哪些标的造成。 */
+  positions_start: StrategyLedgerPosition[];
+  trades: StrategyLedgerTrade[];
+}
+
+export interface StrategyLedgerSegment {
+  decision_date: string;
+  start: string;
+  end: string;
+  ongoing: boolean;
+  state: 'normal' | 'cash' | 'defense';
+  reason: string | null;
+  node_date: string | null;
+  return: number | null;
+  return_end: string | null;
+  holdings: StrategyLedgerPosition[];
+  end_holdings: StrategyLedgerPosition[];
+  trades: StrategyLedgerTrade[];
+  trade_count: number;
+  buy_count: number;
+  sell_count: number;
+  turnover: number;
+}
+
+export interface StrategyLedger {
+  strategy_id: StrategyIdKey;
+  as_of: string | null;
+  days: StrategyLedgerDay[];
+  segments: StrategyLedgerSegment[];
+}
+
+export interface StrategyPeriodCell {
+  key: string;
+  label: string;
+  start: string;
+  end: string;
+  state_start: 'normal' | 'cash' | 'defense' | null;
+  state_end: 'normal' | 'cash' | 'defense' | null;
+  state_changes: Array<{
+    date: string;
+    state: 'normal' | 'cash' | 'defense';
+    reason: string | null;
+    decision_date: string | null;
+  }>;
+  return: number | null;
+  holdings_start: StrategyLedgerPosition[];
+  holdings_end: StrategyLedgerPosition[];
+  trades: StrategyLedgerTrade[];
+  trade_count: number;
+  buy_count: number;
+  sell_count: number;
+  turnover: number;
+}
+
+export interface StrategyLedgerSummary {
+  group: 'week' | 'month';
+  as_of: string | null;
+  periods: Array<{
+    key: string;
+    label: string;
+    start: string;
+    end: string;
+    strategies: Partial<Record<StrategyIdKey, StrategyPeriodCell>>;
+  }>;
+}
+
+/** 三策略今日总览: /api/strategies/overview。 */
+export interface StrategyOverviewMacro {
+  signal_date: string;
+  hs300_close: number | null;
+  hs300_ma250: number | null;
+  hs300_below_ma250: number;
+  breadth60: number | null;
+  breadth_threshold: number;
+  risk_condition: number;
+  generated_at?: string | null;
+}
+
+export type StrategyIdKey = 'core' | 'gated' | 'defense';
+
+export interface StrategyOverview {
+  as_of: string;
+  macro: StrategyOverviewMacro | null;
+  latest_node: string | null;
+  next_node: string | null;
+  strategies: Record<StrategyIdKey, StrategyEntityToday>;
+  defense_preview: DefenseBasket | null;
+}
+
+/** 三策略回测对比: /api/strategies/compare。数组均对齐 dates。 */
+export interface StrategyCompareStats {
+  days: number;
+  cumulative: number | null;
+  max_drawdown: number | null;
+}
+
+export interface StrategyCompareHolding {
+  code: string;
+  weight: number;
+  pct: number | null;
+  /** 防御持仓在最近防御节点的选择指标；其他策略为空。 */
+  score?: number | null;
+  down_capture?: number | null;
+  beta?: number | null;
+  vol?: number | null;
+  corr_max?: number | null;
+}
+
+export interface StrategyCompareDay {
+  date: string;
+  state: 'normal' | 'cash' | 'defense' | null;
+  state_reason: string | null;
+  node_date: string | null;
+  /** 策略净值在该日的日收益（官方口径）。 */
+  nav_day_return: number | null;
+  /** 按当日持仓与 etf_daily 收盘价重算的组合日收益。 */
+  day_return: number | null;
+  holdings: StrategyCompareHolding[];
+}
+
+export interface StrategyCompareMacro {
+  date: string;
+  hs300_close: number | null;
+  hs300_ma250: number | null;
+  hs300_below_ma250: boolean;
+  breadth60: number | null;
+  breadth_threshold: number;
+  risk_condition: boolean;
+}
+
+export interface StrategyCompareSeries {
+  strategy_id: StrategyIdKey;
+  nav: Array<number | null>;
+  drawdown: Array<number | null>;
+  stats: StrategyCompareStats;
+  state?: StrategyEntityState | null;
+  events: StrategyEntityEvent[];
+  days: StrategyCompareDay[];
+}
+
+export interface StrategyCompareBenchmark {
+  code: string;
+  nav: Array<number | null>;
+  stats: StrategyCompareStats;
+}
+
+export interface StrategyCompare {
+  dates: string[];
+  as_of: string | null;
+  macro: Array<StrategyCompareMacro | null>;
+  names: Record<string, string>;
+  strategies: StrategyCompareSeries[];
+  benchmark: StrategyCompareBenchmark;
 }
 
 export interface StrategyEntityTrade {

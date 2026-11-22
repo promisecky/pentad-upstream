@@ -48,6 +48,11 @@ def _ttl() -> int:
     return LIVE_TTL_SEC if realtime.is_trading_time() else LIVE_IDLE_TTL_SEC
 
 
+def _now_meta() -> dict[str, Any]:
+    """非实时分支也要带时钟状态，前端才能显示“当前是几点、是否交易中”。"""
+    return {"is_trading": realtime.is_trading_time(), "server_now": int(time.time())}
+
+
 def _cached(cache: dict[str, Any], day: str, ttl: int) -> dict[str, Any] | None:
     with _guard:
         if cache["date"] == day and time.time() - cache["stamp"] < ttl:
@@ -69,10 +74,25 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
             return hit
     calendar = features.trading_days(conn)
     if day not in calendar:
-        return _store(_compute_cache, day, {"live": False, "reason": "今日非交易日", "signal_date": day})
+        prior = [d for d in calendar if d < day]
+        return _store(
+            _compute_cache,
+            day,
+            {
+                "live": False,
+                "reason": "今日非交易日",
+                "signal_date": day,
+                "last_day": prior[-1] if prior else None,
+                **_now_meta(),
+            },
+        )
     ctx = context.load_context(conn, day, calendar)
     if ctx is None:
-        return _store(_compute_cache, day, {"live": False, "reason": "无历史交易日", "signal_date": day})
+        return _store(
+            _compute_cache,
+            day,
+            {"live": False, "reason": "无历史交易日", "signal_date": day, "last_day": None, **_now_meta()},
+        )
 
     t0 = time.time()
     quotes = realtime.fetch_quotes(list(ctx["daily_all"]))
@@ -94,7 +114,14 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
         return _store(
             _compute_cache,
             day,
-            {"live": False, "reason": "实时行情尚未覆盖今日", "signal_date": day, "as_of": as_of},
+            {
+                "live": False,
+                "reason": "实时行情尚未覆盖今日",
+                "signal_date": day,
+                "as_of": as_of,
+                "last_day": ctx["last_day"],
+                **_now_meta(),
+            },
         )
 
     t1 = time.time()

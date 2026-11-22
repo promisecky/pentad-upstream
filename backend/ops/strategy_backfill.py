@@ -147,7 +147,8 @@ def backfill_nodes(conn: sqlite3.Connection) -> dict[str, int]:
                         "action": action,
                         "weight": after or None,
                         "price": _close(conn, code, day),
-                        "reason": state,
+                        # 用该策略自己的 reason; 不能复用 states 循环残留的最后一个 state。
+                        "reason": states[strategy][1],
                     }
                 )
             trades_n += strategy_store.replace_trades(conn, strategy.value, day, trades)
@@ -167,7 +168,7 @@ def _nav_rows(points: list[dict[str, Any]], key: str | None) -> list[dict[str, A
         peak = max(peak, nav)
         rows.append(
             {
-                "date": p["signal_date"] if "signal_date" in p else p["date"],
+                "date": str(p["signal_date"] if "signal_date" in p else p["date"])[:10],
                 "nav": round(nav, 8),
                 "daily_return": None if prev_nav is None else round(nav / prev_nav - 1, 8),
                 "drawdown": round(nav / peak - 1, 8),

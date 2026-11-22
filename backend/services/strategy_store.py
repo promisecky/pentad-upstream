@@ -65,11 +65,60 @@ CREATE TABLE IF NOT EXISTS strategy_nav (
     drawdown REAL,
     PRIMARY KEY (strategy_id, date)
 );
+CREATE TABLE IF NOT EXISTS strategy_state_daily (
+    strategy_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT,
+    decision_date TEXT,
+    node_date TEXT,
+    source TEXT NOT NULL DEFAULT 'ledger',
+    PRIMARY KEY (strategy_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_strategy_state_daily_lookup
+    ON strategy_state_daily (strategy_id, date);
+CREATE TABLE IF NOT EXISTS strategy_position_daily (
+    strategy_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    weight REAL NOT NULL,
+    entry_date TEXT,
+    signal_date TEXT,
+    source TEXT NOT NULL DEFAULT 'ledger',
+    PRIMARY KEY (strategy_id, date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_strategy_position_daily_lookup
+    ON strategy_position_daily (strategy_id, date);
+CREATE TABLE IF NOT EXISTS strategy_trade_ledger (
+    strategy_id TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    signal_date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    action TEXT NOT NULL,
+    prev_weight REAL,
+    target_weight REAL,
+    delta_weight REAL,
+    price REAL,
+    timing TEXT NOT NULL DEFAULT 'open',
+    reason TEXT,
+    source TEXT NOT NULL DEFAULT 'ledger',
+    PRIMARY KEY (strategy_id, trade_date, code, action)
+);
+CREATE INDEX IF NOT EXISTS idx_strategy_trade_ledger_lookup
+    ON strategy_trade_ledger (strategy_id, trade_date);
 """
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    # 兼容已经创建的账本表：timing 用于区分开盘买/收盘卖。
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(strategy_trade_ledger)")}
+    if "timing" not in columns:
+        try:
+            conn.execute("ALTER TABLE strategy_trade_ledger ADD COLUMN timing TEXT NOT NULL DEFAULT 'open'")
+        except sqlite3.OperationalError as e:
+            if "duplicate column" not in str(e).lower():
+                raise
 
 
 def replace_ranking(
@@ -274,18 +323,185 @@ def stats(
     rows = nav(conn, strategy_id, start, end)
     if not rows:
         return {"strategy_id": strategy_id, "days": 0, "cumulative": None, "max_drawdown": None}
-    first, last = rows[0], rows[-1]
+    last = rows[-1]
     peak = -1e18
     worst = 0.0
     for r in rows:
         peak = max(peak, r["nav"])
         worst = min(worst, r["nav"] / peak - 1)
+    # 无 start 时 nav 以 1.0 为起点, 累计只能减 1, 不能 last/first 相除(会吞掉首日收益);
+    # 指定 start 时是区间视图, 必须相对区间首点归零。
+    cumulative = last["nav"] - 1 if start is None else last["nav"] / rows[0]["nav"] - 1
     return {
         "strategy_id": strategy_id,
         "days": len(rows),
-        "cumulative": round(last["nav"] / first["nav"] - 1, 6),
+        "cumulative": round(cumulative, 6),
         "max_drawdown": round(worst, 6),
     }
+
+
+def replace_state_daily(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[str, Any]]) -> int:
+    """日度有效状态：一个策略一天一行，整段重建，避免节点残留。"""
+    with conn:
+        conn.execute("DELETE FROM strategy_state_daily WHERE strategy_id=?", (strategy_id,))
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_state_daily "
+            "(strategy_id, date, state, reason, decision_date, node_date, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    strategy_id,
+                    r["date"],
+                    r["state"],
+                    r.get("reason"),
+                    r.get("decision_date"),
+                    r.get("node_date"),
+                    r.get("source", "ledger"),
+                )
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
+def state_daily(
+    conn: sqlite3.Connection, strategy_id: str, start: str | None = None, end: str | None = None
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM strategy_state_daily WHERE strategy_id=?"
+    params: list[Any] = [strategy_id]
+    if start:
+        sql += " AND date>=?"
+        params.append(start)
+    if end:
+        sql += " AND date<=?"
+        params.append(end)
+    sql += " ORDER BY date"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
+def latest_state_daily(conn: sqlite3.Connection, strategy_id: str, on_or_before: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT * FROM strategy_state_daily WHERE strategy_id=? AND date<=? ORDER BY date DESC LIMIT 1",
+        (strategy_id, on_or_before),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def replace_positions_daily(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[str, Any]]) -> int:
+    """日度实际持仓：rows 必须已经按 date 展开，一天可多行。"""
+    with conn:
+        conn.execute("DELETE FROM strategy_position_daily WHERE strategy_id=?", (strategy_id,))
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_position_daily "
+            "(strategy_id, date, code, weight, entry_date, signal_date, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    strategy_id,
+                    r["date"],
+                    r["code"],
+                    r["weight"],
+                    r.get("entry_date"),
+                    r.get("signal_date"),
+                    r.get("source", "ledger"),
+                )
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
+def positions_daily(
+    conn: sqlite3.Connection, strategy_id: str, start: str | None = None, end: str | None = None
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM strategy_position_daily WHERE strategy_id=?"
+    params: list[Any] = [strategy_id]
+    if start:
+        sql += " AND date>=?"
+        params.append(start)
+    if end:
+        sql += " AND date<=?"
+        params.append(end)
+    sql += " ORDER BY date, weight DESC, code"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
+def positions_on(conn: sqlite3.Connection, strategy_id: str, date: str) -> list[dict[str, Any]]:
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM strategy_position_daily WHERE strategy_id=? AND date=? ORDER BY weight DESC, code",
+            (strategy_id, date),
+        )
+    ]
+
+
+def latest_position_date(conn: sqlite3.Connection, strategy_id: str) -> str | None:
+    row = conn.execute(
+        "SELECT MAX(date) AS d FROM strategy_position_daily WHERE strategy_id=?", (strategy_id,)
+    ).fetchone()
+    return row["d"] if row else None
+
+
+def replace_trade_ledger(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[str, Any]]) -> int:
+    """原子成交流水：只允许 buy/sell，hold 不是成交。"""
+    with conn:
+        conn.execute("DELETE FROM strategy_trade_ledger WHERE strategy_id=?", (strategy_id,))
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_trade_ledger "
+            "(strategy_id, trade_date, signal_date, code, action, prev_weight, target_weight, "
+            "delta_weight, price, timing, reason, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    strategy_id,
+                    r["trade_date"],
+                    r["signal_date"],
+                    r["code"],
+                    r["action"],
+                    r.get("prev_weight"),
+                    r.get("target_weight"),
+                    r.get("delta_weight"),
+                    r.get("price"),
+                    r.get("timing", "open"),
+                    r.get("reason"),
+                    r.get("source", "ledger"),
+                )
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
+def trade_ledger(
+    conn: sqlite3.Connection, strategy_id: str, start: str | None = None, end: str | None = None
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM strategy_trade_ledger WHERE strategy_id=?"
+    params: list[Any] = [strategy_id]
+    if start:
+        sql += " AND trade_date>=?"
+        params.append(start)
+    if end:
+        sql += " AND trade_date<=?"
+        params.append(end)
+    sql += " ORDER BY trade_date, code, action"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
+def delete_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
+    """整策略删除: 同步器先清后写, 避免已删除节点/事件残留。"""
+    with conn:
+        for table in (
+            "strategy_ranking",
+            "strategy_state",
+            "strategy_holding",
+            "strategy_trade",
+            "strategy_event",
+            "strategy_nav",
+            "strategy_state_daily",
+            "strategy_position_daily",
+            "strategy_trade_ledger",
+        ):
+            conn.execute(f"DELETE FROM {table} WHERE strategy_id=?", (strategy_id,))
 
 
 def delete_all(conn: sqlite3.Connection) -> None:
@@ -297,5 +513,8 @@ def delete_all(conn: sqlite3.Connection) -> None:
             "strategy_trade",
             "strategy_event",
             "strategy_nav",
+            "strategy_state_daily",
+            "strategy_position_daily",
+            "strategy_trade_ledger",
         ):
             conn.execute(f"DELETE FROM {table}")

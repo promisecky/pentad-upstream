@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { Alert, Button, Card, Col, Progress, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Popconfirm, Progress, Row, Space, Statistic, Tag, Typography } from 'antd';
 import type { JobStatus } from '../api/types';
 import BootstrapCard from '../components/data/BootstrapCard';
 import DatasetReadiness from '../components/dataset/DatasetReadiness';
+import { useDailyCoreStatus, useDailyStatus, useRebuildDaily, useRebuildDailyCore } from '../hooks/useDailyPick';
 import { useEtfs } from '../hooks/useEtfs';
 import { useJobs, useSchedulerStatus, useStartJob } from '../hooks/useJobs';
 
@@ -55,6 +56,7 @@ const STAGE_TEXT: Record<string, string> = {
   shares: '份额',
   core: '换仓节点',
   records: '日度记录',
+  strategy: '策略实体',
 };
 
 function progressOf(status?: JobStatus): number {
@@ -146,6 +148,61 @@ function SchedulerCard() {
   );
 }
 
+function StrategyMaintenanceCard() {
+  const core = useDailyCoreStatus();
+  const daily = useDailyStatus();
+  const rebuildCore = useRebuildDailyCore();
+  const rebuildDaily = useRebuildDaily();
+  const coreRunning = core.data?.state === 'running';
+  const dailyRunning = daily.data?.state === 'running';
+  const progress = (status?: { done?: number; total?: number }) =>
+    status?.total ? Math.min(100, Math.floor(((status.done ?? 0) / status.total) * 100)) : 0;
+
+  return (
+    <Card size="small" title="策略数据维护">
+      <Space direction="vertical" size={10} style={{ width: '100%' }}>
+        <Typography.Text type="secondary">
+          重建换仓节点 / 重算日度记录会更新 legacy <Typography.Text code>fitted_*</Typography.Text>
+          ，并同步 L2 宏观与 L3 策略实体；策略页只读同步后的实体，不在页面里自己算。
+        </Typography.Text>
+        <Space wrap>
+          <Popconfirm
+            title="重建全部换仓节点？"
+            description="从 2015-01-05 锚点起全量重演，约 5 分钟；结束后自动同步策略实体。"
+            onConfirm={() => rebuildCore.mutate()}
+            disabled={coreRunning}
+          >
+            <Button loading={rebuildCore.isPending || coreRunning} disabled={coreRunning}>
+              重建换仓节点
+            </Button>
+          </Popconfirm>
+          <Popconfirm
+            title="重算全部日度记录？"
+            description="覆盖 2015-01-05 至最新交易日，约 15 分钟；结束后自动同步宏观与策略实体。"
+            onConfirm={() => rebuildDaily.mutate()}
+            disabled={dailyRunning}
+          >
+            <Button loading={rebuildDaily.isPending || dailyRunning} disabled={dailyRunning}>
+              重算日度记录
+            </Button>
+          </Popconfirm>
+        </Space>
+        {coreRunning && <Progress percent={progress(core.data)} status="active" />}
+        {dailyRunning && <Progress percent={progress(daily.data)} status="active" />}
+        {core.data?.state === 'failed' && (
+          <Alert type="error" showIcon message={`节点重建失败：${core.data.error ?? ''}`} />
+        )}
+        {daily.data?.state === 'failed' && (
+          <Alert type="error" showIcon message={`日度记录重算失败：${daily.data.error ?? ''}`} />
+        )}
+        {(rebuildCore.isError || rebuildDaily.isError) && (
+          <Alert type="error" showIcon message="启动失败" description={String(rebuildCore.error ?? rebuildDaily.error)} />
+        )}
+      </Space>
+    </Card>
+  );
+}
+
 export default function Jobs() {
   const jobs = useJobs();
   const start = useStartJob();
@@ -168,6 +225,7 @@ export default function Jobs() {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <BootstrapCard />
       <SchedulerCard />
+      <StrategyMaintenanceCard />
       <Row gutter={16}>
         <Col span={6}>
           <Card size="small">

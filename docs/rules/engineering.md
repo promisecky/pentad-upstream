@@ -7,12 +7,16 @@
   - 核心因子：`factor_core_daily`
   - 防御因子：`factor_defense_daily`
   - 排名：`strategy_ranking`
-  - 状态：`strategy_state`
-  - 持仓：`strategy_holding`
-  - 交易：`strategy_trade`
+  - 节点状态：`strategy_state`
+  - 节点目标持仓：`strategy_holding`
+  - 节点动作：`strategy_trade`
   - 事件：`strategy_event`
   - 净值：`strategy_nav`
+  - 日度有效状态：`strategy_state_daily`
+  - 日度实际持仓：`strategy_position_daily`
+  - 原子成交：`strategy_trade_ledger`
 - 页面不得自行重算策略；只读 API/实体。
+- 周/月交易与收益只能从 `strategy_*_daily` / 原子成交 / 日度净值聚合，不得再写一套周度交易事实。
 
 ## 分层
 

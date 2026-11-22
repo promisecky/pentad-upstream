@@ -1,6 +1,8 @@
 """/api/strategies 的实体读取契约。"""
+
 from __future__ import annotations
 
+from data.store import analytics_repo
 from data.store.database import get_conn
 from pages.strategy import router
 from services import strategy_store
@@ -9,18 +11,24 @@ from services import strategy_store
 def _seed() -> None:
     conn = get_conn()
     strategy_store.replace_ranking(
-        conn, "core", "2026-11-19", "weekly",
+        conn,
+        "core",
+        "2026-11-19",
+        "weekly",
         [{"rank": 1, "code": "510300", "score": 0.66, "source": "test"}],
     )
     strategy_store.replace_state(
         conn, [{"strategy_id": "core", "date": "2026-11-19", "state": "normal", "node_date": "2026-11-19"}]
     )
     strategy_store.replace_holdings(
-        conn, "core", "2026-11-19",
+        conn,
+        "core",
+        "2026-11-19",
         [{"effective_date": "2026-11-19", "code": "510300", "weight": 0.2, "entry_date": "2026-11-19"}],
     )
     strategy_store.replace_nav(
-        conn, "core",
+        conn,
+        "core",
         [
             {"date": "2026-11-18", "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0},
             {"date": "2026-11-19", "nav": 1.01, "daily_return": 0.01, "drawdown": 0.0},
@@ -47,3 +55,115 @@ def test_strategy_api_rejects_unknown_strategy() -> None:
         assert getattr(e, "status_code", None) == 404
     else:
         raise AssertionError("unknown strategy must fail")
+
+
+def test_compare_includes_macro_daily_states_holdings_and_returns() -> None:
+    """对比 API 必须能回答：当日状态、持仓、单日涨跌、组合涨跌与防御条件。"""
+    dates = ["2024-01-02", "2024-01-03", "2024-01-04"]
+    conn = get_conn()
+    analytics_repo.ensure_schema(conn)
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, '指数型-股票')",
+            [("510300", "沪深300ETF测试"), ("510500", "中证500ETF测试")],
+        )
+        conn.execute("INSERT INTO etfs (code, name, fund_type) VALUES ('511010', '国债ETF测试', '债券型')")
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close) VALUES (?, ?, ?)",
+            [
+                ("2024-01-01", "510300", 1.0),
+                ("2024-01-01", "511010", 1.0),
+                ("2024-01-02", "510300", 1.0),
+                ("2024-01-02", "511010", 1.0),
+                ("2024-01-03", "510300", 1.1),
+                ("2024-01-03", "511010", 1.0),
+                ("2024-01-04", "510300", 1.2),
+                ("2024-01-04", "511010", 1.0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO fact_macro_daily "
+            "(signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, breadth_threshold, risk_condition) "
+            "VALUES (?, 4000, 4100, 1, 0.25, 0.30, 1)",
+            [(d,) for d in dates],
+        )
+    for day in dates:
+        for sid, state, reason in (
+            ("core", "normal", "5日节点"),
+            ("gated", "cash", "ma250_below_cash"),
+            ("defense", "defense", "defense_trigger=2024-01-02"),
+        ):
+            strategy_store.replace_state(
+                conn,
+                [{"strategy_id": sid, "date": day, "state": state, "reason": reason, "node_date": "2024-01-02"}],
+            )
+    for sid in ("core", "gated", "defense"):
+        strategy_store.replace_nav(
+            conn,
+            sid,
+            [{"date": day, "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0} for day in dates],
+        )
+    strategy_store.replace_holdings(
+        conn, "core", "2024-01-02", [{"code": "510300", "weight": 1.0, "entry_date": "2024-01-02"}]
+    )
+    # 现金段即使残留了节点持仓，对比 API 也必须清空。
+    strategy_store.replace_holdings(
+        conn, "gated", "2024-01-02", [{"code": "510300", "weight": 1.0, "entry_date": "2024-01-02"}]
+    )
+    strategy_store.replace_holdings(
+        conn,
+        "defense",
+        "2024-01-02",
+        [
+            {"code": "511010", "weight": 0.6, "entry_date": "2024-01-02"},
+            {"code": "510300", "weight": 0.4, "entry_date": "2024-01-02"},
+        ],
+    )
+    analytics_repo.replace_defense(
+        conn,
+        "2024-01-02",
+        [
+            {
+                "code": "510300",
+                "defense_score": 0.79,
+                "down_capture": -0.5,
+                "down_excess": 0.01,
+                "beta60": -0.3,
+                "vol60": 0.12,
+                "dd120": 0.0,
+                "amount_yi": 1.0,
+                "hard_floor_pass": True,
+                "corr_max": 0.2,
+                "selected": True,
+                "selection_status": "入选",
+            }
+        ],
+    )
+
+    data = router.compare("2024-01-02", "2024-01-04")
+
+    assert data["dates"] == dates
+    assert data["names"]["510300"] == "沪深300ETF测试"
+    assert len(data["macro"]) == 3
+    assert data["macro"][0]["hs300_below_ma250"] is True
+    assert data["macro"][0]["breadth60"] == 0.25
+
+    by_id = {s["strategy_id"]: s for s in data["strategies"]}
+    core = by_id["core"]["days"]
+    assert core[0]["state"] == "normal"
+    assert core[0]["holdings"] == [{"code": "510300", "weight": 1.0, "pct": 0.0}]
+    assert core[1]["holdings"][0]["pct"] == 0.1
+    assert core[1]["day_return"] == 0.1
+
+    gated = by_id["gated"]["days"]
+    assert gated[0]["state"] == "cash"
+    assert gated[0]["holdings"] == []
+    assert gated[0]["day_return"] == 0
+
+    defense = by_id["defense"]["days"]
+    assert defense[0]["state"] == "defense"
+    assert defense[0]["state_reason"] == "defense_trigger=2024-01-02"
+    holdings = {h["code"]: h for h in defense[0]["holdings"]}
+    assert holdings["510300"]["score"] == 0.79
+    assert holdings["510300"]["down_capture"] == -0.5
+    assert defense[1]["day_return"] == 0.04  # 0.6*0 + 0.4*10%

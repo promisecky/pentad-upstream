@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from data.store.database import get_conn
-from ops import core_backfill, jobs, refresh_chain, seed
+from ops import core_backfill, jobs, refresh_chain, seed, strategy_sync
 from pages.daily.review import build
 from services.scoring import features
 from services.scoring.core import rebalance
@@ -31,6 +31,7 @@ STAGE_LABELS = {
     "scale": "折算甄别",
     "core": "换仓节点",
     "records": "日度记录",
+    "strategy": "策略实体",
 }
 
 _LOCK = threading.Lock()
@@ -181,6 +182,16 @@ def _records(report: Report) -> str:
     return f"{result.get('days', 0)} 个交易日({start} ~ {last_bar})"
 
 
+def _strategy(_: Report) -> str:
+    """节点/日度记录完成后，重算 L2 宏观并同步 L3 三策略读模型。"""
+    conn = get_conn()
+    result = strategy_sync.sync_all(conn)
+    return (
+        f"macro {result.get('macro_rows', 0)} 行 · core {result.get('core_holdings', 0)} 行 / "
+        f"gated {result.get('gated_holdings', 0)} 行 / nav {result.get('core_nav', 0)} 点"
+    )
+
+
 STAGE_FNS: dict[str, StageFn] = {
     "seed": _seed,
     "etf_list": _etf_list,
@@ -191,6 +202,7 @@ STAGE_FNS: dict[str, StageFn] = {
     "scale": _scale,
     "core": _core,
     "records": _records,
+    "strategy": _strategy,
 }
 
 
