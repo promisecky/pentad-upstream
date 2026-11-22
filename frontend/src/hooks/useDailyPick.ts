@@ -5,7 +5,6 @@ import {
   fetchStrategyNodes,
   fetchStrategyToday,
   fetchStrategyOverview,
-  fetchStrategyCompare,
   fetchStrategyEvents,
   fetchStrategyLedger,
   fetchStrategyLedgerSummary,
@@ -27,6 +26,7 @@ import {
   startDailyCoreRebuild,
   startDailyRebuild,
 } from '../api/client';
+import { loadStrategyCompare } from '../lib/compareCache';
 
 export function useDailyDays() {
   return useQuery({ queryKey: ['daily', 'days'], queryFn: () => fetchDailyDays() });
@@ -204,9 +204,9 @@ export function useStrategyOverview() {
 export function useStrategyCompare(start?: string, end?: string) {
   return useQuery({
     queryKey: ['strategy', 'compare', start ?? null, end ?? null],
-    queryFn: () => fetchStrategyCompare(start, end),
+    // 先查轻量 revision；命中 IndexedDB 时不会请求 compare 全量数据。
+    queryFn: () => loadStrategyCompare(start, end),
     staleTime: 60000,
-    // 每日持仓/宏观是后加的载荷；进入页面时强制拿一次新契约，避免热更新后仍用旧缓存。
     refetchOnMount: 'always',
   });
 }

@@ -20,6 +20,8 @@
 >   背景四态：绿=都正常，橙=仅 MA250 下方，蓝=仅 breadth60&lt;30%，红=两者都差。
 >   tooltip 列出当日三策略持仓、单票涨跌、组合涨跌与防御触发条件/选择依据
 >   （硬底线 → 防御分 → 相关性≤0.8 → top3，40/60 配置）。
+>   对比数据缓存在 IndexedDB：进入页面先请求轻量 `/api/strategies/compare/meta`，
+>   revision 未变直接读缓存，不拉 `/compare` 全量；revision 变化或点「清除缓存」才重拉。
 > - 数据：`strategy_*` 由 `ops/strategy_sync.py` 从 `fitted_core_*` / attribution 重建；
 >   `ops/strategy_ledger.py` 再从节点决策生成 `strategy_state_daily` / `strategy_position_daily` /
 >   `strategy_trade_ledger`。`refresh_chain` 每轮最后重建日度账本。

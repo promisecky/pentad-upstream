@@ -57,6 +57,26 @@ def test_strategy_api_rejects_unknown_strategy() -> None:
         raise AssertionError("unknown strategy must fail")
 
 
+def test_compare_meta_exposes_as_of_and_cache_revision() -> None:
+    """对比页的 IndexedDB 缓存用 revision 判断是否还要拉重数据。"""
+    _seed()
+    first = router.compare_meta()
+    assert first["as_of"] == "2026-11-19"
+    assert first["revision"]
+    strategy_store.replace_nav(
+        get_conn(),
+        "core",
+        [
+            {"date": "2026-11-18", "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0},
+            {"date": "2026-11-19", "nav": 1.01, "daily_return": 0.01, "drawdown": 0.0},
+            {"date": "2026-11-20", "nav": 1.02, "daily_return": 0.0099, "drawdown": 0.0},
+        ],
+    )
+    second = router.compare_meta()
+    assert second["as_of"] == "2026-11-20"
+    assert second["revision"] != first["revision"]
+
+
 def test_compare_includes_macro_daily_states_holdings_and_returns() -> None:
     """对比 API 必须能回答：当日状态、持仓、单日涨跌、组合涨跌与防御条件。"""
     dates = ["2024-01-02", "2024-01-03", "2024-01-04"]

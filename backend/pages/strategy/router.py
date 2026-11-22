@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from data.config import DB_PATH
 from data.store import analytics_repo
 from data.store.database import get_conn
 from domain.contracts import STRATEGIES
@@ -609,6 +610,38 @@ def _compare_days(
             }
         )
     return days
+
+
+def _compare_cache_revision(conn: sqlite3.Connection) -> str:
+    """轻量缓存版本：数据库/WAL 变更时间 + 策略表行数。
+
+    对比页的 IndexedDB 缓存用它判断历史数据是否真的变了；不读取 compare 全量数据。
+    """
+    parts: list[str] = []
+    for path in (DB_PATH, DB_PATH.with_name(f"{DB_PATH.name}-wal")):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
+    counts = conn.execute(
+        "SELECT (SELECT COUNT(*) FROM strategy_nav), "
+        "(SELECT COUNT(*) FROM strategy_state_daily), "
+        "(SELECT COUNT(*) FROM strategy_position_daily), "
+        "(SELECT COUNT(*) FROM strategy_event), "
+        "(SELECT COUNT(*) FROM strategy_trade_ledger)"
+    ).fetchone()
+    return f"{'|'.join(parts)};{','.join(str(value) for value in counts)}"
+
+
+@router.get("/compare/meta")
+def compare_meta() -> dict[str, Any]:
+    """对比页缓存探测：返回最新净值日和轻量 revision，不返回图表数据。"""
+    conn = get_conn()
+    strategy_store.ensure_schema(conn)
+    row = conn.execute("SELECT MAX(date) FROM strategy_nav").fetchone()
+    as_of = str(row[0])[:10] if row and row[0] else None
+    return {"as_of": as_of, "revision": _compare_cache_revision(conn)}
 
 
 @router.get("/compare")

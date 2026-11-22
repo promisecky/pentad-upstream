@@ -1,10 +1,12 @@
-import { Alert, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, App as AntdApp, Button, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import ReactECharts from 'echarts-for-react';
 import { useMemo, useState } from 'react';
 import type { StrategyCompareSeries } from '../../api/types';
 import { useStrategyCompare } from '../../hooks/useDailyPick';
+import { clearCompareCache } from '../../lib/compareCache';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import { buildCompareOption, STRATEGY_META } from './compareOption';
 
@@ -46,14 +48,31 @@ function latestEvent(strategy: StrategyCompareSeries): string {
 
 /** 策略对比：三策略 + 沪深300 同图，三张摘要卡，不再混入 legacy 归因/研究指标。 */
 export default function BacktestPanel() {
+  const queryClient = useQueryClient();
+  const { message } = AntdApp.useApp();
   const [range, setRange] = useState<Range>('3y');
   const [since, setSince] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const start = range === 'all' ? undefined : range === 'since' ? since ?? undefined : yearsAgo(range === '1y' ? 1 : 3);
   const compare = useStrategyCompare(start);
+  const loaded = compare.data;
+  const data = loaded?.data;
 
-  const option = useMemo(() => (compare.data ? buildCompareOption(compare.data) : null), [compare.data]);
-  const benchmarkCum = compare.data?.benchmark.stats.cumulative ?? null;
+  const option = useMemo(() => (data ? buildCompareOption(data) : null), [data]);
+  const benchmarkCum = data?.benchmark.stats.cumulative ?? null;
+
+  async function handleClearCache() {
+    setClearing(true);
+    try {
+      const cleared = await clearCompareCache();
+      await queryClient.invalidateQueries({ queryKey: ['strategy', 'compare'] });
+      if (cleared) message.success('已清除策略对比缓存');
+      else message.warning('当前浏览器不支持 IndexedDB 缓存');
+    } finally {
+      setClearing(false);
+    }
+  }
 
   const columns: ColumnsType<StrategyCompareSeries> = [
     {
@@ -117,18 +136,30 @@ export default function BacktestPanel() {
                 setRange(d ? 'since' : '3y');
               }}
             />
+            {loaded && (
+              <Tooltip
+                title={`IndexedDB 缓存于 ${new Date(loaded.savedAt).toLocaleString()}；数据 revision 未变时不会重拉对比数据`}
+              >
+                <Tag color={loaded.cache === 'hit' ? 'green' : loaded.cache === 'refreshed' ? 'blue' : 'default'}>
+                  {loaded.cache === 'hit' ? '缓存命中' : loaded.cache === 'refreshed' ? '已更新缓存' : '首次加载'}
+                </Tag>
+              </Tooltip>
+            )}
+            <Button size="small" onClick={handleClearCache} loading={clearing}>
+              清除缓存
+            </Button>
           </Space>
         }
       >
         {compare.isLoading && <Card size="small" loading />}
         {compare.error && <Alert type="error" showIcon message="策略对比加载失败" description={String(compare.error)} />}
-        {compare.data && (
+        {data && (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              区间截止 {compare.data.as_of ?? '—'} · 日收盘复利、区间首日归零、不扣费用；2015-2017 仅作探索，不作正式结论。
+              区间截止 {data.as_of ?? '—'} · 日收盘复利、区间首日归零、不扣费用；2015-2017 仅作探索，不作正式结论。
             </Typography.Text>
             <Row gutter={[16, 12]}>
-              {compare.data.strategies.map((strategy) => (
+              {data.strategies.map((strategy) => (
                 <Col xs={24} md={8} key={strategy.strategy_id}>
                   <Card size="small" title={<Space><Tag color={STRATEGY_META[strategy.strategy_id].color}>{STRATEGY_META[strategy.strategy_id].label}</Tag>{stateTag(strategy.state)}</Space>}>
                     <Row gutter={8}>
@@ -180,7 +211,7 @@ export default function BacktestPanel() {
               size="small"
               rowKey="strategy_id"
               columns={columns}
-              dataSource={compare.data.strategies}
+              dataSource={data.strategies}
               pagination={false}
               scroll={{ x: 860 }}
             />

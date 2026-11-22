@@ -30,6 +30,7 @@ import type {
   StrategyEntityToday,
   StrategyEntityTrade,
   StrategyCompare,
+  StrategyCompareMeta,
   StrategyLedger,
   StrategyLedgerSummary,
   StrategyOverview,
@@ -162,6 +163,9 @@ export const fetchStrategyOverview = () => getJson<StrategyOverview>('/api/strat
 
 export const fetchStrategyCompare = (start?: string, end?: string) =>
   getJson<StrategyCompare>(`/api/strategies/compare${rangeQuery(start, end)}`, HEAVY_TIMEOUT_MS);
+
+export const fetchStrategyCompareMeta = () =>
+  getJson<StrategyCompareMeta>('/api/strategies/compare/meta');
 
 export const fetchStrategyEvents = (strategy: string, start?: string, end?: string) =>
   getJson<{ strategy_id: string; events: StrategyEntityEvent[] }>(`/api/strategies/${strategy}/events${rangeQuery(start, end)}`);
