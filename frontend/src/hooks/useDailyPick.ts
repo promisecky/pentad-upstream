@@ -22,11 +22,20 @@ import {
   fetchDailyScreen,
   fetchDailyStatus,
   fetchDailyTimeline,
+  fetchMacroOverview,
   refreshDailyLive,
   startDailyCoreRebuild,
   startDailyRebuild,
 } from '../api/client';
 import { loadStrategyCompare } from '../lib/compareCache';
+
+export function useMacroOverview() {
+  return useQuery({
+    queryKey: ['macro', 'overview'],
+    queryFn: fetchMacroOverview,
+    staleTime: 60000,
+  });
+}
 
 export function useDailyDays() {
   return useQuery({ queryKey: ['daily', 'days'], queryFn: () => fetchDailyDays() });

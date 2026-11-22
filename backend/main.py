@@ -13,6 +13,7 @@ from pages.daily.review import store as daily_store
 from pages.etf import router as etfs_api
 from pages.jobs import readiness as dataset_api
 from pages.jobs import router as data_api
+from pages.macro import router as macro_api
 from pages.strategy import router as strategy_api
 from services import strategy_store
 
@@ -46,5 +47,6 @@ def health() -> dict:
 app.include_router(etfs_api.router)
 app.include_router(data_api.router)
 app.include_router(dataset_api.router)
+app.include_router(macro_api.router)
 app.include_router(dailypick_api.router)
 app.include_router(strategy_api.router)

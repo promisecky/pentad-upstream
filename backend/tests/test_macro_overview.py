@@ -1,0 +1,78 @@
+"""宏观总览 API：沪深300/MA250、breadth60 与 MA60 上方 ETF 清单。"""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from data.store.database import get_conn
+from pages.macro import router
+from tests.daily_seed import weekdays
+
+
+def _seed(conn: sqlite3.Connection) -> list[str]:
+    days = weekdays(70)
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, '指数型-股票')",
+            [
+                ("510300", "沪深300ETF测试"),
+                ("510500", "中证500ETF测试"),
+                ("512000", "红利ETF测试"),
+            ],
+        )
+        conn.executemany("INSERT INTO trade_calendar (date) VALUES (?)", [(d,) for d in days])
+        for i, day in enumerate(days):
+            conn.execute(
+                "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '510300', ?, ?)",
+                (day, 100 * (1.001**i), 1_000_000),
+            )
+            conn.execute(
+                "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '510500', ?, ?)",
+                (day, 100 * (0.999**i), 1_000_000),
+            )
+            conn.execute(
+                "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '512000', 100, 1_000_000)",
+                (day,),
+            )
+            conn.execute(
+                "INSERT INTO index_daily (date, code, open, high, low, close, volume) "
+                "VALUES (?, '000300', ?, ?, ?, ?, 1)",
+                (day, 4000 + i, 4010 + i, 3990 + i, 4000 + i),
+            )
+            conn.execute(
+                "INSERT INTO fact_macro_daily "
+                "(signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
+                "breadth_threshold, risk_condition) VALUES (?, ?, 4100, 1, 0.3333, 0.3, 1)",
+                (day, 4000 + i),
+            )
+    return days
+
+
+def test_macro_overview_exposes_kline_breadth_and_above_water_list() -> None:
+    conn = get_conn()
+    days = _seed(conn)
+
+    data = router.overview()
+
+    assert data["as_of"] == days[-1]
+    assert len(data["history"]) == len(days)
+    assert data["history"][-1]["close"] == 4069
+    assert data["history"][-1]["ma250"] == 4100
+    assert data["history"][-1]["breadth60"] == 0.3333
+    assert data["breadth"]["valid"] == 3
+    assert data["breadth"]["above"] == 1
+    assert data["breadth"]["below"] == 2
+    assert data["breadth"]["value"] == 0.3333
+    assert data["breadth"]["computed_value"] == pytest.approx(1 / 3)
+
+    above = [row["code"] for row in data["breadth"]["etfs"] if row["above"]]
+    assert above == ["510300"]
+    rows = {row["code"]: row for row in data["breadth"]["etfs"]}
+    assert rows["510300"]["ma60"] < rows["510300"]["close"]
+    assert rows["510500"]["ma60"] > rows["510500"]["close"]
+    assert rows["510300"]["theme"] == "沪深300"
+    assert all("name" in row and "deviation" in row for row in data["breadth"]["etfs"])
+    assert data["breadth"]["themes"]
+    assert "strategies" not in data and "holdings" not in data

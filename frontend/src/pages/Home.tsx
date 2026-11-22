@@ -50,8 +50,11 @@ export default function Home() {
             message="这是研究与复盘工具，不是投资建议，也不执行交易。所有回测收益都不代表未来。"
           />
           <Space wrap>
+            <Link to="/macro">
+              <Button type="primary">宏观总览</Button>
+            </Link>
             <Link to="/strategy/today">
-              <Button type="primary">进入策略看板</Button>
+              <Button>进入策略看板</Button>
             </Link>
             <Link to="/factors">
               <Button>查看因子说明</Button>

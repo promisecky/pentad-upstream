@@ -18,6 +18,7 @@ import type {
   IndexCoverage,
   JobsResponse,
   KlinePeriod,
+  MacroOverview,
   KlineResponse,
   MacdStatesResponse,
   RealtimeQuotesResponse,
@@ -86,6 +87,8 @@ export const fetchJobs = () => getJson<JobsResponse>('/api/data/jobs');
 export const fetchScheduler = () => getJson<SchedulerStatus>('/api/data/scheduler');
 
 export const fetchSchedules = () => getJson<SchedulesResponse>('/api/data/schedules');
+
+export const fetchMacroOverview = () => getJson<MacroOverview>('/api/macro/overview', HEAVY_TIMEOUT_MS);
 
 export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary', HEAVY_TIMEOUT_MS);
 

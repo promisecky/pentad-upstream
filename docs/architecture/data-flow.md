@@ -124,6 +124,12 @@ strategy_id, signal_date, state, target_weights, entry_date, reason
   中证指数晚发布时补算
 ```
 
+宏观总览 `/macro` 读取 `/api/macro/overview`：沪深300 K线/MA250 来自 `index_daily` +
+`fact_macro_daily`，MA60 水位清单复用 `fact_macro_daily` 的权益 ETF 口径，支持水上/水下/全部
+切换（红色=水上、绿色=水下）。四象限图直接用同一份 history：左轴是 MA250 偏离（0 中轴），
+右轴是 breadth60 实际值（30% 中轴，30% 标签在右侧）；不新增后端事实表；三张图只做前端
+dataZoom/准星联动。只读展示，不含持仓/交易。
+
 定时任务页 `/schedules` 读取 `/api/data/schedules`：任务定义/执行步骤/影响表来自
 `ops/scheduler.SCHEDULE_SPECS`，`next_run` 由 `scheduler.next_run_for` 按交易日历计算；
 每 5 个交易日节点是策略节奏，由收盘链/份额链检测，不是独立定时器。

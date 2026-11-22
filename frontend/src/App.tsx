@@ -5,6 +5,7 @@ import StrategyExecution, { type StrategyView } from './pages/StrategyExecution'
 import EtfDetail from './pages/EtfDetail';
 import EtfList from './pages/EtfList';
 import Home from './pages/Home';
+import MacroOverview from './pages/MacroOverview';
 import FactorGuide from './pages/FactorGuide';
 import Jobs from './pages/Jobs';
 import Schedules from './pages/Schedules';
@@ -13,6 +14,7 @@ const { Header, Content } = Layout;
 
 const NAV_ITEMS = [
   { to: '/', label: '首页', match: (path: string) => path === '/' },
+  { to: '/macro', label: '宏观', match: (path: string) => path === '/macro' },
   { to: '/strategy/today', label: '策略', match: (path: string) => path.startsWith('/strategy') || path === '/daily' },
   { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
 ];
@@ -101,6 +103,7 @@ export default function App() {
       <Content style={{ padding: 24 }}>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/macro" element={<MacroOverview />} />
           <Route path="/etfs" element={<EtfList />} />
           <Route path="/etf/:code" element={<EtfDetail />} />
           <Route path="/strategy" element={<Navigate to="/strategy/today" replace />} />
