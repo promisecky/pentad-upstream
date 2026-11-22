@@ -1,10 +1,10 @@
 """core8 换仓节点与持仓时间线: 节点收益、买卖动作、每只标的的持有区间。
 
-节点收益按混合执行口径结算: 预备排名掉出缓冲带的仓位周四收盘卖出, 完整目标里新买入
-和顺延卖出的仓位在周五开盘成交; 连续持有不动。等权、不扣费用, 与日度记录同口径。
-节点列表另给两条对照基准: 评分前 10 名等权(看集中到 5 只是否划算)与沪深300 同区间指数
-涨跌(看绝对收益里有多少是市场给的), 两者都不含交易成本。
-时间线把连续持有合并成一段, 买入价/卖出价用真实成交价(开盘或收盘)。
+正式口径：节点日只用 T-1 份额计算排名和目标，决策日收盘同时完成卖出和买入；
+持有中的仓位按决策日收盘→下一节点收盘计价。等权、不扣费用，与日度记录同口径。
+节点列表另给两条对照基准: 评分前 10 名等权(看集中到 5 只是否划算)与沪深300 同区间
+指数涨跌(看绝对收益里有多少是市场给的)，两者都不含交易成本。
+时间线把连续持有合并成一段，买入价/卖出价用决策日收盘价。
 """
 
 from __future__ import annotations
@@ -12,40 +12,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from pages.daily.review import attribution, execution
+from pages.daily.review import attribution
 from pages.daily.review.execution import load_price_range, price_at
-from services.scoring import features
 from services.scoring.core import store as core_store
 from services.scoring.descriptors import themes
 
 TOP_BENCH_N = 10  # 对照基准: 节点评分前 10 名等权持有, 用来衡量只买 5 只的取舍
-
-
-def _sell_marks(conn: sqlite3.Connection, start: str | None, end: str | None) -> dict[str, dict[str, str]]:
-    """{节点日: {code: close/open}}: 卖出动作由预备排名决定在周四收盘还是周五开盘。"""
-    sql = "SELECT signal_date, code, pre_rank FROM fitted_core_pick WHERE action = 'sell'"
-    params: list[Any] = []
-    if start:
-        sql += " AND signal_date >= ?"
-        params.append(start)
-    if end:
-        sql += " AND signal_date <= ?"
-        params.append(end)
-    marks: dict[str, dict[str, str]] = {}
-    for row in conn.execute(sql, params):
-        marks.setdefault(row["signal_date"], {})[row["code"]] = execution.sell_at(row["pre_rank"])
-    return marks
-
-
-def _plans(conn: sqlite3.Connection, end: str | None) -> dict[str, Any]:
-    """节点链路必须从更早的节点推过来, 状态链才连续。"""
-    return execution.plans(core_store.holdings_by_node(conn, end=end), core_store.pre_ranks_by_node(conn, end=end))
-
-
-def _codes(holdings: dict[str, list[dict[str, Any]]], plans: dict[str, Any]) -> list[str]:
-    """区间结算要用到持仓 + 顺延卖出的价格; 周四收盘卖的腿不产生收益, 不必取价。"""
-    sold = {c for plan in plans.values() for c in plan["sell_open"]}
-    return sorted({p["code"] for items in holdings.values() for p in items} | sold)
 
 
 def _top_codes(
@@ -104,22 +76,17 @@ def list_nodes(
         return []
     holdings = core_store.holdings_by_node(conn, start, end)
     counts = core_store.action_counts(conn, start, end)
-    plans = _plans(conn, end)
     bench = _top_codes(conn, start, end)
-    codes = sorted(set(_codes(holdings, plans)) | {c for items in bench.values() for c in items})
+    held_codes = {p["code"] for items in holdings.values() for p in items}
+    bench_codes = {c for items in bench.values() for c in items}
+    codes = sorted(held_codes | bench_codes)
     data_end = max((n["next_rebalance"] or n["signal_date"]) for n in nodes)
     prices = load_price_range(conn, codes, nodes[0]["signal_date"], data_end)
     index = _index_closes(conn, attribution.HS300_CODE, nodes[0]["signal_date"], data_end)
-    calendar = features.trading_days(conn)
 
     out: list[dict[str, Any]] = []
     for node in nodes:
         signal, settle = node["signal_date"], node["next_rebalance"]
-        plan = plans.get(signal)
-        interval = None
-        if plan and settle:
-            open_day = execution.next_day(calendar, signal) or settle
-            interval = execution.settle(plan, prices, signal, open_day, settle)
         items = holdings.get(signal, [])
         action = counts.get(signal, {})
         index0, index1 = index.get(signal), index.get(settle) if settle else None
@@ -136,7 +103,7 @@ def list_nodes(
                     "buy": action.get("buy", 0),
                     "sell": action.get("sell", 0),
                 },
-                "return": (interval or {}).get("mean"),
+                "return": _equal_weight(prices, [p["code"] for p in items], signal, settle),
                 "top10_return": _equal_weight(prices, bench.get(signal, []), signal, settle),
                 "hs300_return": (index1 / index0 - 1) if index0 and index1 else None,
             }
@@ -145,51 +112,36 @@ def list_nodes(
 
 
 def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
-    """单个节点: 持仓/卖出的成交价、真实买卖日与区间收益, 以及评分前 20。"""
+    """单个节点: 持仓/卖出的决策日收盘价、持有区间收益, 以及评分前 20。"""
     node = core_store.get_node(conn, signal)
     if node is None:
         raise ValueError(f"{signal} 不是换仓节点")
     settle = node["next_rebalance"]
-    plan = _plans(conn, signal).get(signal) or {"keep": [], "buy": [], "sell_open": [], "sell_close": []}
     picks = node["holdings"] + node["sells"] + node["ranked"]
     codes = sorted({p["code"] for p in picks})
-    calendar = features.trading_days(conn)
-    open_day = execution.next_day(calendar, signal) or settle
-    open_exit = (execution.next_day(calendar, settle) or settle) if settle else None
-    load_end = max(d for d in (signal, open_day, settle, open_exit) if d)
+    load_end = max(d for d in (signal, settle) if d)
     prices = load_price_range(conn, codes, signal, load_end)
-    buys = set(plan["buy"])
-    # 下一节点顺延卖出的仓位实际出场在次日开盘, 明细按真实成交价展示。
-    next_marks = _sell_marks(conn, settle, settle).get(settle, {}) if settle else {}
 
     def enrich(pick: dict[str, Any]) -> dict[str, Any]:
         row = dict(pick)
         code = pick["code"]
-        sell_at = execution.sell_at(pick["pre_rank"]) if pick.get("action") == "sell" else None
+        sell_at = "close" if pick.get("action") == "sell" else None
+        entry = price_at(prices, code, signal)
         entry_date = exit_date = None
+        exit_ = None
+        ret = None
         if pick.get("held"):
-            # 真实成交日: 新买入在次日开盘, 顺延卖出在下一节点次日开盘, 其余按节点收盘。
-            entry_date = open_day if code in buys else signal
-            entry = price_at(prices, code, entry_date, "open") if code in buys else price_at(prices, code, signal)
-            sell_open = next_marks.get(code) == execution.SELL_OPEN
-            exit_date = open_exit if sell_open else settle
-            exit_ = price_at(prices, code, exit_date, "open") if sell_open else price_at(prices, code, settle)
+            entry_date = signal
+            exit_date = settle
+            exit_ = price_at(prices, code, settle) if settle else None
             ret = exit_ / entry - 1 if entry and exit_ else None
-        elif sell_at == "close":
-            entry = price_at(prices, code, signal)
-            exit_ = None
-            ret = 0.0  # 周四收盘已退出, 不再承担后续涨跌
-        elif sell_at == "open":
-            entry = price_at(prices, code, signal)
-            exit_ = price_at(prices, code, open_day, "open")
-            ret = exit_ / entry - 1 if entry and exit_ else None
-        else:
-            entry = price_at(prices, code, signal)
-            exit_ = None
-            ret = None
+        elif sell_at:
+            entry_date = signal
+            exit_date = signal
+            ret = 0.0  # 决策日收盘已退出, 不再承担后续涨跌
         row["theme"] = themes.theme_of(pick.get("name"))
         row["sell_at"] = sell_at
-        row["price"] = price_at(prices, code, signal)
+        row["price"] = entry
         row["entry_price"] = entry if pick.get("held") else None
         row["next_price"] = exit_ if pick.get("held") else None
         row["entry_date"] = entry_date
@@ -201,10 +153,7 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
     data["holdings"] = [enrich(p) for p in node["holdings"]]
     data["sells"] = [enrich(p) for p in node["sells"]]
     data["ranked"] = [enrich(p) for p in node["ranked"]]
-    if settle:
-        data["return"] = execution.settle(plan, prices, signal, open_day or settle, settle)["mean"]
-    else:
-        data["return"] = None
+    data["return"] = _equal_weight(prices, [p["code"] for p in node["holdings"]], signal, settle)
     return data
 
 
@@ -219,11 +168,8 @@ def timeline(
         return []
     dates = [n["signal_date"] for n in nodes]
     holdings = core_store.holdings_by_node(conn, start, end)
-    plans = _plans(conn, end)
-    sell_marks = _sell_marks(conn, start, end)
-    codes = _codes(holdings, plans)
+    codes = sorted({p["code"] for items in holdings.values() for p in items})
     data_end = max((n["next_rebalance"] or n["signal_date"]) for n in nodes)
-    calendar = features.trading_days(conn)
     prices = load_price_range(conn, codes, dates[0], data_end)
 
     spells: list[dict[str, Any]] = []
@@ -254,17 +200,8 @@ def timeline(
 
     for spell in spells:
         entry, exit_ = spell["entry"], spell["exit"]
-        bought = spell["code"] in set((plans.get(entry) or {}).get("buy", []))
-        entry_day = execution.next_day(calendar, entry)
-        spell["entry_price"] = (
-            price_at(prices, spell["code"], entry_day, "open") if bought else price_at(prices, spell["code"], entry)
-        )
-        if exit_ is None:
-            spell["exit_price"] = None
-        elif sell_marks.get(exit_, {}).get(spell["code"]) == execution.SELL_CLOSE:
-            spell["exit_price"] = price_at(prices, spell["code"], exit_)
-        else:
-            spell["exit_price"] = price_at(prices, spell["code"], execution.next_day(calendar, exit_), "open")
+        spell["entry_price"] = price_at(prices, spell["code"], entry)
+        spell["exit_price"] = price_at(prices, spell["code"], exit_) if exit_ else None
         p0, p1 = spell["entry_price"], spell["exit_price"]
         spell["holding"] = exit_ is None
         spell["return"] = p1 / p0 - 1 if p0 and p1 else None

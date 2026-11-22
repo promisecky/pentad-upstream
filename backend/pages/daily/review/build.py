@@ -1,9 +1,8 @@
 """日频 core8 复盘: 每个交易日取当日有效的换仓节点持仓, 次日收盘结算。
 
-口径与「核心8·缓冲带」卡片同源: 每 5 个交易日换仓一次, 已持有名字排名仍在前 15
-就继续持有, 空位按排名补足; 节点日按混合执行结算(周四收盘先卖掉出缓冲带的仓位,
-周五开盘补买/顺延卖), 其余交易日仍是收盘→次日收盘。日度记录只是逐日跟踪这套持仓的
-T+1 收益, 不做每日重排, 也不再把"趋势内回撤"旧规则桶混进来。
+口径与「核心8·缓冲带」卡片同源: 每 5 个交易日换仓一次, 排名和目标都用 T-1 份额;
+节点日收盘完成卖出和买入, 其余交易日仍是收盘→次日收盘。日度记录只是逐日跟踪这套
+持仓的 T+1 收益, 不做每日重排, 也不再把"趋势内回撤"旧规则桶混进来。
 
 持仓来自 fitted_core_pick(节点是真源), 因此必须先回填换仓节点再重算日度记录。
 早于第一个节点的交易日没有持仓, 只记录股票池与基线作为参照。
@@ -19,7 +18,7 @@ from bisect import bisect_left, bisect_right
 from datetime import datetime
 from typing import Any, Callable
 
-from pages.daily.review import execution, store
+from pages.daily.review import store
 from pages.daily.review.evaluate import evaluate
 from services.kline import states as macd_states
 from services.scoring import features
@@ -28,7 +27,7 @@ from services.scoring.descriptors import cross_section, slices
 from services.scoring.reason import core8 as core_reason
 from services.scoring.reason.ranking import reason_json, reason_text
 
-RULE_VERSION = "daily-core8-v1"
+RULE_VERSION = "daily-core8-t1-v1"
 DEFAULT_START = "2015-01-05"  # 与 core 节点同起点: 份额数据 2015 年才有, 更早无法算 core8 持仓
 BASELINE_TOP = 10
 ProgressFn = Callable[[int, int, str], None]
@@ -61,28 +60,13 @@ def _evaluate(
     next_signal: str | None,
     candidates: list[dict[str, Any]],
     core_rows: list[dict[str, Any]],
-    plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """事后结算; core8 持仓桶与周度 evaluate 共用同一套结算口径。
-
-    节点日改用混合执行价(周四收盘卖 / 周五开盘买), 其余日子仍是收盘→收盘。
-    """
+    """事后结算; core8 持仓桶统一按信号日收盘 → 下一交易日收盘。"""
     if not next_signal:
         return {"skipped": "暂无下一交易日"}
     if not core_rows:
         return {"skipped": "当日无 core8 持仓"}
-    evaluation = evaluate(conn, signal, next_signal, candidates, core_rows)
-    if plan is None or not evaluation.get("core_holdings"):
-        return evaluation
-    # 收盘卖的腿不产生本段收益, 不需要取价; 其余腿都按真实成交价结算。
-    codes = sorted({p["code"] for p in core_rows} | set(plan["keep"]) | set(plan["buy"]) | set(plan["sell_open"]))
-    prices = execution.load_prices(conn, codes, (signal, next_signal))
-    settled = execution.settle(plan, prices, signal, next_signal, next_signal)
-    evaluation["core_holdings"] = {k: settled[k] for k in ("n", "mean", "median", "hit_rate")}
-    evaluation["core_holdings_picks"] = [
-        {"code": p["code"], "name": p.get("name"), "return": settled["returns"].get(p["code"])} for p in core_rows
-    ]
-    return evaluation
+    return evaluate(conn, signal, next_signal, candidates, core_rows)
 
 
 def _pick(
@@ -152,7 +136,6 @@ def build_day(
     codes_with_bar: int,
     min_aum: float,
     held: list[dict[str, Any]],
-    plan: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """单个交易日: 切片 → 特征 → 评分 → 读节点持仓 → 事后结算。"""
     sliced_daily, sliced_shares = slices.slice_universe(
@@ -169,7 +152,7 @@ def build_day(
     features.score(candidates)
 
     core_rows = _core_rows(candidates, held)
-    evaluation = _evaluate(conn, signal, next_signal, candidates, core_rows, plan)
+    evaluation = _evaluate(conn, signal, next_signal, candidates, core_rows)
     summary = {
         "signal_date": signal,
         "next_signal": next_signal,
@@ -214,7 +197,6 @@ def rebuild(
     if not nodes:
         raise ValueError("尚无 core8 换仓节点, 请先在日度页执行「回填换仓节点」")
     node_dates = sorted(nodes)
-    node_plans = execution.plans(nodes, core_store.pre_ranks_by_node(conn, end=end))
     base = bisect_left(calendar, days[0])
     data_start = calendar[max(0, base - features.HISTORY_DAYS)]
     shares_start = calendar[max(0, base - features.SHARES_HISTORY_DAYS - 5)]
@@ -254,7 +236,6 @@ def rebuild(
             bar_counts.get(signal, 0),
             min_aum,
             _held_for_day(node_dates, nodes, signal),
-            node_plans.get(signal),
         )
         store.replace_day(conn, summary, picks)
         if on_progress:

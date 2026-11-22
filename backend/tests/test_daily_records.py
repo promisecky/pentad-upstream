@@ -12,6 +12,7 @@ from pages.daily.review import attribution, build, defense, store
 from services.scoring.descriptors import slices
 from tests.daily_seed import rebuild_last3 as _rebuild_last3
 from tests.daily_seed import seed as _seed
+from tests.daily_seed import seed_core as _seed_core
 from tests.daily_seed import weekdays as _weekdays
 
 
@@ -289,3 +290,27 @@ def test_defense_theme_clusters() -> None:
     assert defense._theme("红利低波ETF华泰柏瑞") == "红利"
     assert defense._theme("电力ETF广发") == "公用绿电"
     assert defense._theme("有色金属ETF") == "周期"
+
+
+def test_node_day_buy_uses_decision_close_not_next_open() -> None:
+    """正式口径在决策日收盘完成买入，不能用次日开盘价成交。"""
+    conn = get_conn()
+    days = _seed(conn)
+    _seed_core(conn, days[-3])
+    with conn:
+        conn.execute(
+            "UPDATE etf_daily SET open = 200 WHERE code = '510300' AND date = ?",
+            (days[-2],),
+        )
+    build.rebuild(conn, start_date=days[-3], end_date=days[-1])
+    settled = store.get_day(conn, days[-3])
+    assert settled is not None
+    closes = {
+        row["date"]: row["close"]
+        for row in conn.execute(
+            "SELECT date, close FROM etf_daily WHERE code = '510300' AND date IN (?, ?)",
+            (days[-3], days[-2]),
+        )
+    }
+    expected = closes[days[-2]] / closes[days[-3]] - 1
+    assert settled["core_mean"] == pytest.approx(expected)

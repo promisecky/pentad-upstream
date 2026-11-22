@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-22 17:17:22",
+  "generated_at": "2026-11-23 02:59:53",
   "cutoff": "2026-11-20",
   "derived_cutoff": "2026-11-20",
   "tables": {
@@ -81,7 +81,7 @@
       "file": "index_daily.csv.gz"
     },
     "fitted_core_summary": {
-      "rows": 578,
+      "rows": 577,
       "columns": [
         "signal_date",
         "next_rebalance",
@@ -94,7 +94,7 @@
       "file": "fitted_core_summary.csv.gz"
     },
     "fitted_core_pick": {
-      "rows": 11985,
+      "rows": 11978,
       "columns": [
         "signal_date",
         "code",
@@ -136,7 +136,7 @@
       "file": "fitted_daily_summary.csv.gz"
     },
     "fitted_daily_pick": {
-      "rows": 43218,
+      "rows": 42847,
       "columns": [
         "signal_date",
         "bucket",

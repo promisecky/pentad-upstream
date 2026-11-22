@@ -6,11 +6,11 @@ import DefenseScreeningGuide from '../components/factors/DefenseScreeningGuide';
 import { useDefenseBasket } from '../hooks/useDailyPick';
 
 const PIPELINE = [
-  { title: '取数', description: '取数 ≤ 信号日 T 的日K、份额与指数' },
+  { title: '取数', description: '日K 截止 T；份额严格早于 T（T-1）' },
   { title: '漏斗', description: '指数型股票 → A股 → ≥62根K线 → 有份额 → 规模≥2亿' },
   { title: '评分', description: '启用因子当日截面 rank_z 加权求和' },
   { title: '换仓', description: '每 5 个交易日一个节点；前 15 名内继续持有' },
-  { title: '结算', description: '研究回测：周四收盘卖、周五开盘买；账本：决策日收盘再平衡' },
+  { title: '结算', description: '决策日收盘同时卖出与买入；排名也只用 T-1 份额' },
 ];
 
 function CoreFactorContent() {
@@ -37,7 +37,7 @@ function CoreFactorContent() {
           ['15', '名缓冲带', '已持有跌出前 15 才卖'],
           ['2 亿', '规模门槛', '收盘 × 份额 ≥ 2 亿'],
           ['62', '根最少 K 线', '不足则不进入评分池'],
-          ['T-1', '份额口径', '节点日收盘只有前一日份额'],
+          ['T-1', '份额口径', '排名与目标都只用前一日份额'],
         ].map(([value, suffix, label]) => (
           <Col xs={12} md={8} xl={4} key={label}>
             <Card size="small">
@@ -50,15 +50,16 @@ function CoreFactorContent() {
       <Card size="small" title="换仓与结算规则">
         <Space direction="vertical" size={6}>
           <Typography.Text>
-            节点日 T：先用 <Tag>T-1 份额</Tag> 算一版预备排名，决定周四收盘先卖谁；T+1 份额落地后按完整排名重新算目标，
-            周五开盘补买、顺延卖出。持仓在节点之间不变，日度记录只是逐日跟踪这批持仓的 T+1 收益。
+            节点日 T：策略分和目标都只用 <Tag>T-1 份额</Tag>，因为 T 日份额要到 T+1 才发布。
+            周四下午按这份排名决定买卖，节点日收盘同时完成卖出和买入；不再等待周五凌晨的 T 日份额重算目标。
+            持仓在节点之间不变，日度记录只是逐日跟踪这批持仓的 T+1 收益。
           </Typography.Text>
           <Typography.Text type="secondary">
-            已持有名字只要仍在预备排名前 15，就继续留在缓冲带；空位按当日排名补足。缓冲带是为了降低换手，不是每天追最强 5 只。
+            已持有名字只要仍在 T-1 排名前 15，就继续留在缓冲带；空位按同一份排名补足。缓冲带是为了降低换手，不是每天追最强 5 只。
           </Typography.Text>
           <Typography.Text type="secondary">
-            口径提示：研究回测按“周四收盘卖、周五开盘买”结算；实盘交易账本按决策日收盘同时再平衡。
-            两者在换仓日可能有差异，交易记录页展示的是后者。
+            口径提示：研究回测、策略实体和交易账本现在统一为“决策日收盘同时再平衡”，且排名只用 T-1 份额。
+            因此周四下午看到的下一节点预览，就是正式回测使用的同一份决策。
           </Typography.Text>
         </Space>
       </Card>

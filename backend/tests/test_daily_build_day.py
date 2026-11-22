@@ -1,4 +1,4 @@
-"""build_day 的单日结算: 盘中缺份额仍能评分、节点日按混合执行价结算。"""
+"""build_day 的单日结算: 盘中缺份额仍能评分、节点日按决策日收盘结算。"""
 
 from __future__ import annotations
 
@@ -51,22 +51,20 @@ def test_build_day_scores_without_same_day_shares() -> None:
     assert summary["evaluation"].get("skipped")
 
 
-def test_build_day_node_settles_with_hybrid_plan() -> None:
-    """节点日: 持有段收盘→收盘, 新买入开盘→收盘, 顺延卖出收盘→次日开盘, 空槽记 0。"""
+def test_build_day_node_uses_close_to_close_for_all_holdings() -> None:
+    """节点日收盘同时买卖：持有和当日新买入都从信号日收盘起算。"""
     conn = get_conn()
     days = seed(conn)
     held = [
-        {"code": "510300", "name": "沪深300ETF测试", "core_rank": 1, "core_score": 0.8, "held": 1, "action": "hold"}
+        {"code": "510300", "name": "沪深300ETF测试", "core_rank": 1, "core_score": 0.8, "held": 1, "action": "hold"},
+        {"code": "510500", "name": "中证500ETF测试", "core_rank": 2, "core_score": 0.1, "held": 1, "action": "buy"},
     ]
     signal, next_signal = days[-3], days[-2]
 
-    buy_plan = {"keep": ["510300"], "buy": ["510500"], "sell_open": [], "sell_close": []}
-    summary, picks = build_day(conn, days, signal, next_signal, held, buy_plan)
+    summary, picks = build_day(conn, days, signal, next_signal, held)
 
     assert summary["evaluation"]["core_holdings"]["mean"] == pytest.approx((0.003 - 0.002) / 2, abs=1e-6)
-    assert {p["code"]: p["next_return"] for p in picks if p["bucket"] == "core"} == {"510300": pytest.approx(0.003)}
-
-    defer_plan = {"keep": ["510300"], "buy": [], "sell_open": ["510500"], "sell_close": []}
-    summary, _ = build_day(conn, days, signal, next_signal, held, defer_plan)
-
-    assert summary["evaluation"]["core_holdings"]["mean"] == pytest.approx(0.003 / 2, abs=1e-6)
+    assert {p["code"]: p["next_return"] for p in picks if p["bucket"] == "core"} == {
+        "510300": pytest.approx(0.003),
+        "510500": pytest.approx(-0.002),
+    }

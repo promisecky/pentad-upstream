@@ -107,6 +107,7 @@ def _load(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
 
 
 def _slice(ctx: dict[str, Any], signal: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    # 正式策略分只用 T-1 份额: 信号日份额 T+1 才发布, 与周四下午的实盘决策同口径。
     return slices.slice_universe(
         ctx["daily_all"],
         ctx["daily_dates"],
@@ -114,6 +115,7 @@ def _slice(ctx: dict[str, Any], signal: str) -> tuple[dict[str, Any], dict[str, 
         ctx["shares_dates"],
         signal,
         features.HISTORY_DAYS,
+        shares_before=True,
     )
 
 

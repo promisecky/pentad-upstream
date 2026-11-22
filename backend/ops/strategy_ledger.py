@@ -228,7 +228,7 @@ def _defense_decisions(
 
 
 def _attach_prices(conn: sqlite3.Connection, result: LedgerResult) -> None:
-    """成交价：买入/顺延卖用开盘，收盘卖用收盘；缺价留 None，不伪造。"""
+    """成交价：正式账本全部按决策日收盘价；缺价留 None，不伪造。"""
     for trade in result.trades:
         field = "open" if trade.get("price_field") == "open" else "close"
         row = conn.execute(

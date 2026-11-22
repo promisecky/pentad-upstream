@@ -107,7 +107,7 @@ export default function TimelineTable({ spells, loading }: Props) {
             ]}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            买入按节点次日开盘、顺延卖按次日开盘、其余按节点收盘计价，等权、不扣费用；持有中的段暂无卖出价。
+            买入、卖出和持有都按节点收盘计价，等权、不扣费用；持有中的段暂无卖出价。
           </Typography.Text>
         </Space>
         <Table<DailyHoldingSpell>

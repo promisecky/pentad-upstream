@@ -1,10 +1,10 @@
 """core8 缓冲带的换仓节点回填: 从 CORE_ANCHOR 起每 5 个交易日一个节点。
 
 节点本身就是换仓日, 持仓带到下一节点(缓冲带: 排名仍在前 15 就继续持有)。
-节点日收盘只有 T-1 份额, 除完整目标外还存一份预备排名(pre_rank): 结算层据此区分
-周四收盘就卖的仓位与周五开盘顺延卖的仓位。回填从锚点走完全程以保证持仓状态连续,
-只落 [start, end] 内的节点; 行情/份额只加载一次, 逐节点切片, 不做逐节点重读全库。
-不计交易成本——这里只记目标持仓, 结算留给图表。
+正式口径在节点日收盘做决定: 只用严格早于信号日的 T-1 份额计算策略分与目标,
+不读取信号日份额(当日份额 T+1 才发布)。排名和目标在同一时点确定, 周四下午即可执行。
+回填从锚点走完全程以保证持仓状态连续, 只落 [start, end] 内的节点; 行情/份额只加载
+一次, 逐节点切片, 不做逐节点重读全库。不计交易成本。
 """
 
 from __future__ import annotations
@@ -13,14 +13,13 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Callable
 
-from pages.daily.review import execution
 from services.scoring import features
 from services.scoring.core import data as core_data
 from services.scoring.core import rebalance
 from services.scoring.core import score as core
 from services.scoring.core import store as core_store
 
-RULE_VERSION = "core8-v1"
+RULE_VERSION = "core8-t1-v1"
 KEEP_TOP = 20  # 页面展示前 20; 持仓即使排名掉队也强制保留
 
 ProgressFn = Callable[[int, int, str], None]
@@ -48,9 +47,8 @@ def _picks(
 ) -> list[dict[str, Any]]:
     """持仓(hold/buy) + 本次卖出(sell) + 评分前 20(rank, 已列的跳过)。
 
-    pre_rank 是只用 T-1 份额算出的预备排名: 节点日收盘先卖谁由它决定, 与完整目标无关。
-    rebought 是周四收盘卖掉、周五开盘又买回的名字, 动作记 buy 而不是 hold——持仓看着连续,
-    实际先卖出再成交。
+    pre_rank 与 core_rank 相同: 正式口径的排名本身就是 T-1 份额排名。
+    保留 rebought 参数只为兼容旧调用; T-1 目标不会再出现收盘卖、次日买回。
     """
     details = {r["code"]: r for r in scored}
     pre = pre_rank or {}
@@ -65,12 +63,6 @@ def _picks(
     listed = target_set | prev_set
     picks += [_row(r, False, "rank", pre.get(r["code"])) for r in scored[:KEEP_TOP] if r["code"] not in listed]
     return picks
-
-
-def _pre_ranks(ctx: dict[str, Any], signal: str, min_aum: float) -> dict[str, int]:
-    """节点日收盘时的预备排名: 份额只用严格早于信号日的点(T+1 才发布)。"""
-    prelim = core_data.score_signal(ctx, signal, min_aum, shares_before=True)
-    return {r["code"]: r["core_rank"] for r in prelim}
 
 
 def _next_node(calendar: list[str], signal: str) -> str | None:
@@ -115,13 +107,13 @@ def rebuild(
     for i, signal in enumerate(nodes):
         if resume and signal < start:
             continue
-        scored = core_data.score_signal(ctx, signal, min_aum)
+        # 正式口径只用 T-1 份额: 周四下午做决定时 T 日份额尚未发布。
+        scored = core_data.score_signal(ctx, signal, min_aum, shares_before=True)
         if not scored:
             # 交易日历含未来日期, 尾部节点还没有行情: 不落空节点, 持仓延续。
             continue
-        pre = _pre_ranks(ctx, signal, min_aum)
-        after = execution.remaining_after_close_sells(held, pre)
-        target = rebalance.rebalance(after, [r["code"] for r in scored])
+        pre = {r["code"]: r["core_rank"] for r in scored}
+        target = rebalance.rebalance(held, [r["code"] for r in scored])
         if signal >= start:
             core_store.replace_node(
                 conn,
@@ -132,9 +124,10 @@ def rebuild(
                     "rule_version": RULE_VERSION,
                     "scored": len(scored),
                     "min_aum_yi": min_aum,
-                    "complete": (ctx.get("shares_through") or "") >= signal,
+                    # 决策数据只要求 T-1 份额; 节点落库即为最终决策, 不等待 T 日份额。
+                    "complete": True,
                 },
-                _picks(scored, target, held, pre, set(target) - set(after)),
+                _picks(scored, target, held, pre),
             )
             written.append(signal)
             if on_progress:
@@ -154,22 +147,22 @@ def rebuild_node(
     signal: str,
     min_aum: float = features.DEFAULT_MIN_AUM_YI,
 ) -> dict[str, Any]:
-    """单节点重算: T+1 凌晨份额落地后, 用完整份额补算目标并保留预备排名。
+    """单节点重算: 用 T-1 份额重新计算排名与目标。
 
     只动该节点, 上一节点(含)之前的历史不变; 上一节点持仓是本次换仓的状态。
+    信号日份额不参与, 因此 T 日份额是否已发布不影响结果。
     """
     core_store.ensure_schema(conn)
     calendar = features.trading_days(conn)
     ctx = core_data.load_context(conn, signal)
-    scored = core_data.score_signal(ctx, signal, min_aum)
+    scored = core_data.score_signal(ctx, signal, min_aum, shares_before=True)
     if not scored:
         return {"signal_date": signal, "written": False, "reason": "节点日无评分"}
-    pre = _pre_ranks(ctx, signal, min_aum)
+    pre = {r["code"]: r["core_rank"] for r in scored}
     prev = core_store.prev_node(conn, signal)
     prev_node = core_store.get_node(conn, prev) if prev else None
     held_prev = [p["code"] for p in (prev_node or {}).get("holdings", [])]
-    after = execution.remaining_after_close_sells(held_prev, pre)
-    target = rebalance.rebalance(after, [r["code"] for r in scored])
+    target = rebalance.rebalance(held_prev, [r["code"] for r in scored])
     core_store.replace_node(
         conn,
         {
@@ -179,8 +172,9 @@ def rebuild_node(
             "rule_version": RULE_VERSION,
             "scored": len(scored),
             "min_aum_yi": min_aum,
-            "complete": (ctx.get("shares_through") or "") >= signal,
+            # 决策数据只要求 T-1 份额; 节点落库即为最终决策, 不等待 T 日份额。
+            "complete": True,
         },
-        _picks(scored, target, held_prev, pre, set(target) - set(after)),
+        _picks(scored, target, held_prev, pre),
     )
     return {"signal_date": signal, "written": True, "holdings": len(target), "scored": len(scored)}

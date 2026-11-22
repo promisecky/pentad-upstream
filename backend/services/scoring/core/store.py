@@ -162,7 +162,7 @@ def pre_ranks_by_node(
     start: str | None = None,
     end: str | None = None,
 ) -> dict[str, dict[str, int | None]]:
-    """{节点日: {code: 预备排名}}: 卖出动作属于掉出名单, 也要带出它周四收盘时的排名。"""
+    """{节点日: {code: T-1 排名}}: 正式口径下与 core_rank 相同, 保留字段兼容旧读法。"""
     sql = "SELECT signal_date, code, pre_rank FROM fitted_core_pick"
     where: list[str] = []
     params: list[Any] = []
@@ -223,7 +223,7 @@ def prev_node(conn: sqlite3.Connection, signal: str) -> str | None:
 
 
 def node_complete(conn: sqlite3.Connection, signal: str) -> bool:
-    """节点日份额是否已落地(False = 收盘时只有 T-1 份额算出的预备目标)。"""
+    """节点是否已完成决策。正式 T-1 口径总是 True；False 只用于旧库兼容。"""
     row = conn.execute("SELECT complete FROM fitted_core_summary WHERE signal_date = ?", (signal,)).fetchone()
     return bool(row and row["complete"])
 

@@ -53,8 +53,8 @@ def score_signal(
 ) -> list[dict[str, Any]]:
     """切片 → 特征 → 候选池 → core8 评分, 返回按分降序的行(含 core_rank)。
 
-    shares_before=True 只用严格早于信号日的份额 = 节点日收盘时的"预备排名"
-    (当日份额 T+1 才发布), 用来决定周四收盘先卖谁。
+    shares_before=True 只用严格早于信号日的份额 = 正式策略分口径
+    (当日份额 T+1 才发布), 周四下午即可用这份排名做买卖决定。
     """
     daily, shares = slices.slice_universe(
         ctx["daily_all"],

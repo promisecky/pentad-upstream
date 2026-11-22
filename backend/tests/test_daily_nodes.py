@@ -1,4 +1,4 @@
-"""换仓节点列表/明细/持仓时间线: 混合执行价、节点收益与持有区间。"""
+"""换仓节点列表/明细/持仓时间线: 决策日收盘买卖、节点收益与持有区间。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pages.daily import nodes
 from services.scoring.core import store as core_store
 
 DAYS = ["2024-01-02", "2024-01-09", "2024-01-16", "2024-01-23"]
-# (开盘, 收盘): 开盘价与收盘价必须分开, 否则测不出周四收盘卖与周五开盘买的差别。
+# (开盘, 收盘): 正式口径按收盘结算, 开盘价保留用于验证没有误用次日开盘。
 PRICES = {
     "510300": [(0.98, 1.00), (1.05, 1.10), (1.15, 1.21), (1.30, 1.331)],
     "510500": [(2.05, 2.00), (1.88, 1.90), (1.80, 1.90), (1.90, 1.90)],
@@ -72,10 +72,10 @@ def test_list_nodes_counts_and_returns() -> None:
     assert [p["code"] for p in rows[0]["holdings"]] == ["510300", "510500"]
     assert rows[0]["counts"] == {"hold": 0, "buy": 2, "sell": 0}
     assert rows[1]["counts"] == {"hold": 1, "buy": 1, "sell": 1}
-    # 首个节点全是新买入: 只承担下一交易日 开盘→收盘。
-    assert rows[0]["return"] == pytest.approx((1.10 / 1.05 - 1 + 1.90 / 1.88 - 1) / 2, abs=1e-6)
-    # 第二个节点: 持有段收盘→收盘, 新买入 开盘→收盘, 顺延卖出 收盘→次日开盘。
-    assert rows[1]["return"] == pytest.approx((1.21 / 1.10 - 1 + 3.30 / 3.25 - 1 + 1.80 / 1.90 - 1) / 2, abs=1e-6)
+    # 首个节点全是决策日收盘买入: 从节点收盘起算。
+    assert rows[0]["return"] == pytest.approx((1.10 / 1.00 - 1 + 1.90 / 2.00 - 1) / 2, abs=1e-6)
+    # 第二个节点: 持有和新买入都从节点收盘起算, 卖出的仓位不承担后续收益。
+    assert rows[1]["return"] == pytest.approx((1.21 / 1.10 - 1 + 3.30 / 3.00 - 1) / 2, abs=1e-6)
     assert rows[2]["return"] == pytest.approx((1.331 / 1.21 - 1 + 0.0) / 2, abs=1e-6)
 
 
@@ -125,19 +125,19 @@ def test_timeline_merges_contiguous_holding() -> None:
     assert open_spell["nodes"] == 3
     assert open_spell["return"] is None
     assert open_spell["last_rank"] == 1
-    assert open_spell["entry_price"] == pytest.approx(1.05)  # 节点日新买入, 成交在下一交易日开盘
+    assert open_spell["entry_price"] == pytest.approx(1.00)  # 节点日收盘买入
 
     sold = spells[("510500", DAYS[0])]
     assert sold["exit"] == DAYS[1]
     assert sold["nodes"] == 1
-    assert sold["entry_price"] == pytest.approx(1.88)
-    assert sold["exit_price"] == pytest.approx(1.80)  # 预备排名仍在缓冲带内, 顺延到次日开盘卖
-    assert sold["return"] == pytest.approx(1.80 / 1.88 - 1)
+    assert sold["entry_price"] == pytest.approx(2.00)
+    assert sold["exit_price"] == pytest.approx(1.90)  # 决策日收盘卖出
+    assert sold["return"] == pytest.approx(1.90 / 2.00 - 1)
 
     late = spells[("159915", DAYS[1])]
     assert late["holding"] is True
     assert late["entry_rank"] == 2
-    assert late["entry_price"] == pytest.approx(3.25)
+    assert late["entry_price"] == pytest.approx(3.00)
 
 
 def test_detail_enriches_prices_and_rejects_non_node() -> None:
@@ -148,27 +148,27 @@ def test_detail_enriches_prices_and_rejects_non_node() -> None:
 
     data = nodes.detail(conn, DAYS[1])
 
-    assert data["return"] == pytest.approx((1.21 / 1.10 - 1 + 3.30 / 3.25 - 1 + 1.80 / 1.90 - 1) / 2, abs=1e-6)
+    assert data["return"] == pytest.approx((1.21 / 1.10 - 1 + 3.30 / 3.00 - 1) / 2, abs=1e-6)
     holdings = {p["code"]: p for p in data["holdings"]}
     assert holdings["510300"]["price"] == pytest.approx(1.10)
     assert holdings["510300"]["next_price"] == pytest.approx(1.21)
     assert holdings["510300"]["return"] == pytest.approx(0.1)
     assert "theme" in holdings["510300"]
     assert holdings["159915"]["sell_at"] is None
-    assert holdings["159915"]["entry_price"] == pytest.approx(3.25)
-    assert holdings["159915"]["return"] == pytest.approx(3.30 / 3.25 - 1)
+    assert holdings["159915"]["entry_price"] == pytest.approx(3.00)
+    assert holdings["159915"]["return"] == pytest.approx(3.30 / 3.00 - 1)
     sells = {p["code"]: p for p in data["sells"]}
-    assert sells["510500"]["sell_at"] == "open"
+    assert sells["510500"]["sell_at"] == "close"
     assert sells["510500"]["price"] == pytest.approx(1.90)
     assert sells["510500"]["next_price"] is None
-    assert sells["510500"]["return"] == pytest.approx(1.80 / 1.90 - 1)
+    assert sells["510500"]["return"] == pytest.approx(0.0)
 
-    # 上一节点的持仓在下一节点顺延卖出: 明细的出场价也必须用次日开盘, 而不是下一节点收盘。
+    # 上一节点的持仓在下一节点收盘卖出: 明细用下一节点收盘价, 不是次日开盘。
     first = {p["code"]: p for p in nodes.detail(conn, DAYS[0])["holdings"]}
-    assert first["510500"]["next_price"] == pytest.approx(1.80)
-    assert first["510500"]["return"] == pytest.approx(1.80 / 1.88 - 1)
+    assert first["510500"]["next_price"] == pytest.approx(1.90)
+    assert first["510500"]["return"] == pytest.approx(1.90 / 2.00 - 1)
     assert first["510300"]["next_price"] == pytest.approx(1.10)
-    assert first["510300"]["return"] == pytest.approx(1.10 / 1.05 - 1)
+    assert first["510300"]["return"] == pytest.approx(1.10 / 1.00 - 1)
 
     with pytest.raises(ValueError):
         nodes.detail(conn, "2024-01-05")

@@ -1,7 +1,7 @@
 """日频记录测试的共享种子: 交易日、两只分化 ETF、沪深300 指数与逐日份额。
 
 抽成模块是因为 build_day 的单日测试也要同一份行情/份额口径; 只是测试夹具, 不是被测代码。
-现价/开盘按"平开"构造(open = 前一交易日收盘), 新买入与顺延卖出因此可以手算期望。
+现价/开盘按"平开"构造(open = 前一交易日收盘), 便于手算收盘结算与检查没有误用次日开盘。
 """
 
 from __future__ import annotations
@@ -112,7 +112,6 @@ def build_day(
     signal: str,
     next_signal: str | None,
     held: list[dict[str, Any]],
-    plan: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """按整段窗口加载一次, 对单个信号日跑 build_day(与 rebuild 同口径的懒加载切片)。"""
     meta = features.load_meta(conn)
@@ -137,5 +136,4 @@ def build_day(
         len(daily),
         features.DEFAULT_MIN_AUM_YI,
         held,
-        plan,
     )

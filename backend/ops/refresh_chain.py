@@ -71,10 +71,9 @@ def _shares_through(conn: Any) -> str | None:
 
 
 def node_to_complete(conn: Any, calendar: list[str], last_bar: str) -> str | None:
-    """最新节点收盘时只有 T-1 份额(预备目标), 且节点日份额现已落地 → 返回要重算的节点日。
+    """旧库兼容: 节点未标记完成且 T 日份额已落地时，返回要补算的节点日。
 
-    节点日 T 的份额在 T+1 凌晨 00:00 后才发布, 所以周四 18:30 建出的节点必然不完整;
-    用完整排名重算后, 周四收盘卖的名单不变, 周五开盘的补买/顺延卖名单才定下来。
+    正式 core 已改为 T-1 份额决策并标记 complete=True，正常不会触发；保留给旧库/异常节点。
     """
     nodes = rebalance.rebalance_nodes(calendar, core.CORE_ANCHOR, last_bar)
     if not nodes:
@@ -198,7 +197,7 @@ def close_chain(report: Report) -> dict[str, Any]:
 
     heal = node_to_complete(conn, calendar, last_bar)
     if heal:
-        report("core", f"{heal} 节点日份额已落地, 用完整排名重算")
+        report("core", f"{heal} 旧节点未完成, 兜底重算")
         core_backfill.rebuild_node(conn, heal)
         core_written += 1
 
@@ -225,7 +224,7 @@ def shares_chain(report: Report) -> dict[str, Any]:
     nodes = 0
     heal = node_to_complete(conn, calendar, last_bar)
     if heal:
-        report("core", f"{heal} 节点日份额已落地, 用完整排名重算")
+        report("core", f"{heal} 旧节点未完成, 兜底重算")
         core_backfill.rebuild_node(conn, heal)
         nodes = 1
     record_days = _rebuild_records(conn, calendar, last_bar, report)

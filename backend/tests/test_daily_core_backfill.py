@@ -10,6 +10,8 @@ from datetime import date, timedelta
 from data.store.database import get_conn
 from ops import core_backfill
 from services.scoring import features
+from services.scoring.core import data as core_data
+from services.scoring.core import rebalance
 from services.scoring.core import score as core
 from services.scoring.core import store as core_store
 
@@ -77,7 +79,7 @@ def test_rebuild_writes_every_fifth_trading_day() -> None:
     assert dates[-1] <= days[-1]
     assert nodes[0]["rule_version"] == core_backfill.RULE_VERSION
     assert nodes[0]["scored"] == 25
-    # 份额已覆盖到最新行情: 每个节点都是完整排名, 且预备排名随 pick 持久化。
+    # 正式口径: 每个节点都用 T-1 份额完成决策, pre_rank 与 core_rank 同口径。
     assert all(node["complete"] == 1 for node in nodes)
     missing_pre = conn.execute("SELECT COUNT(*) FROM fitted_core_pick WHERE pre_rank IS NULL").fetchone()[0]
     assert missing_pre == 0
@@ -191,38 +193,6 @@ def test_node_at_returns_previous_node_inside_holding_period() -> None:
     assert core_store.node_at(conn, days[idx + core.REBALANCE_EVERY - 1]) == node
 
 
-def test_rebuild_node_heals_preliminary_node_after_shares_land() -> None:
-    """节点日收盘只有 T-1 份额 → 先落预备目标; 份额落地后单节点补算成完整目标。"""
-    conn = get_conn()
-    _seed_days(conn)
-    core_backfill.rebuild(conn)
-    node = core_store.list_nodes(conn)[-1]["signal_date"]
-    detail = core_store.get_node(conn, node)
-    assert detail is not None
-    original = {p["code"] for p in detail["holdings"]}
-    assert core_store.node_complete(conn, node) is True
-
-    saved = [
-        tuple(row)
-        for row in conn.execute("SELECT date, code, shares_yi FROM etf_shares WHERE date = ?", (node,)).fetchall()
-    ]
-    with conn:
-        conn.execute("DELETE FROM etf_shares WHERE date = ?", (node,))
-    result = core_backfill.rebuild_node(conn, node)
-
-    assert result["written"] is True
-    assert core_store.node_complete(conn, node) is False  # 份额只到 T-1, 仍是预备目标
-
-    with conn:
-        conn.executemany("INSERT INTO etf_shares (date, code, shares_yi) VALUES (?, ?, ?)", saved)
-    core_backfill.rebuild_node(conn, node)
-
-    assert core_store.node_complete(conn, node) is True
-    healed = core_store.get_node(conn, node)
-    assert healed is not None
-    assert {p["code"] for p in healed["holdings"]} == original
-
-
 def test_rebuild_node_only_touches_target_node() -> None:
     conn = get_conn()
     _seed_days(conn)
@@ -258,6 +228,55 @@ def test_picks_sell_and_top20_sections() -> None:
 
     rebought = core_backfill._picks(scored, ["S01", "S20"], ["S01", "S20"], {"S01": 1, "S20": 18}, {"S20"})
     actions_by_code = {(pick["code"], pick["action"], pick["pre_rank"]) for pick in rebought}
-    # 周四收盘先卖、周五开盘买回: 持仓看着连续, 动作必须是 buy 并且留着预备排名。
+    # 旧兼容: _picks 仍支持 rebought 参数; 正式 T-1 目标不会产生收盘卖/次日买回。
     assert ("S20", "buy", 18) in actions_by_code
     assert ("S01", "hold", 1) in actions_by_code
+
+
+def test_canonical_core_uses_t1_shares_for_rank_and_target() -> None:
+    """正式 core 口径：排名与目标都只用 T-1 份额。"""
+    conn = get_conn()
+    days = _seed_days(conn)
+    core_backfill.rebuild(conn)
+
+    mismatches = conn.execute(
+        "SELECT COUNT(*) FROM fitted_core_pick WHERE pre_rank IS NOT NULL AND pre_rank != core_rank"
+    ).fetchone()[0]
+    assert mismatches == 0
+
+    ctx = core_data.load_context(conn, days[0], load_end=days[-1])
+    nodes = core_store.list_nodes(conn)
+    prev: list[str] = []
+    for node in nodes:
+        detail = core_store.get_node(conn, node["signal_date"])
+        assert detail is not None
+        pre = core_data.score_signal(ctx, node["signal_date"], shares_before=True)
+        expected = rebalance.rebalance(prev, [r["code"] for r in pre])
+        assert {p["code"] for p in detail["holdings"]} == set(expected)
+        stored_ranks = {p["code"]: p["core_rank"] for p in detail["holdings"]}
+        assert stored_ranks == {r["code"]: r["core_rank"] for r in pre if r["code"] in stored_ranks}
+        prev = expected
+
+
+def test_node_target_is_stable_when_signal_day_shares_change() -> None:
+    """周四下午拿不到 T 日份额：删掉/改写 T 日份额，节点目标不应变化。"""
+    conn = get_conn()
+    _seed_days(conn)
+    core_backfill.rebuild(conn)
+    node = core_store.list_nodes(conn)[-1]["signal_date"]
+    before = [p["code"] for p in core_store.get_node(conn, node)["holdings"]]
+
+    saved = [
+        tuple(row)
+        for row in conn.execute("SELECT date, code, shares_yi FROM etf_shares WHERE date = ?", (node,)).fetchall()
+    ]
+    with conn:
+        conn.execute("DELETE FROM etf_shares WHERE date = ?", (node,))
+    core_backfill.rebuild_node(conn, node)
+    assert [p["code"] for p in core_store.get_node(conn, node)["holdings"]] == before
+
+    with conn:
+        conn.executemany("REPLACE INTO etf_shares (date, code, shares_yi) VALUES (?, ?, ?)", saved)
+        conn.execute("UPDATE etf_shares SET shares_yi = shares_yi * 10 WHERE date = ?", (node,))
+    core_backfill.rebuild_node(conn, node)
+    assert [p["code"] for p in core_store.get_node(conn, node)["holdings"]] == before

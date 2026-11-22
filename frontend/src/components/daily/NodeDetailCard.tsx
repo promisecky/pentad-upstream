@@ -98,10 +98,10 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
     >
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          每 5 个交易日换仓一次：周四收盘先卖出预备排名掉出前 15 的持仓（当天份额只到 T-1），周四份额落地后按完整排名重算，
-          周五开盘买足前 5 名、并卖出仍被挤出缓冲带的持仓。买入与顺延卖按次日开盘成交，其余按节点收盘计价；
-          收盘卖出当日收益记 0，等权、不扣费用，与日度归因同口径。上方列表点任意一行看该节点明细；下方持仓点任意行或行首箭头
-          展开该标的 K 线（红色=买入日、蓝色=卖出日、灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
+          每 5 个交易日换仓一次：策略分和目标都只用 T-1 份额，节点日收盘同时卖出掉出前 15 的持仓、
+          买入新的前 5 名。持仓按节点收盘价计价，等权、不扣费用，与日度归因同口径。上方列表点任意一行
+          看该节点明细；下方持仓点任意行或行首箭头展开该标的 K 线（红色=买入日、蓝色=卖出日、
+          灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
         </Typography.Text>
 
         <Table<DailyNodePick>
@@ -142,9 +142,8 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
           <Space size={6} wrap>
             <Typography.Text type="secondary">本次卖出：</Typography.Text>
             {detail.sells.map((p) => (
-              <Tag key={p.code} color={p.sell_at === 'open' ? 'orange' : undefined}>
-                {p.code} {p.name ?? ''} · 排名 {p.core_rank} · {p.sell_at === 'open' ? '周五开盘卖' : '周四收盘卖'} ·{' '}
-                {fmtSignedPct(p.return)}
+              <Tag key={p.code}>
+                {p.code} {p.name ?? ''} · 排名 {p.core_rank} · 决策日收盘卖 · {fmtSignedPct(p.return)}
               </Tag>
             ))}
           </Space>
