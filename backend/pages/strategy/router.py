@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
 from data.config import DB_PATH
+from data.fetch import realtime
 from data.store import analytics_repo
 from data.store.database import get_conn
 from domain.contracts import STRATEGIES
@@ -249,6 +251,31 @@ def _node_ranks(
     return {str(row["code"]): int(row["rank"]) for row in rows if row["code"] in wanted}
 
 
+def _apply_weighted_returns(data: dict[str, Any]) -> None:
+    """按持仓权重汇总今日/本段收益，并让贡献之和严格等于组合收益。"""
+    holdings = data["holdings"]
+    total_weight = 0.0
+    weighted_day = weighted_node = 0.0
+    for h in holdings:
+        weight = h.get("weight")
+        if weight is None:
+            continue
+        if h.get("day_return") is not None:
+            weighted_day += weight * h["day_return"]
+        if h.get("node_return") is not None:
+            weighted_node += weight * h["node_return"]
+        total_weight += weight
+    cash = data["state"]["state"] == "cash"
+    data["day_return"] = round(weighted_day / total_weight, 6) if total_weight else (0.0 if cash else None)
+    data["node_return"] = round(weighted_node / total_weight, 6) if total_weight else (0.0 if cash else None)
+    for h in holdings:
+        h["day_contribution"] = (
+            round(h["weight"] / total_weight * h["day_return"], 6)
+            if total_weight and h.get("weight") is not None and h.get("day_return") is not None
+            else None
+        )
+
+
 def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]:
     daily_state = strategy_store.latest_state_daily(conn, sid.value, "9999-12-31")
     if daily_state is not None:
@@ -272,41 +299,87 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]
         metric_day = state.get("node_date") or state["date"]
         enriched = _enrich_defense(conn, metric_day, enriched)
     enriched = _with_returns(conn, as_of, segment_start, enriched)
-    weighted_day = weighted_node = 0.0
-    total_weight = 0.0
-    for h in enriched:
-        if h.get("weight") is None:
-            continue
-        if h["day_return"] is not None:
-            weighted_day += h["weight"] * h["day_return"]
-        if h["node_return"] is not None:
-            weighted_node += h["weight"] * h["node_return"]
-        total_weight += h["weight"]
-    # 今日贡献与“今日涨跌”同一分母，保证各持仓贡献之和等于策略今日收益。
-    for h in enriched:
-        h["day_contribution"] = (
-            round(h["weight"] / total_weight * h["day_return"], 6)
-            if total_weight and h.get("weight") is not None and h.get("day_return") is not None
-            else None
-        )
     nav = strategy_store.nav(conn, sid.value)
     latest_nav = nav[-1] if nav else None
-    return {
+    result = {
         "strategy_id": sid.value,
         "as_of": as_of,
         "state": state,
         "holdings": enriched,
         "segment_start": segment_start,
         "segment_days": _segment_days(conn, segment_start, as_of),
-        "day_return": round(weighted_day / total_weight, 6)
-        if total_weight
-        else (0.0 if state["state"] == "cash" else None),
-        "node_return": round(weighted_node / total_weight, 6)
-        if total_weight
-        else (0.0 if state["state"] == "cash" else None),
+        "day_return": None,
+        "node_return": None,
         "latest_nav": latest_nav,
         "nav_as_of": latest_nav["date"] if latest_nav else None,
+        "live": False,
     }
+    _apply_weighted_returns(result)
+    return result
+
+
+def _today() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _live_quotes(
+    conn: sqlite3.Connection,
+    as_of: str | None,
+    strategies: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """当日现价：今天尚未结算且行情时间已是当天，才覆盖收益。"""
+    today = _today()
+    if not as_of or today <= as_of or today not in features.trading_days(conn):
+        return {}
+    codes = sorted({h["code"] for data in strategies.values() for h in data["holdings"]})
+    if not codes:
+        return {}
+    # 首屏总览不能被行情上游拖住；超时回退收盘口径，下一轮轮询再试。
+    quotes = realtime.fetch_quotes(codes, timeout=2.0)
+    return {
+        code: quote
+        for code, quote in quotes.items()
+        if quote.get("price") and str(quote.get("time") or "").startswith(today)
+    }
+
+
+def _apply_live_returns(
+    conn: sqlite3.Connection,
+    data: dict[str, Any],
+    as_of: str,
+    quotes: dict[str, dict[str, Any]],
+) -> bool:
+    """用当日现价覆盖持仓收益；任一有权重持仓缺价或缺收盘基准则整只策略保持收盘口径。"""
+    weighted = [h for h in data["holdings"] if h.get("weight") not in (None, 0)]
+    if not weighted:
+        return False
+    node_date = data["segment_start"]
+    for h in weighted:
+        if h["code"] not in quotes:
+            return False
+        if not _price(conn, h["code"], as_of, "close"):
+            return False
+        if not _period_start_price(conn, h["code"], h.get("entry_date"), node_date):
+            return False
+    for h in data["holdings"]:
+        quote = quotes.get(h["code"])
+        if quote is None:
+            continue
+        price = float(quote["price"])
+        # 今日基准必须是最近已结算收盘(as_of)，不能再用 as_of 的前一日，否则会把上一交易日涨跌算两遍。
+        base_close = _price(conn, h["code"], as_of, "close")
+        start_price = _period_start_price(conn, h["code"], h.get("entry_date"), node_date)
+        entry_close = _price(conn, h["code"], h.get("entry_date"), "close")
+        h["last_price"] = price
+        if base_close:
+            h["day_return"] = price / base_close - 1
+        if start_price:
+            h["node_return"] = price / start_price - 1
+        if entry_close:
+            h["entry_return"] = price / entry_close - 1
+    _apply_weighted_returns(data)
+    data["live"] = True
+    return True
 
 
 def _strategy_action(
@@ -366,6 +439,15 @@ def overview() -> dict[str, Any]:
         ).fetchone()
         macro = dict(row) if row else None
     strategies = {sid.value: _strategy_today(conn, sid) for sid in StrategyId}
+    live = False
+    quote_as_of = None
+    quotes = _live_quotes(conn, as_of, strategies)
+    if quotes:
+        applied = [sid.value for sid in StrategyId if _apply_live_returns(conn, strategies[sid.value], as_of, quotes)]
+        if applied:
+            live = True
+            stamps = [str(q.get("time")) for q in quotes.values() if q.get("time")]
+            quote_as_of = max(stamps) if stamps else None
     latest_node = core_store.node_at(conn, as_of) if as_of else None
     next_node = None
     if latest_node:
@@ -390,6 +472,9 @@ def overview() -> dict[str, Any]:
         "next_node": next_node,
         "strategies": strategies,
         "defense_preview": preview,
+        "live": live,
+        "is_trading": live and realtime.is_trading_time(),
+        "quote_as_of": quote_as_of,
     }
 
 

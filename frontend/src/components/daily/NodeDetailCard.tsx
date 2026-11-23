@@ -143,7 +143,7 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
             <Typography.Text type="secondary">本次卖出：</Typography.Text>
             {detail.sells.map((p) => (
               <Tag key={p.code}>
-                {p.code} {p.name ?? ''} · 排名 {p.core_rank} · 决策日收盘卖 · {fmtSignedPct(p.return)}
+                {p.name ? `${p.name}（${p.code}）` : p.code} · 排名 {p.core_rank} · 决策日收盘卖 · {fmtSignedPct(p.return)}
               </Tag>
             ))}
           </Space>

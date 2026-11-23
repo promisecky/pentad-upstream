@@ -18,6 +18,14 @@ CREATE TABLE IF NOT EXISTS fact_macro_daily (
     breadth60 REAL,
     breadth_threshold REAL NOT NULL,
     risk_condition INTEGER NOT NULL,
+    ret1_valid INTEGER,
+    ret1_up INTEGER,
+    ret1_down INTEGER,
+    ret1_flat INTEGER,
+    ret1_up_ratio REAL,
+    ret1_down_ratio REAL,
+    ret1_flat_ratio REAL,
+    median_ret1 REAL,
     generated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS factor_core_daily (
@@ -50,11 +58,66 @@ CREATE TABLE IF NOT EXISTS factor_defense_daily (
     PRIMARY KEY (signal_date, code)
 );
 CREATE INDEX IF NOT EXISTS idx_factor_defense_daily_date ON factor_defense_daily (signal_date, defense_score);
+CREATE TABLE IF NOT EXISTS fact_macro_breadth (
+    signal_date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    theme TEXT,
+    group_name TEXT,
+    close REAL,
+    ma60 REAL,
+    ma59 REAL,
+    deviation REAL,
+    above INTEGER NOT NULL,
+    ret1 REAL,
+    ret5 REAL,
+    ret20 REAL,
+    amount_yi REAL,
+    aum_yi REAL,
+    PRIMARY KEY (signal_date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_fact_macro_breadth_date ON fact_macro_breadth (signal_date, above);
+CREATE TABLE IF NOT EXISTS fact_macro_intraday (
+    trade_date TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    above INTEGER NOT NULL,
+    below INTEGER NOT NULL,
+    valid INTEGER NOT NULL,
+    breadth60 REAL,
+    up INTEGER,
+    down INTEGER,
+    flat INTEGER,
+    median_pct REAL,
+    hs300_price REAL,
+    hs300_pct REAL,
+    PRIMARY KEY (trade_date, ts)
+);
 """
+
+
+_MACRO_DAILY_MIGRATIONS = {
+    "ret1_valid": "INTEGER",
+    "ret1_up": "INTEGER",
+    "ret1_down": "INTEGER",
+    "ret1_flat": "INTEGER",
+    "ret1_up_ratio": "REAL",
+    "ret1_down_ratio": "REAL",
+    "ret1_flat_ratio": "REAL",
+    "median_ret1": "REAL",
+}
+
+
+def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    with conn:
+        for name, ddl in columns.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _ensure_columns(conn, "fact_macro_daily", _MACRO_DAILY_MIGRATIONS)
 
 
 def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
@@ -65,8 +128,9 @@ def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
         conn.executemany(
             """INSERT OR REPLACE INTO fact_macro_daily
             (signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60,
-             breadth_threshold, risk_condition, generated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+             breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat,
+             ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, generated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [
                 (
                     r["signal_date"],
@@ -76,6 +140,14 @@ def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
                     r.get("breadth60"),
                     r.get("breadth_threshold", 0.30),
                     1 if r.get("risk_condition") else 0,
+                    r.get("ret1_valid"),
+                    r.get("ret1_up"),
+                    r.get("ret1_down"),
+                    r.get("ret1_flat"),
+                    r.get("ret1_up_ratio"),
+                    r.get("ret1_down_ratio"),
+                    r.get("ret1_flat_ratio"),
+                    r.get("median_ret1"),
                     r.get("generated_at") or now,
                 )
                 for r in rows
@@ -103,6 +175,83 @@ def list_macro(conn: sqlite3.Connection, start: str | None = None, end: str | No
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY signal_date"
     return [dict(r) for r in conn.execute(sql, params)]
+
+
+def replace_macro_breadth(conn: sqlite3.Connection, signal_date: str, rows: list[dict[str, Any]]) -> int:
+    with conn:
+        conn.execute("DELETE FROM fact_macro_breadth WHERE signal_date = ?", (signal_date,))
+        conn.executemany(
+            """INSERT OR REPLACE INTO fact_macro_breadth
+            (signal_date, code, name, theme, group_name, close, ma60, ma59, deviation,
+             above, ret1, ret5, ret20, amount_yi, aum_yi)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (
+                    signal_date,
+                    r["code"],
+                    r.get("name"),
+                    r.get("theme"),
+                    r.get("group"),
+                    r.get("close"),
+                    r.get("ma60"),
+                    r.get("ma59"),
+                    r.get("deviation"),
+                    1 if r.get("above") else 0,
+                    r.get("ret1"),
+                    r.get("ret5"),
+                    r.get("ret20"),
+                    r.get("amount_yi"),
+                    r.get("aum_yi"),
+                )
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
+def has_macro_breadth(conn: sqlite3.Connection, signal_date: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM fact_macro_breadth WHERE signal_date = ? LIMIT 1", (signal_date,)
+    ).fetchone()
+    return row is not None
+
+
+def list_macro_breadth(conn: sqlite3.Connection, signal_date: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM fact_macro_breadth WHERE signal_date = ? ORDER BY deviation DESC, code",
+        (signal_date,),
+    )
+    return [dict(r) for r in rows]
+
+
+def insert_macro_intraday(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
+    with conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO fact_macro_intraday
+            (trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct, hs300_price, hs300_pct)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                row["trade_date"],
+                row["ts"],
+                int(row["above"]),
+                int(row["below"]),
+                int(row["valid"]),
+                row.get("breadth60"),
+                row.get("up"),
+                row.get("down"),
+                row.get("flat"),
+                row.get("median_pct"),
+                row.get("hs300_price"),
+                row.get("hs300_pct"),
+            ),
+        )
+
+
+def list_macro_intraday(conn: sqlite3.Connection, trade_date: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM fact_macro_intraday WHERE trade_date = ? ORDER BY ts", (trade_date,)
+    )
+    return [dict(r) for r in rows]
 
 
 def replace_core(conn: sqlite3.Connection, signal_date: str, rows: list[dict[str, Any]]) -> int:

@@ -11,6 +11,14 @@ export interface MacroHistoryPoint {
   breadth60: number | null;
   threshold: number;
   risk: boolean;
+  ret1_valid: number | null;
+  ret1_up: number | null;
+  ret1_down: number | null;
+  ret1_flat: number | null;
+  ret1_up_ratio: number | null;
+  ret1_down_ratio: number | null;
+  ret1_flat_ratio: number | null;
+  median_ret1: number | null;
 }
 
 export interface MacroBreadthEtf {
@@ -50,6 +58,14 @@ export interface MacroBreadthSnapshot {
   valid: number;
   above: number;
   below: number;
+  ret1_valid: number;
+  ret1_up: number;
+  ret1_down: number;
+  ret1_flat: number;
+  ret1_up_ratio: number | null;
+  ret1_down_ratio: number | null;
+  ret1_flat_ratio: number | null;
+  median_ret1: number | null;
   ret5_up_ratio: number | null;
   ret20_up_ratio: number | null;
   median_ret5: number | null;
@@ -63,4 +79,41 @@ export interface MacroOverview {
   macro: StrategyOverviewMacro;
   history: MacroHistoryPoint[];
   breadth: MacroBreadthSnapshot;
+}
+
+export interface MacroIntradayPoint {
+  ts: string;
+  /** HH:MM，给今日走势图用。 */
+  time: string;
+  breadth60: number | null;
+  above: number;
+  below: number;
+  valid: number;
+  up: number;
+  down: number;
+  flat: number;
+  median_pct: number | null;
+  hs300_price: number | null;
+  hs300_pct: number | null;
+}
+
+export interface MacroIntraday {
+  trade_date: string;
+  /** 实时阈值对应的上一收盘日。 */
+  as_of: string | null;
+  quote_as_of: string | null;
+  live: boolean;
+  is_trading: boolean;
+  threshold: number;
+  breadth60: number | null;
+  above: number;
+  below: number;
+  valid: number;
+  missing: number;
+  up: number;
+  down: number;
+  flat: number;
+  median_pct: number | null;
+  hs300: { price: number | null; pct: number | null } | null;
+  points: MacroIntradayPoint[];
 }

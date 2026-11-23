@@ -116,11 +116,11 @@ export default function StrategyDetailDrawer({
               <Space size={[6, 6]} wrap>
                 {preview.picks.map((p) => (
                   <Tag key={p.code} color="orange">
-                    {p.code} {p.name ?? ''} · {(p.weight * 100).toFixed(1)}%
+                    {p.name ? `${p.name}（${p.code}）` : p.code} · {(p.weight * 100).toFixed(1)}%
                   </Tag>
                 ))}
                 <Tag>
-                  {preview.treasury.code} {preview.treasury.name} · {(preview.treasury.weight * 100).toFixed(1)}%
+                  {preview.treasury.name}（{preview.treasury.code}） · {(preview.treasury.weight * 100).toFixed(1)}%
                 </Tag>
               </Space>
             </Space>

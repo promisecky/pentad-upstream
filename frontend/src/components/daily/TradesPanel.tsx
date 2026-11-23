@@ -234,16 +234,16 @@ function StrategyCell({
       </Space>
       {row.holdings.length > 0 ? (
         <Space size={[3, 3]} wrap>
-          {row.holdings.map((holding) => (
-            <Tooltip
-              key={holding.code}
-              title={`${holding.name ?? holding.code} · ${(holding.weight * 100).toFixed(1)}%`}
-            >
-              <Tag style={{ marginInlineEnd: 0, fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>
-                {holding.code} {(holding.weight * 100).toFixed(0)}%
-              </Tag>
-            </Tooltip>
-          ))}
+          {row.holdings.map((holding) => {
+            const label = holding.name ? `${holding.name}（${holding.code}）` : holding.code;
+            return (
+              <Tooltip key={holding.code} title={`${label} · ${(holding.weight * 100).toFixed(1)}%`}>
+                <Tag style={{ marginInlineEnd: 0, fontSize: 10, padding: "0 4px", lineHeight: "16px" }}>
+                  {holding.name ?? holding.code} {(holding.weight * 100).toFixed(0)}%
+                </Tag>
+              </Tooltip>
+            );
+          })}
         </Space>
       ) : (
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>现金 100%</Typography.Text>
@@ -448,11 +448,16 @@ function TradesDetailPanel() {
         if (row.holdings.length === 0) return <Tag color="default">现金 100%</Tag>;
         return (
           <Space size={[4, 4]} wrap>
-            {row.holdings.map((h) => (
-              <Tag key={h.code} color={h.code === '511010' ? 'default' : 'blue'}>
-                {h.code} {h.name ?? ''} · {(h.weight * 100).toFixed(1)}%
-              </Tag>
-            ))}
+            {row.holdings.map((h) => {
+              const label = h.name ? `${h.name}（${h.code}）` : h.code;
+              return (
+                <Tooltip key={h.code} title={label}>
+                  <Tag color={h.code === "511010" ? "default" : "blue"}>
+                    {h.name ?? h.code} · {(h.weight * 100).toFixed(1)}%
+                  </Tag>
+                </Tooltip>
+              );
+            })}
           </Space>
         );
       },

@@ -44,6 +44,14 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
     valid = ma60.notna()
     breadth = ((close > ma60) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, pd.NA)
     breadth = pd.to_numeric(breadth, errors="coerce").dropna()
+    # 与 breadth60 同一权益 ETF 口径：MA60 有效且有前收盘。
+    ret1 = close.pct_change()
+    ret1_valid = ret1.notna() & valid
+    ret1_up = ((ret1 > 0) & ret1_valid).sum(axis=1)
+    ret1_down = ((ret1 < 0) & ret1_valid).sum(axis=1)
+    ret1_flat = ((ret1 == 0) & ret1_valid).sum(axis=1)
+    ret1_n = ret1_valid.sum(axis=1)
+    ret1_median = ret1.where(ret1_valid).median(axis=1)
 
     idx = pd.read_sql("SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01'", conn)
     idx["date"] = pd.to_datetime(idx.date)
@@ -57,6 +65,11 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
         hs_close = hs.get(day)
         hs_ma250 = hs_ma.get(day)
         below = bool(pd.notna(hs_close) and pd.notna(hs_ma250) and hs_close < hs_ma250)
+        valid_n = int(ret1_n.loc[day])
+        up_n = int(ret1_up.loc[day])
+        down_n = int(ret1_down.loc[day])
+        flat_n = int(ret1_flat.loc[day])
+        median_ret1 = ret1_median.loc[day]
         rows.append(
             {
                 "signal_date": day.strftime("%Y-%m-%d"),
@@ -66,6 +79,14 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
                 "breadth60": round(float(value), 4),
                 "breadth_threshold": BREADTH_THRESHOLD,
                 "risk_condition": bool(value < BREADTH_THRESHOLD and below),
+                "ret1_valid": valid_n,
+                "ret1_up": up_n,
+                "ret1_down": down_n,
+                "ret1_flat": flat_n,
+                "ret1_up_ratio": round(up_n / valid_n, 6) if valid_n else None,
+                "ret1_down_ratio": round(down_n / valid_n, 6) if valid_n else None,
+                "ret1_flat_ratio": round(flat_n / valid_n, 6) if valid_n else None,
+                "median_ret1": None if pd.isna(median_ret1) else round(float(median_ret1), 6),
                 "generated_at": now,
             }
         )
