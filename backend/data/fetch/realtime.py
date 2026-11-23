@@ -41,6 +41,8 @@ _lock = threading.Lock()
 
 
 def _market_prefix(code: str) -> str:
+    if code == "000300":  # 沪深300指数: 与 ETF 共用同一套现价解析
+        return "sh"
     if code.startswith(("51", "52", "56", "58")):
         return "sh"
     if code.startswith(("15", "16")):
@@ -100,7 +102,7 @@ def _parse_line(line: str) -> tuple[str, Quote] | None:
     }
 
 
-def _fetch_batch(codes: list[str]) -> dict[str, Quote]:
+def _fetch_batch(codes: list[str], timeout: float | None = None) -> dict[str, Quote]:
     symbols = []
     for code in codes:
         try:
@@ -111,7 +113,7 @@ def _fetch_batch(codes: list[str]) -> dict[str, Quote]:
         return {}
     url = QUOTE_URL.format(symbols=urllib.parse.quote(",".join(symbols), safe=","))
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://gu.qq.com/"})
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+    with urllib.request.urlopen(req, timeout=timeout or HTTP_TIMEOUT) as resp:
         text = resp.read().decode("gbk", errors="replace")
     quotes: dict[str, Quote] = {}
     for line in text.split(";"):
@@ -127,8 +129,11 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
-def fetch_quotes(codes: list[str]) -> dict[str, Quote]:
-    """批量取实时行情; 非法代码跳过, 上游失败回退旧缓存, 全部失败返回空字典。"""
+def fetch_quotes(codes: list[str], timeout: float | None = None) -> dict[str, Quote]:
+    """批量取实时行情; 非法代码跳过, 上游失败回退旧缓存, 全部失败返回空字典。
+
+    timeout 供首屏接口限制等待时间, 默认沿用全局 HTTP_TIMEOUT。
+    """
     wanted = list(dict.fromkeys(code for code in codes if code))
     now = time.time()
     result: dict[str, Quote] = {}
@@ -144,7 +149,9 @@ def fetch_quotes(codes: list[str]) -> dict[str, Quote]:
 
     def one(batch: list[str]) -> tuple[list[str], dict[str, Quote]]:
         try:
-            return batch, _fetch_batch(batch)
+            if timeout is None:
+                return batch, _fetch_batch(batch)
+            return batch, _fetch_batch(batch, timeout)
         except Exception as e:  # 上游抖动: 保留旧缓存, 下一次轮询自愈
             print(f"[FETCH] realtime quotes failed: {e}")
             return batch, {}

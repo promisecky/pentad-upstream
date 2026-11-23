@@ -23,6 +23,8 @@ _TABLES = (
     "fitted_core_summary",
     "fitted_core_pick",
     "fact_macro_daily",
+    "fact_macro_breadth",
+    "fact_macro_intraday",
     "factor_core_daily",
     "factor_defense_daily",
     "strategy_ranking",

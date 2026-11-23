@@ -15,7 +15,7 @@ from pages.jobs import readiness as dataset_api
 from pages.jobs import router as data_api
 from pages.macro import router as macro_api
 from pages.strategy import router as strategy_api
-from services import strategy_store
+from services import macro_intraday, strategy_store
 
 app = FastAPI(title="Pentad", version="0.1.0")
 app.add_middleware(
@@ -32,11 +32,13 @@ def _init_db() -> None:
     analytics_repo.ensure_schema(get_conn())
     strategy_store.ensure_schema(get_conn())
     refresh_scheduler.start()
+    macro_intraday.start()
 
 
 @app.on_event("shutdown")
 def _stop_refresh() -> None:
     refresh_scheduler.stop()
+    macro_intraday.stop()
 
 
 @app.get("/api/health")

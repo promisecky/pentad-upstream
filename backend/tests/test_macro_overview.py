@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 
 from data.store.database import get_conn
+from ops import analytics_backfill
 from pages.macro import router
 from tests.daily_seed import weekdays
 
@@ -33,7 +34,7 @@ def _seed(conn: sqlite3.Connection) -> list[str]:
                 (day, 100 * (0.999**i), 1_000_000),
             )
             conn.execute(
-                "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '512000', 100, 1_000_000)",
+                "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '512000', 100, 1000000)",
                 (day,),
             )
             conn.execute(
@@ -66,6 +67,14 @@ def test_macro_overview_exposes_kline_breadth_and_above_water_list() -> None:
     assert data["breadth"]["below"] == 2
     assert data["breadth"]["value"] == 0.3333
     assert data["breadth"]["computed_value"] == pytest.approx(1 / 3)
+    assert data["breadth"]["ret1_valid"] == 3
+    assert data["breadth"]["ret1_up"] == 1
+    assert data["breadth"]["ret1_down"] == 1
+    assert data["breadth"]["ret1_flat"] == 1
+    assert data["breadth"]["ret1_up_ratio"] == pytest.approx(1 / 3)
+    assert data["breadth"]["ret1_down_ratio"] == pytest.approx(1 / 3)
+    assert data["breadth"]["ret1_flat_ratio"] == pytest.approx(1 / 3)
+    assert data["breadth"]["median_ret1"] == pytest.approx(0.0)
 
     above = [row["code"] for row in data["breadth"]["etfs"] if row["above"]]
     assert above == ["510300"]
@@ -76,3 +85,25 @@ def test_macro_overview_exposes_kline_breadth_and_above_water_list() -> None:
     assert all("name" in row and "deviation" in row for row in data["breadth"]["etfs"])
     assert data["breadth"]["themes"]
     assert "strategies" not in data and "holdings" not in data
+
+
+def test_rebuild_macro_exposes_daily_up_down_ratios_in_history() -> None:
+    conn = get_conn()
+    days = _seed(conn)
+    analytics_backfill.rebuild_macro(conn, start=days[0], end=days[-1])
+    router._CACHE.clear()
+
+    data = router.overview()
+    last = data["history"][-1]
+
+    assert last["date"] == days[-1]
+    assert last["ret1_valid"] == 3
+    assert last["ret1_up"] == 1
+    assert last["ret1_down"] == 1
+    assert last["ret1_flat"] == 1
+    assert last["ret1_up_ratio"] == pytest.approx(1 / 3)
+    assert last["ret1_down_ratio"] == pytest.approx(1 / 3)
+    assert last["ret1_flat_ratio"] == pytest.approx(1 / 3)
+    assert last["median_ret1"] == pytest.approx(0.0)
+    assert data["breadth"]["ret1_up"] == 1
+    assert data["breadth"]["ret1_down"] == 1

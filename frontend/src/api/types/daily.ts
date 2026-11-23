@@ -413,6 +413,8 @@ export interface StrategyEntityEvent {
 export interface StrategyEntityToday {
   strategy_id: string;
   as_of: string;
+  /** true=收益按当日现价估算；官方净值和 as_of 仍截至最后收盘。 */
+  live?: boolean;
   state: StrategyEntityState;
   holdings: Array<StrategyEntityHolding & {
     last_price: number | null;
@@ -576,6 +578,12 @@ export interface StrategyOverview {
   next_node: string | null;
   strategies: Record<StrategyIdKey, StrategyEntityToday>;
   defense_preview: DefenseBasket | null;
+  /** 任一策略使用当日现价估算收益时为 true；官方 as_of 不变。 */
+  live?: boolean;
+  /** 行情是否仍在交易时段；live 为 true 时用于区分盘中估算/收盘待结算。 */
+  is_trading?: boolean;
+  /** 估算所用现价快照时间（YYYY-MM-DD HH:MM:SS）。 */
+  quote_as_of?: string | null;
 }
 
 /** 三策略回测对比: /api/strategies/compare。数组均对齐 dates。 */

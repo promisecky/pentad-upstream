@@ -5,12 +5,14 @@ import type { ECharts } from 'echarts';
 import ReactECharts from 'echarts-for-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MacroBreadthEtf } from '../api/types';
-import { useMacroOverview } from '../hooks/useDailyPick';
+import { useMacroIntraday, useMacroOverview } from '../hooks/useDailyPick';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../components/common/format';
 import {
   buildBreadthOption,
+  buildIntradayBreadthOption,
   buildKlineOption,
   buildRegimeOption,
+  buildUpDownOption,
   macroRegime,
   MACRO_REGIMES,
   MACRO_REGIME_ORDER,
@@ -50,13 +52,20 @@ function themeChipColor(theme: { above: number }): string {
 /** 宏观总览：只做关键因子显性化，不展示任何策略持仓/交易决策。 */
 export default function MacroOverview() {
   const overview = useMacroOverview();
+  const intraday = useMacroIntraday();
   const [range, setRange] = useState<Range>('all');
   const [water, setWater] = useState<Water>('above');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [upDownRange, setUpDownRange] = useState<'20' | '60' | '120' | 'all'>('60');
 
   const data = overview.data;
+  const live = intraday.data;
+  const liveOption = useMemo(
+    () => buildIntradayBreadthOption(live?.points ?? [], live?.threshold ?? 0.3),
+    [live?.points, live?.threshold],
+  );
   const start = range === 'all' ? undefined : yearsAgo(RANGE_YEARS[range]);
   const history = useMemo(
     () => (data?.history ?? []).filter((row) => !start || row.date >= start),
@@ -64,6 +73,11 @@ export default function MacroOverview() {
   );
   const klineOption = useMemo(() => buildKlineOption(history), [history]);
   const breadthOption = useMemo(() => buildBreadthOption(history), [history]);
+  const upDownHistory = useMemo(
+    () => (upDownRange === 'all' ? history : history.slice(-Number(upDownRange))),
+    [history, upDownRange],
+  );
+  const upDownOption = useMemo(() => buildUpDownOption(upDownHistory), [upDownHistory]);
   const regimeOption = useMemo(() => buildRegimeOption(history), [history]);
   const latestRow = data?.history?.length ? data.history[data.history.length - 1] : null;
   const currentRegime = macroRegime(latestRow);
@@ -171,6 +185,14 @@ export default function MacroOverview() {
       width: 74,
       render: (above: boolean) => <Tag color={above ? 'red' : 'green'}>{above ? '水上' : '水下'}</Tag>,
     },
+    {
+      title: '今日',
+      dataIndex: 'ret1',
+      width: 82,
+      align: 'right',
+      sorter: (a, b) => (a.ret1 ?? -Infinity) - (b.ret1 ?? -Infinity),
+      render: (value: number | null) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
+    },
     { title: '收盘', dataIndex: 'close', width: 82, align: 'right', render: (value: number) => fmtNum(value, 3) },
     { title: 'MA60', dataIndex: 'ma60', width: 82, align: 'right', render: (value: number) => fmtNum(value, 3) },
     {
@@ -213,12 +235,113 @@ export default function MacroOverview() {
     },
   ];
 
-  if (overview.isLoading) return <Card loading size="small" />;
+  const liveCard = (
+    <Card
+      size="small"
+      title={
+        <Space size={8} wrap>
+          <span>今日市场广度</span>
+          <Tag color={live?.live ? "red" : live?.points.length ? "default" : "blue"}>
+            {live?.live ? "盘中采样" : live?.points.length ? "非交易时段" : "等待采样"}
+          </Tag>
+        </Space>
+      }
+      extra={
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {live?.quote_as_of ? `现价 ${live.quote_as_of}` : "每 60 秒采样"} · 阈值：{live?.as_of ?? "上一收盘"} 前 59 个收盘均值
+        </Typography.Text>
+      }
+    >
+      {intraday.isLoading ? (
+        <Card loading size="small" />
+      ) : intraday.error ? (
+        <Alert type="error" showIcon message="今日实时广度加载失败" description={String(intraday.error)} />
+      ) : live ? (
+        <>
+          <Row gutter={[16, 12]}>
+            <Col xs={24} md={6}>
+              <Statistic
+                title="breadth60（盘中估算）"
+                value={live.breadth60 == null ? "—" : fmtPct(live.breadth60, 2)}
+                valueStyle={{
+                  fontSize: 22,
+                  color: live.breadth60 != null && live.breadth60 < live.threshold ? "#cf1322" : undefined,
+                }}
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                水上 {live.above} · 水下 {live.below} · 覆盖 {live.valid}
+                {live.missing > 0 ? ` · 缺价 ${live.missing}` : ""}
+              </Typography.Text>
+            </Col>
+            <Col xs={24} md={6}>
+              <Statistic title="上涨 / 下跌" value={`${live.up} / ${live.down}`} valueStyle={{ fontSize: 22 }} />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                平盘 {live.flat} · 中位涨跌{" "}
+                <span style={{ color: returnColor(live.median_pct) }}>{fmtSignedPct(live.median_pct)}</span>
+              </Typography.Text>
+            </Col>
+            <Col xs={24} md={6}>
+              <Statistic
+                title="沪深300（现价）"
+                value={live.hs300?.price == null ? "—" : fmtNum(live.hs300?.price ?? null, 2)}
+                valueStyle={{ fontSize: 22 }}
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                当日{" "}
+                <span style={{ color: returnColor(live.hs300?.pct ?? null) }}>{fmtSignedPct(live.hs300?.pct ?? null)}</span>
+              </Typography.Text>
+            </Col>
+            <Col xs={24} md={6}>
+              <Statistic title="采样点数" value={live.points.length} valueStyle={{ fontSize: 22 }} />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                每 60 秒一个点，仅交易时段
+              </Typography.Text>
+            </Col>
+          </Row>
+          <Progress
+            percent={Math.max(0, Math.min(100, (live.breadth60 ?? 0) * 100))}
+            showInfo={false}
+            strokeColor={live.breadth60 != null && live.breadth60 < live.threshold ? "#cf1322" : "#13c2c2"}
+            trailColor="#f0f0f0"
+            style={{ marginTop: 12 }}
+          />
+          {live.points.length > 1 ? (
+            <ReactECharts option={liveOption} style={{ height: 220, overflow: "hidden" }} notMerge />
+          ) : (
+            <Empty description={live.is_trading ? "采样点不足，60 秒后自动更新" : "非交易时段暂无今日采样"} />
+          )}
+          <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 6 }}>
+            盘中估算：现价高于前 59 个收盘均值，等价于“若今日按现价收盘”的 breadth60；防御触发还需沪深300 &lt; MA250，最终以收盘事实表为准。
+          </Typography.Text>
+        </>
+      ) : (
+        <Empty description="暂无实时广度数据" />
+      )}
+    </Card>
+  );
+
+  if (overview.isLoading)
+    return (
+      <Space direction="vertical" size={16} style={{ width: "100%" }}>
+        {liveCard}
+        <Card loading size="small" />
+      </Space>
+    );
   if (overview.error) {
-    return <Alert type="error" showIcon message="宏观总览加载失败" description={String(overview.error)} />;
+    return (
+      <Space direction="vertical" size={16} style={{ width: "100%" }}>
+        {liveCard}
+        <Alert type="error" showIcon message="宏观总览加载失败" description={String(overview.error)} />
+      </Space>
+    );
   }
   if (!data) {
-    return <Alert type="warning" showIcon message="暂无宏观数据" description="请先在数据任务页完成一键准备或宏观回填。" />;
+    return (
+      <Space direction="vertical" size={16} style={{ width: "100%" }}>
+        {liveCard}
+        <Alert type="warning" showIcon message="暂无宏观数据" description="请先在数据任务页完成一键准备或宏观回填。" />
+      </Space>
+    );
   }
 
   const macro = data.macro;
@@ -228,6 +351,7 @@ export default function MacroOverview() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      {liveCard}
       <Card
         size="small"
         title={
@@ -273,7 +397,23 @@ export default function MacroOverview() {
           </Col>
           <Col xs={24} md={6}>
             <Statistic
-              title="5日上涨占比 / 20日"
+              title="今日上涨 / 下跌"
+              value={breadth.ret1_up_ratio == null ? '—' : fmtPct(breadth.ret1_up_ratio, 1)}
+              suffix={
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  / {breadth.ret1_down_ratio == null ? '—' : fmtPct(breadth.ret1_down_ratio, 1)}
+                </Typography.Text>
+              }
+              valueStyle={{ fontSize: 22 }}
+            />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              平盘 {fmtPct(breadth.ret1_flat_ratio, 1)} · 中位 {fmtSignedPct(breadth.median_ret1)} · 有效{' '}
+              {breadth.ret1_valid}
+            </Typography.Text>
+          </Col>
+          <Col xs={24} md={6}>
+            <Statistic
+              title="5日 / 20日上涨占比"
               value={breadth.ret5_up_ratio == null ? '—' : fmtPct(breadth.ret5_up_ratio, 1)}
               suffix={
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -286,12 +426,6 @@ export default function MacroOverview() {
               中位 5日 {fmtSignedPct(breadth.median_ret5)} · 20日 {fmtSignedPct(breadth.median_ret20)}
             </Typography.Text>
           </Col>
-          <Col xs={24} md={6}>
-            <Statistic title="当前状态" value={risk ? '防御条件成立' : '正常'} valueStyle={{ fontSize: 22 }} />
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              breadth60 &lt; 30% 且沪深300 &lt; MA250
-            </Typography.Text>
-          </Col>
         </Row>
         <Progress
           percent={Math.max(0, Math.min(100, (breadth.value ?? 0) * 100))}
@@ -300,90 +434,6 @@ export default function MacroOverview() {
           trailColor="#f0f0f0"
           style={{ marginTop: 12 }}
         />
-      </Card>
-
-      <Card
-        size="small"
-        title="沪深300 · K线 / MA250"
-        extra={
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            红涨绿跌 · 背景淡绿=MA250 上方（安全） / 淡红=下方（危险）
-          </Typography.Text>
-        }
-      >
-        {history.length > 0 ? (
-          <ReactECharts
-            option={klineOption}
-            style={{ height: 360, overflow: 'hidden' }}
-            notMerge
-            onChartReady={registerChart('kline')}
-          />
-        ) : (
-          <Empty description="该区间暂无沪深300 K线" />
-        )}
-      </Card>
-
-      <Card
-        size="small"
-        title="breadth60 · 市场宽度"
-        extra={
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            收盘价高于自身 MA60 的权益 ETF 占比 · 虚线 30%
-          </Typography.Text>
-        }
-      >
-        {history.length > 0 ? (
-          <ReactECharts
-            option={breadthOption}
-            style={{ height: 240, overflow: 'hidden' }}
-            notMerge
-            onChartReady={registerChart('breadth')}
-          />
-        ) : (
-          <Empty description="该区间暂无 breadth60" />
-        )}
-      </Card>
-
-      <Card
-        size="small"
-        title="市场状态四象限"
-        extra={
-          <Space size={8} wrap>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              MA250 偏离（左轴）× breadth60（右轴）
-            </Typography.Text>
-            {currentRegimeMeta && <Tag color={currentRegimeMeta.color}>{currentRegimeMeta.label}</Tag>}
-          </Space>
-        }
-      >
-        <Space size={[6, 6]} wrap style={{ marginBottom: 8 }}>
-          {MACRO_REGIME_ORDER.map((key) => {
-            const meta = MACRO_REGIMES[key];
-            return (
-              <Tooltip key={key} title={meta.description}>
-                <Tag color={meta.color} style={{ opacity: currentRegime === key ? 1 : 0.55 }}>
-                  {meta.label}
-                </Tag>
-              </Tooltip>
-            );
-          })}
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            左轴 0 与右轴 30% 对齐；背景四色由两者高低位置决定，悬停同步准星，拖动滑块三图联动
-          </Typography.Text>
-        </Space>
-        {history.length > 0 ? (
-          <ReactECharts
-            option={regimeOption}
-            style={{ height: 290, overflow: 'hidden' }}
-            notMerge
-            onChartReady={registerChart('regime')}
-          />
-        ) : (
-          <Empty description="该区间暂无四象限数据" />
-        )}
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-          四象限只描述市场状态，不构成交易信号；背景颜色由当日收盘数据计算。
-        </Typography.Text>
       </Card>
 
       <Card
@@ -431,8 +481,7 @@ export default function MacroOverview() {
           ))}
         </Space>
         {waterGroups.length > 0 ? (
-          <div style={{ maxHeight: 640, overflowY: 'auto', overscrollBehavior: 'contain', paddingRight: 6 }}>
-            <Space direction="vertical" size={10} style={{ width: '100%' }}>
+          <Space direction="vertical" size={10} style={{ width: '100%' }}>
               {waterGroups.map(([group, items]) => {
                 const theme = themeByGroup.get(group);
                 const belowCount = theme ? theme.valid - theme.above : null;
@@ -473,7 +522,7 @@ export default function MacroOverview() {
                                 收盘 {fmtNum(row.close, 3)} · MA60 {fmtNum(row.ma60, 3)} · 偏离{' '}
                                 {fmtSignedPct(row.deviation)}
                                 <br />
-                                5日 {fmtSignedPct(row.ret5)} · 20日 {fmtSignedPct(row.ret20)}
+                                今日 {fmtSignedPct(row.ret1)} · 5日 {fmtSignedPct(row.ret5)} · 20日 {fmtSignedPct(row.ret20)}
                               </span>
                             }
                           >
@@ -511,13 +560,12 @@ export default function MacroOverview() {
                   </div>
                 );
               })}
-            </Space>
-          </div>
+          </Space>
         ) : (
           <Empty description={`暂无${WATER_LABELS[water]}标的`} />
         )}
         <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-          红色越深 = 水上偏离越大；绿色越深 = 水下偏离越大。热力图区域可滚动，这里只展示市场水位，不展示持仓或交易决策。
+          红色越深 = 水上偏离越大；绿色越深 = 水下偏离越大。热力图按主题平铺展示，这里只展示市场水位，不展示持仓或交易决策。
         </Typography.Text>
       </Card>
 
@@ -572,7 +620,7 @@ export default function MacroOverview() {
           rowKey="code"
           columns={columns}
           dataSource={filteredRows}
-          scroll={{ x: 1120 }}
+          scroll={{ x: 1202 }}
           locale={{ emptyText: `暂无${WATER_LABELS[water]}标的` }}
           pagination={{
             current: page,
@@ -587,6 +635,122 @@ export default function MacroOverview() {
           }}
         />
       </Card>
+
+      <Card
+        size="small"
+        title="沪深300 · K线 / MA250"
+        extra={
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            红涨绿跌 · 背景淡绿=MA250 上方（安全） / 淡红=下方（危险）
+          </Typography.Text>
+        }
+      >
+        {history.length > 0 ? (
+          <ReactECharts
+            option={klineOption}
+            style={{ height: 360, overflow: 'hidden' }}
+            notMerge
+            onChartReady={registerChart('kline')}
+          />
+        ) : (
+          <Empty description="该区间暂无沪深300 K线" />
+        )}
+      </Card>
+
+      <Card
+        size="small"
+        title="breadth60 · 市场宽度"
+        extra={
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            收盘价高于自身 MA60 的权益 ETF 占比 · 虚线 30%
+          </Typography.Text>
+        }
+      >
+        {history.length > 0 ? (
+          <ReactECharts
+            option={breadthOption}
+            style={{ height: 240, overflow: 'hidden' }}
+            notMerge
+            onChartReady={registerChart('breadth')}
+          />
+        ) : (
+          <Empty description="该区间暂无 breadth60" />
+        )}
+      </Card>
+
+      <Card
+        size="small"
+        title="每日涨跌占比"
+        extra={
+          <Space size={8} wrap>
+            <Segmented
+              size="small"
+              value={upDownRange}
+              options={[
+                { label: '近20日', value: '20' },
+                { label: '近60日', value: '60' },
+                { label: '近120日', value: '120' },
+                { label: '全历史', value: 'all' },
+              ]}
+              onChange={(value) => setUpDownRange(value as '20' | '60' | '120' | 'all')}
+            />
+            <Tag color="red">上涨 {fmtPct(breadth.ret1_up_ratio, 1)}</Tag>
+            <Tag color="green">下跌 {fmtPct(breadth.ret1_down_ratio, 1)}</Tag>
+          </Space>
+        }
+      >
+        {upDownHistory.length > 0 ? (
+          <ReactECharts option={upDownOption} style={{ height: 240, overflow: 'hidden' }} notMerge />
+        ) : (
+          <Empty description="该区间暂无每日涨跌占比" />
+        )}
+        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+          口径与 breadth60 一致：仅统计 MA60 有效且当日有前收盘的权益 ETF；平盘计入剩余比例，中位涨跌反映横截面强弱。
+        </Typography.Text>
+      </Card>
+
+      <Card
+        size="small"
+        title="市场状态四象限"
+        extra={
+          <Space size={8} wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              MA250 偏离（左轴）× breadth60（右轴）
+            </Typography.Text>
+            {currentRegimeMeta && <Tag color={currentRegimeMeta.color}>{currentRegimeMeta.label}</Tag>}
+          </Space>
+        }
+      >
+        <Space size={[6, 6]} wrap style={{ marginBottom: 8 }}>
+          {MACRO_REGIME_ORDER.map((key) => {
+            const meta = MACRO_REGIMES[key];
+            return (
+              <Tooltip key={key} title={meta.description}>
+                <Tag color={meta.color} style={{ opacity: currentRegime === key ? 1 : 0.55 }}>
+                  {meta.label}
+                </Tag>
+              </Tooltip>
+            );
+          })}
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            左轴 0 与右轴 30% 对齐；背景四色由两者高低位置决定，悬停同步准星，拖动滑块三图联动
+          </Typography.Text>
+        </Space>
+        {history.length > 0 ? (
+          <ReactECharts
+            option={regimeOption}
+            style={{ height: 290, overflow: 'hidden' }}
+            notMerge
+            onChartReady={registerChart('regime')}
+          />
+        ) : (
+          <Empty description="该区间暂无四象限数据" />
+        )}
+        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+          四象限只描述市场状态，不构成交易信号；背景颜色由当日收盘数据计算。
+        </Typography.Text>
+      </Card>
+
     </Space>
   );
 }

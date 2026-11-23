@@ -10,6 +10,12 @@ const META: Record<StrategyIdKey, { label: string; color: string; rule: string }
 
 const HOLDING_GRID = 'minmax(0,1fr) 38px 56px 56px 92px';
 
+interface LiveInfo {
+  isTrading: boolean;
+  quoteAsOf: string | null;
+  asOf: string;
+}
+
 function stateTag(strategy: StrategyEntityToday) {
   if (strategy.state.state === 'cash') return <Tag color="red">空仓</Tag>;
   if (strategy.state.state === 'defense') return <Tag color="orange">防御中</Tag>;
@@ -136,18 +142,31 @@ function StrategyCard({
   strategy,
   nextNode,
   ranks,
+  liveInfo,
   onSelect,
 }: {
   id: StrategyIdKey;
   strategy: StrategyEntityToday;
   nextNode: string | null;
   ranks: Map<string, number | null>;
+  liveInfo: LiveInfo;
   onSelect: (id: StrategyIdKey) => void;
 }) {
   const meta = META[id];
   const isCash = strategy.state.state === 'cash';
   const isDefense = id === 'defense' && strategy.state.state === 'defense';
   const action = strategy.action;
+  const live = Boolean(strategy.live);
+  const quoteClock = liveInfo.quoteAsOf ? liveInfo.quoteAsOf.slice(11, 19) : null;
+  const liveNote = live
+    ? `${liveInfo.isTrading ? '盘中估算' : '今日现价估算（待结算）'}${quoteClock ? ` · 现价 ${quoteClock}` : ''} · 官方净值截至 ${liveInfo.asOf}`
+    : null;
+  const todayTip = live
+    ? `按 ${liveInfo.quoteAsOf ?? '最新'} 现价与当前持仓权重估算；官方净值仍为 ${liveInfo.asOf} 收盘。下方每只 ETF 的贡献之和等于该值。`
+    : '按当前持仓权重加权的今日涨跌；下方每只 ETF 的贡献之和等于该值。';
+  const nodeTip = live
+    ? `最近决策节点收盘至 ${liveInfo.quoteAsOf ?? '最新'} 现价；官方净值仍为 ${liveInfo.asOf} 收盘。`
+    : '最近决策节点收盘至今；起点见右侧，持仓排名变动也从该节点算起。';
   let rankUp = 0;
   let rankDown = 0;
   let rankFlat = 0;
@@ -198,14 +217,14 @@ function StrategyCard({
         <Row gutter={8}>
           <Col span={8}>
             <Statistic
-              title={<Tooltip title="按当前持仓权重加权的今日涨跌；下方每只 ETF 的贡献之和等于该值。"><span>今日</span></Tooltip>}
+              title={<Tooltip title={todayTip}><span>今日</span></Tooltip>}
               value={fmtSignedPct(isCash ? 0 : strategy.day_return)}
               valueStyle={{ color: returnColor(isCash ? 0 : strategy.day_return), fontSize: 20 }}
             />
           </Col>
           <Col span={8}>
             <Statistic
-              title={<Tooltip title="最近决策节点收盘至今；起点见右侧，持仓排名变动也从该节点算起。"><span>本段</span></Tooltip>}
+              title={<Tooltip title={nodeTip}><span>本段</span></Tooltip>}
               value={fmtSignedPct(isCash ? 0 : strategy.node_return)}
               valueStyle={{ color: returnColor(isCash ? 0 : strategy.node_return), fontSize: 20 }}
             />
@@ -221,6 +240,11 @@ function StrategyCard({
             </Typography.Text>
           </Col>
         </Row>
+        {liveNote && (
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            {liveNote}
+          </Typography.Text>
+        )}
         <div style={{ width: '100%' }}>
           <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, marginBottom: 3 }}>
             <Typography.Text type="secondary" style={{ fontSize: 11 }}>当前持仓</Typography.Text>
@@ -292,6 +316,11 @@ export default function StrategyCards({
 }) {
   const order: StrategyIdKey[] = ['core', 'gated', 'defense'];
   const defenseActive = overview.strategies.defense.state.state === 'defense';
+  const liveInfo: LiveInfo = {
+    isTrading: Boolean(overview.is_trading),
+    quoteAsOf: overview.quote_as_of ?? null,
+    asOf: overview.as_of,
+  };
   return (
     <Row gutter={[16, 16]}>
       {order.map((id) => (
@@ -301,6 +330,7 @@ export default function StrategyCards({
             strategy={overview.strategies[id]}
             nextNode={overview.next_node}
             ranks={id === 'defense' && defenseActive ? (defenseRanks ?? ranks ?? new Map()) : (ranks ?? new Map())}
+            liveInfo={liveInfo}
             onSelect={onSelect}
           />
         </Col>

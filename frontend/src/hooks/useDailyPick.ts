@@ -22,6 +22,7 @@ import {
   fetchDailyScreen,
   fetchDailyStatus,
   fetchDailyTimeline,
+  fetchMacroIntraday,
   fetchMacroOverview,
   refreshDailyLive,
   startDailyCoreRebuild,
@@ -34,6 +35,15 @@ export function useMacroOverview() {
     queryKey: ['macro', 'overview'],
     queryFn: fetchMacroOverview,
     staleTime: 60000,
+  });
+}
+
+export function useMacroIntraday() {
+  return useQuery({
+    queryKey: ['macro', 'intraday'],
+    queryFn: fetchMacroIntraday,
+    staleTime: 30000,
+    refetchInterval: 60000,
   });
 }
 
@@ -206,6 +216,7 @@ export function useStrategyOverview() {
     queryKey: ['strategy', 'overview'],
     queryFn: fetchStrategyOverview,
     staleTime: 60000,
+    refetchInterval: (query) => (query.state.data?.live ? 60000 : false),
   });
 }
 

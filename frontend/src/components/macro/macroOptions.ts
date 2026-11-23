@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts';
-import type { MacroBreadthEtf, MacroHistoryPoint } from '../../api/types';
+import type { MacroBreadthEtf, MacroHistoryPoint, MacroIntradayPoint } from '../../api/types';
 
 const UP = '#cf1322';
 const DOWN = '#3f8600';
@@ -192,6 +192,88 @@ export function buildBreadthOption(history: MacroHistoryPoint[]): EChartsOption 
           itemStyle: { color: 'rgba(207,19,34,0.05)' },
           data: [[{ yAxis: 0 }, { yAxis: threshold }]],
         },
+      },
+    ],
+  };
+}
+
+/** 每日权益 ETF 上涨/下跌占比；与 breadth60 同一 MA60 有效口径。 */
+export function buildUpDownOption(history: MacroHistoryPoint[]): EChartsOption {
+  const dates = history.map((row) => row.date);
+  const up = history.map((row) =>
+    row.ret1_up_ratio == null ? null : Number((row.ret1_up_ratio * 100).toFixed(2)),
+  );
+  const down = history.map((row) =>
+    row.ret1_down_ratio == null ? null : Number((row.ret1_down_ratio * 100).toFixed(2)),
+  );
+  return {
+    animation: false,
+    legend: { data: ['上涨占比', '下跌占比'], top: 0, left: 8, itemWidth: 14, textStyle: { fontSize: 11 } },
+    grid: { left: 48, right: 18, top: 32, bottom: 34 },
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      formatter: (params: unknown) => {
+        const rows = params as Array<{ dataIndex: number }>;
+        const index = rows[0]?.dataIndex ?? 0;
+        const row = history[index];
+        if (!row) return '';
+        return [
+          `<div style="font-weight:600;margin-bottom:4px">${row.date}</div>`,
+          `上涨 <b>${pct(row.ret1_up_ratio)}</b>（${row.ret1_up ?? '—'} 只） · 下跌 <b>${pct(
+            row.ret1_down_ratio,
+          )}</b>（${row.ret1_down ?? '—'} 只）`,
+          `平盘 ${pct(row.ret1_flat_ratio)}（${row.ret1_flat ?? '—'} 只） · 有效 ${row.ret1_valid ?? '—'} 只`,
+          `中位涨跌 ${signedPct(row.median_ret1)}`,
+        ].join('<br/>');
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      axisLabel: {
+        fontSize: 10,
+        formatter: (value: string) => (dates.length <= 180 ? value.slice(5) : value.slice(0, 7)),
+        hideOverlap: true,
+      },
+      axisLine: { lineStyle: { color: '#d9d9d9' } },
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: 100,
+      axisLabel: { fontSize: 10, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: '#f0f0f0' } },
+    },
+    dataZoom: [
+      { type: 'inside', start: 0, end: 100 },
+      { type: 'slider', start: 0, end: 100, show: false },
+    ],
+    series: [
+      {
+        name: '上涨占比',
+        type: 'line',
+        data: up,
+        showSymbol: false,
+        connectNulls: true,
+        lineStyle: { width: 1.6, color: UP },
+        itemStyle: { color: UP },
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          label: { position: 'insideStartTop', formatter: '50%', fontSize: 10, color: '#8c8c8c' },
+          lineStyle: { color: '#8c8c8c', type: 'dashed', width: 1 },
+          data: [{ yAxis: 50 }],
+        },
+      },
+      {
+        name: '下跌占比',
+        type: 'line',
+        data: down,
+        showSymbol: false,
+        connectNulls: true,
+        lineStyle: { width: 1.6, color: DOWN },
+        itemStyle: { color: DOWN },
       },
     ],
   };
@@ -399,4 +481,64 @@ export function buildRegimeOption(history: MacroHistoryPoint[]): EChartsOption {
     ],
     series,
   } as EChartsOption;
+}
+
+/** 今日盘中 breadth60：每分钟采样，横轴只到分钟；虚线仍是 30% 阈值。 */
+export function buildIntradayBreadthOption(points: MacroIntradayPoint[], threshold = 0.3): EChartsOption {
+  const times = points.map((point) => point.time);
+  const values = points.map((point) => (point.breadth60 == null ? null : Number((point.breadth60 * 100).toFixed(2))));
+  const thresholdPct = Number((threshold * 100).toFixed(0));
+  return {
+    animation: false,
+    grid: { left: 46, right: 18, top: 18, bottom: 28 },
+    tooltip: {
+      trigger: "axis",
+      confine: true,
+      formatter: (params: unknown) => {
+        const rows = params as Array<{ dataIndex: number }>;
+        const row = points[rows[0]?.dataIndex ?? 0];
+        if (!row) return "";
+        return `${row.time} · 水上 ${row.above} / 水下 ${row.below}<br/>breadth60 <b>${pct(
+          row.breadth60,
+        )}</b> · 涨 ${row.up} / 跌 ${row.down}<br/>中位涨跌 ${signedPct(row.median_pct)}`;
+      },
+    },
+    xAxis: {
+      type: "category",
+      data: times,
+      axisLabel: { fontSize: 10, hideOverlap: true },
+      axisLine: { lineStyle: { color: "#d9d9d9" } },
+    },
+    yAxis: {
+      type: "value",
+      min: 0,
+      max: 100,
+      axisLabel: { fontSize: 10, formatter: "{value}%" },
+      splitLine: { lineStyle: { color: "#f0f0f0" } },
+    },
+    series: [
+      {
+        name: "今日 breadth60",
+        type: "line",
+        data: values,
+        showSymbol: false,
+        connectNulls: true,
+        lineStyle: { width: 1.8, color: BREADTH },
+        itemStyle: { color: BREADTH },
+        areaStyle: { color: "rgba(19,194,194,0.12)" },
+        markLine: {
+          silent: true,
+          symbol: "none",
+          label: {
+            position: "insideStartTop",
+            formatter: `阈值 ${thresholdPct}%`,
+            fontSize: 10,
+            color: "#8c8c8c",
+          },
+          lineStyle: { color: "#8c8c8c", type: "dashed", width: 1 },
+          data: [{ yAxis: thresholdPct }],
+        },
+      },
+    ],
+  };
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from data.store import analytics_repo
 from data.store.database import get_conn
 from pages.strategy import router
@@ -187,3 +189,73 @@ def test_compare_includes_macro_daily_states_holdings_and_returns() -> None:
     assert holdings["510300"]["score"] == 0.79
     assert holdings["510300"]["down_capture"] == -0.5
     assert defense[1]["day_return"] == 0.04  # 0.6*0 + 0.4*10%
+
+
+def _seed_live_overview() -> None:
+    conn = get_conn()
+    with conn:
+        conn.execute("INSERT INTO etfs (code, name, fund_type) VALUES ('510300', '沪深300ETF测试', '指数型-股票')")
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close) VALUES (?, ?, ?)",
+            [("2026-11-19", "510300", 1.0), ("2026-11-20", "510300", 1.05)],
+        )
+        conn.executemany(
+            "INSERT INTO trade_calendar (date) VALUES (?)",
+            [("2026-11-19",), ("2026-11-20",), ("2026-11-23",)],
+        )
+    for sid in ("core", "gated", "defense"):
+        strategy_store.replace_state(
+            conn,
+            [{"strategy_id": sid, "date": "2026-11-20", "state": "normal", "node_date": "2026-11-19"}],
+        )
+        strategy_store.replace_holdings(
+            conn,
+            sid,
+            "2026-11-20",
+            [{"effective_date": "2026-11-19", "code": "510300", "weight": 1.0, "entry_date": "2026-11-19"}],
+        )
+    strategy_store.replace_nav(
+        conn,
+        "core",
+        [{"date": "2026-11-20", "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0}],
+    )
+
+
+def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """今日页收益：盘中用现价估算，官方 as_of/净值仍截至最后收盘；非当日行情不得混入。"""
+    _seed_live_overview()
+    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(
+        router.realtime,
+        "fetch_quotes",
+        lambda codes, timeout=None: {"510300": {"price": 1.2, "time": "2026-11-20 15:00:00"}},
+    )
+    stale = router.overview()
+    assert stale["live"] is False
+    assert stale["strategies"]["core"]["day_return"] == 0.05
+
+    def _live_quotes(codes: list[str], timeout: float | None = None):
+        assert timeout == 2.0, "首屏行情必须有短超时"
+        return {"510300": {"price": 1.1, "time": "2026-11-23 11:20:00"}}
+
+    monkeypatch.setattr(router.realtime, "fetch_quotes", _live_quotes)
+    data = router.overview()
+    core = data["strategies"]["core"]
+    assert data["live"] is True
+    assert data["is_trading"] is True
+    assert data["quote_as_of"] == "2026-11-23 11:20:00"
+    assert data["as_of"] == "2026-11-20"
+    assert core["live"] is True
+    assert core["holdings"][0]["last_price"] == 1.1
+    assert core["holdings"][0]["entry_return"] == pytest.approx(0.1)
+    # 今日=现价/最近结算收盘(11-20)，本段=现价/节点收盘(11-19)；两者不能被算成同一个基准。
+    assert core["day_return"] == 0.047619
+    assert core["node_return"] == 0.1
+    assert core["holdings"][0]["day_contribution"] == 0.047619
+    assert core["latest_nav"]["date"] == "2026-11-20"
+
+    monkeypatch.setattr(router.realtime, "fetch_quotes", lambda codes, timeout=None: {})
+    fallback = router.overview()
+    assert fallback["live"] is False
+    assert fallback["strategies"]["core"]["holdings"][0]["last_price"] == 1.05
