@@ -1,4 +1,4 @@
-import { Alert, App as AntdApp, Button, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App as AntdApp, Button, Card, Col, DatePicker, Grid, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -50,6 +50,8 @@ function latestEvent(strategy: StrategyCompareSeries): string {
 export default function BacktestPanel() {
   const queryClient = useQueryClient();
   const { message } = AntdApp.useApp();
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const [range, setRange] = useState<Range>('3y');
   const [since, setSince] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -59,7 +61,7 @@ export default function BacktestPanel() {
   const loaded = compare.data;
   const data = loaded?.data;
 
-  const option = useMemo(() => (data ? buildCompareOption(data) : null), [data]);
+  const option = useMemo(() => (data ? buildCompareOption(data, isMobile) : null), [data, isMobile]);
   const benchmarkCum = data?.benchmark.stats.cumulative ?? null;
 
   async function handleClearCache() {
@@ -196,7 +198,12 @@ export default function BacktestPanel() {
             >
               {option ? (
                 <>
-                  <ReactECharts option={option} style={{ height: 720 }} notMerge />
+                  <ReactECharts
+                    key={isMobile ? 'compare-mobile' : 'compare-desktop'}
+                    option={option}
+                    style={{ height: isMobile ? 560 : 720 }}
+                    notMerge
+                  />
                   <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
                     上格：沪深300/MA250 偏离（左轴）与 breadth60（右轴，虚线 30%）；中格：三策略累计；下格：回撤。
                     悬停图表查看当天三策略的状态、持仓 ETF、单票涨跌、组合涨跌与防御条件；组合今日按策略净值，持仓加权按

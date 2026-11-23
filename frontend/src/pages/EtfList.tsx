@@ -104,22 +104,22 @@ export default function EtfList() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Row gutter={16}>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="在册标的" value={stats.total} />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="已有K线" value={stats.withDaily} suffix={`/ ${stats.total}`} />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="已有份额" value={stats.withShares} suffix={`/ ${stats.total}`} />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic
               title="K线 / 份额 行数(万)"

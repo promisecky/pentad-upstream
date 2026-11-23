@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Empty, Input, Progress, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Card, Col, Empty, Grid, Input, Progress, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import * as echarts from 'echarts';
 import type { ECharts } from 'echarts';
@@ -50,7 +50,11 @@ function themeChipColor(theme: { above: number }): string {
 /** 宏观总览：只做关键因子显性化，不展示任何策略持仓/交易决策。 */
 export default function MacroOverview() {
   const overview = useMacroOverview();
-  const [range, setRange] = useState<Range>('all');
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
+  const [range, setRange] = useState<Range>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? '3y' : 'all',
+  );
   const [water, setWater] = useState<Water>('above');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -64,7 +68,7 @@ export default function MacroOverview() {
   );
   const klineOption = useMemo(() => buildKlineOption(history), [history]);
   const breadthOption = useMemo(() => buildBreadthOption(history), [history]);
-  const regimeOption = useMemo(() => buildRegimeOption(history), [history]);
+  const regimeOption = useMemo(() => buildRegimeOption(history, isMobile), [history, isMobile]);
   const latestRow = data?.history?.length ? data.history[data.history.length - 1] : null;
   const currentRegime = macroRegime(latestRow);
   const currentRegimeMeta = currentRegime ? MACRO_REGIMES[currentRegime] : null;
@@ -151,29 +155,47 @@ export default function MacroOverview() {
     );
   }, [waterRows, keyword]);
 
-  const columns: ColumnsType<MacroBreadthEtf> = [
-    { title: '代码', dataIndex: 'code', width: 80 },
+  const allColumns: ColumnsType<MacroBreadthEtf> = [
+    { key: 'code', title: '代码', dataIndex: 'code', width: 80 },
     {
+      key: 'name',
       title: '名称',
       dataIndex: 'name',
       width: 150,
       render: (value: string | null) => value ?? '—',
     },
     {
+      key: 'theme',
       title: '主题',
       dataIndex: 'theme',
       width: 100,
       render: (value: string) => <Tag>{value}</Tag>,
     },
     {
+      key: 'water',
       title: '水位',
       dataIndex: 'above',
       width: 74,
       render: (above: boolean) => <Tag color={above ? 'red' : 'green'}>{above ? '水上' : '水下'}</Tag>,
     },
-    { title: '收盘', dataIndex: 'close', width: 82, align: 'right', render: (value: number) => fmtNum(value, 3) },
-    { title: 'MA60', dataIndex: 'ma60', width: 82, align: 'right', render: (value: number) => fmtNum(value, 3) },
     {
+      key: 'close',
+      title: '收盘',
+      dataIndex: 'close',
+      width: 82,
+      align: 'right',
+      render: (value: number) => fmtNum(value, 3),
+    },
+    {
+      key: 'ma60',
+      title: 'MA60',
+      dataIndex: 'ma60',
+      width: 82,
+      align: 'right',
+      render: (value: number) => fmtNum(value, 3),
+    },
+    {
+      key: 'deviation',
       title: '偏离',
       dataIndex: 'deviation',
       width: 88,
@@ -182,6 +204,7 @@ export default function MacroOverview() {
       render: (value: number) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
     },
     {
+      key: 'ret5',
       title: '5日',
       dataIndex: 'ret5',
       width: 82,
@@ -190,6 +213,7 @@ export default function MacroOverview() {
       render: (value: number | null) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
     },
     {
+      key: 'ret20',
       title: '20日',
       dataIndex: 'ret20',
       width: 82,
@@ -198,20 +222,30 @@ export default function MacroOverview() {
       render: (value: number | null) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
     },
     {
+      key: 'amount',
       title: '5日均额(亿)',
       dataIndex: 'amount_yi',
       width: 100,
       align: 'right',
+      responsive: ['md'],
       render: (value: number | null) => fmtNum(value, 2),
     },
     {
+      key: 'aum',
       title: '规模(亿)',
       dataIndex: 'aum_yi',
       width: 92,
       align: 'right',
+      responsive: ['md'],
       render: (value: number | null) => fmtNum(value, 1),
     },
   ];
+  const mobileColumnKeys = ['code', 'name', 'deviation', 'ret5', 'water', 'ma60', 'ret20'];
+  const columns = isMobile
+    ? (mobileColumnKeys
+        .map((key) => allColumns.find((column) => column.key === key))
+        .filter(Boolean) as ColumnsType<MacroBreadthEtf>)
+    : allColumns;
 
   if (overview.isLoading) return <Card loading size="small" />;
   if (overview.error) {
@@ -250,7 +284,7 @@ export default function MacroOverview() {
         }
       >
         <Row gutter={[16, 12]}>
-          <Col xs={24} md={6}>
+          <Col xs={12} md={6}>
             <Statistic
               title="沪深300 / MA250"
               value={macro.hs300_close == null ? '—' : fmtNum(macro.hs300_close, 2)}
@@ -261,7 +295,7 @@ export default function MacroOverview() {
               <span style={{ color: returnColor(gap) }}>{fmtSignedPct(gap)}</span>
             </Typography.Text>
           </Col>
-          <Col xs={24} md={6}>
+          <Col xs={12} md={6}>
             <Statistic
               title="breadth60"
               value={breadth.value == null ? '—' : fmtPct(breadth.value, 2)}
@@ -271,7 +305,7 @@ export default function MacroOverview() {
               阈值 {fmtPct(breadth.threshold, 0)} · 水上 {breadth.above} · 水下 {breadth.below}
             </Typography.Text>
           </Col>
-          <Col xs={24} md={6}>
+          <Col xs={12} md={6}>
             <Statistic
               title="5日上涨占比 / 20日"
               value={breadth.ret5_up_ratio == null ? '—' : fmtPct(breadth.ret5_up_ratio, 1)}
@@ -286,7 +320,7 @@ export default function MacroOverview() {
               中位 5日 {fmtSignedPct(breadth.median_ret5)} · 20日 {fmtSignedPct(breadth.median_ret20)}
             </Typography.Text>
           </Col>
-          <Col xs={24} md={6}>
+          <Col xs={12} md={6}>
             <Statistic title="当前状态" value={risk ? '防御条件成立' : '正常'} valueStyle={{ fontSize: 22 }} />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               breadth60 &lt; 30% 且沪深300 &lt; MA250
@@ -314,7 +348,7 @@ export default function MacroOverview() {
         {history.length > 0 ? (
           <ReactECharts
             option={klineOption}
-            style={{ height: 360, overflow: 'hidden' }}
+            style={{ height: isMobile ? 280 : 360, overflow: 'hidden' }}
             notMerge
             onChartReady={registerChart('kline')}
           />
@@ -335,7 +369,7 @@ export default function MacroOverview() {
         {history.length > 0 ? (
           <ReactECharts
             option={breadthOption}
-            style={{ height: 240, overflow: 'hidden' }}
+            style={{ height: isMobile ? 200 : 240, overflow: 'hidden' }}
             notMerge
             onChartReady={registerChart('breadth')}
           />
@@ -374,7 +408,7 @@ export default function MacroOverview() {
         {history.length > 0 ? (
           <ReactECharts
             option={regimeOption}
-            style={{ height: 290, overflow: 'hidden' }}
+            style={{ height: isMobile ? 250 : 290, overflow: 'hidden' }}
             notMerge
             onChartReady={registerChart('regime')}
           />
@@ -567,12 +601,17 @@ export default function MacroOverview() {
             点击「偏离 / 5日 / 20日」表头可重新排序
           </Typography.Text>
         </Space>
+        {isMobile && (
+          <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginBottom: 6 }}>
+            表格可左右滑动查看更多列
+          </Typography.Text>
+        )}
         <Table<MacroBreadthEtf>
           size="small"
           rowKey="code"
           columns={columns}
           dataSource={filteredRows}
-          scroll={{ x: 1120 }}
+          scroll={{ x: isMobile ? 660 : 1120 }}
           locale={{ emptyText: `暂无${WATER_LABELS[water]}标的` }}
           pagination={{
             current: page,

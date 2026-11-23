@@ -225,7 +225,7 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
  * 上格宏观：MA250偏离（左轴）+ breadth60（右轴，30% 阈值）；
  * 中格累计净值；下格回撤。背景按四种宏观状态着色。
  */
-export function buildCompareOption(data: StrategyCompare): EChartsOption {
+export function buildCompareOption(data: StrategyCompare, compact = false): EChartsOption {
   const dates = data.dates;
   const dateSet = new Set(dates);
   const macro = data.macro ?? [];
@@ -378,6 +378,12 @@ export function buildCompareOption(data: StrategyCompare): EChartsOption {
     },
     legend: {
       top: 0,
+      type: compact ? 'scroll' : 'plain',
+      left: compact ? 0 : 'center',
+      right: compact ? 0 : undefined,
+      itemWidth: compact ? 10 : 25,
+      itemGap: compact ? 8 : 10,
+      textStyle: { fontSize: compact ? 10 : 12 },
       // 回撤线沿用各自净值颜色，不再重复占用图例。
       data: [
         MACRO_MA.label,
@@ -397,11 +403,17 @@ export function buildCompareOption(data: StrategyCompare): EChartsOption {
         return tooltipHtml(data, first.dataIndex);
       },
     },
-    grid: [
-      { left: 62, right: 58, top: 32, height: '17%' },
-      { left: 62, right: 24, top: '26%', height: '42%' },
-      { left: 62, right: 24, top: '75%', height: '14%' },
-    ],
+    grid: compact
+      ? [
+          { left: 46, right: 46, top: 44, height: '18%' },
+          { left: 46, right: 18, top: '29%', height: '40%' },
+          { left: 46, right: 18, top: '76%', height: '14%' },
+        ]
+      : [
+          { left: 62, right: 58, top: 32, height: '17%' },
+          { left: 62, right: 24, top: '26%', height: '42%' },
+          { left: 62, right: 24, top: '75%', height: '14%' },
+        ],
     xAxis: [
       {
         type: 'category',
@@ -429,7 +441,7 @@ export function buildCompareOption(data: StrategyCompare): EChartsOption {
       {
         type: 'value',
         gridIndex: 0,
-        name: 'MA250偏离',
+        name: compact ? '' : 'MA250偏离',
         nameTextStyle: { color: MACRO_MA.color, fontSize: 11 },
         axisLabel: { formatter: '{value}%', color: MACRO_MA.color },
         splitLine: { lineStyle: { color: '#f5f5f5' } },
@@ -437,7 +449,7 @@ export function buildCompareOption(data: StrategyCompare): EChartsOption {
       {
         type: 'value',
         gridIndex: 0,
-        name: 'breadth60',
+        name: compact ? '' : 'breadth60',
         nameTextStyle: { color: MACRO_BREADTH.color, fontSize: 11 },
         min: 0,
         max: 100,
@@ -447,14 +459,14 @@ export function buildCompareOption(data: StrategyCompare): EChartsOption {
       {
         type: 'value',
         gridIndex: 1,
-        name: '累计收益',
+        name: compact ? '' : '累计收益',
         axisLabel: { formatter: '{value}%', color: '#8c8c8c' },
         splitLine: { lineStyle: { color: '#f0f0f0' } },
       },
       {
         type: 'value',
         gridIndex: 2,
-        name: '回撤',
+        name: compact ? '' : '回撤',
         nameTextStyle: { color: '#8c8c8c', fontSize: 11 },
         axisLabel: { formatter: '{value}%', color: '#8c8c8c' },
         splitLine: { lineStyle: { color: '#f5f5f5' } },

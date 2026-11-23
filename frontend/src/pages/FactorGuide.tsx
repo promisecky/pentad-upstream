@@ -140,6 +140,7 @@ export default function FactorGuide() {
         </Space>
       </Card>
       <Tabs
+        size="small"
         activeKey={tab}
         onChange={setTab}
         items={[

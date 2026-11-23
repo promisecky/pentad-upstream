@@ -257,7 +257,7 @@ export function macroRegime(row: MacroHistoryPoint | null | undefined): MacroReg
  * 四象限组合图：左轴是沪深300/MA250 偏离（0 为中轴），右轴是 breadth60
  * 实际值（30% 与左轴 0 对齐）；背景四色由两者相对各自中轴的位置决定。
  */
-export function buildRegimeOption(history: MacroHistoryPoint[]): EChartsOption {
+export function buildRegimeOption(history: MacroHistoryPoint[], compact = false): EChartsOption {
   const dates = history.map((row) => row.date);
   const maGap = history.map((row) =>
     row.close != null && row.ma250 ? Number(((row.close / row.ma250 - 1) * 100).toFixed(2)) : null,
@@ -369,7 +369,7 @@ export function buildRegimeOption(history: MacroHistoryPoint[]): EChartsOption {
         type: 'value',
         min: -maxAbs,
         max: maxAbs,
-        name: 'MA250 偏离',
+        name: compact ? '' : 'MA250 偏离',
         nameTextStyle: { color: '#ad6800', fontSize: 11 },
         axisLabel: { fontSize: 10, formatter: '{value}%', color: '#ad6800' },
         splitLine: { lineStyle: { color: '#f0f0f0' } },
@@ -380,7 +380,7 @@ export function buildRegimeOption(history: MacroHistoryPoint[]): EChartsOption {
         min: thresholdPct - 70,
         max: thresholdPct + 70,
         interval: 20,
-        name: 'breadth60',
+        name: compact ? '' : 'breadth60',
         nameTextStyle: { color: BREADTH, fontSize: 11 },
         position: 'right',
         axisLabel: {

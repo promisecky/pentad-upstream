@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Row, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Col, Grid, Pagination, Row, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -350,8 +350,79 @@ function PeriodExpanded({
   );
 }
 
+function MobilePeriods({
+  periods,
+}: {
+  periods: Array<{ key: string; label: string; start: string; end: string; strategies: Partial<Record<StrategyIdKey, StrategyPeriodCell>> }>;
+}) {
+  const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const pageSize = 5;
+  const rows = periods.slice((page - 1) * pageSize, page * pageSize);
+  return (
+    <Space direction="vertical" size={10} style={{ width: '100%' }}>
+      {rows.map((row) => (
+        <Card
+          key={row.key}
+          size="small"
+          title={
+            <div>
+              <div>{row.label}</div>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {row.start} → {row.end}
+              </Typography.Text>
+            </div>
+          }
+          extra={
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                size="small"
+                type="text"
+                onClick={() => setExpanded(expanded === row.key ? null : row.key)}
+              >
+                {expanded === row.key ? '收起' : '展开'}
+              </Button>
+            </div>
+          }
+        >
+          <Space direction="vertical" size={10} style={{ width: '100%' }}>
+            {(['core', 'gated', 'defense'] as StrategyIdKey[]).map((sid) => (
+              <div
+                key={sid}
+                style={{
+                  paddingTop: sid === 'core' ? 0 : 8,
+                  borderTop: sid === 'core' ? undefined : '1px solid #f0f0f0',
+                }}
+              >
+                <Tag color={STRATEGY_COLOR[sid]} style={{ marginBottom: 4 }}>
+                  {STRATEGY_LABEL[sid]}
+                </Tag>
+                <PeriodCellView cell={row.strategies[sid]} />
+              </div>
+            ))}
+            {expanded === row.key && <PeriodExpanded strategies={row.strategies} />}
+          </Space>
+        </Card>
+      ))}
+      <Pagination
+        simple
+        size="small"
+        current={page}
+        pageSize={pageSize}
+        total={periods.length}
+        onChange={setPage}
+      />
+    </Space>
+  );
+}
+
 function AllStrategiesTable({ periods }: { periods: Array<{ key: string; label: string; start: string; end: string; strategies: Partial<Record<StrategyIdKey, StrategyPeriodCell>> }> }) {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const rows = useMemo(() => [...periods].reverse(), [periods]);
+  if (isMobile) {
+    return <MobilePeriods periods={rows} />;
+  }
   const columns: ColumnsType<(typeof rows)[number]> = [
     {
       title: '周期',
@@ -386,11 +457,14 @@ function AllStrategiesTable({ periods }: { periods: Array<{ key: string; label: 
 }
 
 function SegmentTable({ segments, days }: { segments: StrategyLedgerSegment[]; days: StrategyLedgerDay[] }) {
+  const screens = Grid.useBreakpoint();
+  const compact = !screens.md;
   const rows = useMemo(() => [...segments].reverse(), [segments]);
-  const columns: ColumnsType<StrategyLedgerSegment> = [
+  const allColumns: ColumnsType<StrategyLedgerSegment> = [
     {
+      key: 'decision',
       title: '决策 / 生效',
-      width: 150,
+      width: 140,
       render: (_, row) => (
         <div>
           <div>{row.decision_date}</div>
@@ -398,9 +472,10 @@ function SegmentTable({ segments, days }: { segments: StrategyLedgerSegment[]; d
         </div>
       ),
     },
-    { title: '状态', width: 80, render: (_, row) => stateTag(row.state) },
-    { title: '期初持仓', width: 260, render: (_, row) => <HoldingList rows={row.holdings} /> },
+    { key: 'status', title: '状态', width: 72, render: (_, row) => stateTag(row.state) },
+    { key: 'holdings', title: '期初持仓', width: 260, render: (_, row) => <HoldingList rows={row.holdings} /> },
     {
+      key: 'trades',
       title: '成交',
       width: 100,
       render: (_, row) => (
@@ -410,15 +485,28 @@ function SegmentTable({ segments, days }: { segments: StrategyLedgerSegment[]; d
       ),
     },
     {
+      key: 'return',
       title: '段收益',
       width: 90,
       align: 'right',
       render: (_, row) => <span style={{ color: returnColor(row.return) }}>{fmtSignedPct(row.return)}</span>,
     },
-    { title: '换手', width: 80, align: 'right', render: (_, row) => fmtPct(row.turnover, 0) },
+    { key: 'turnover', title: '换手', width: 80, align: 'right', render: (_, row) => fmtPct(row.turnover, 0) },
   ];
+  const mobileKeys = ['decision', 'status', 'return', 'trades', 'turnover', 'holdings'];
+  const columns = compact
+    ? (mobileKeys
+        .map((key) => allColumns.find((column) => column.key === key))
+        .filter(Boolean) as ColumnsType<StrategyLedgerSegment>)
+    : allColumns;
   return (
-    <Table<StrategyLedgerSegment>
+    <>
+      {compact && (
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginBottom: 6 }}>
+          表格可左右滑动查看期初持仓
+        </Typography.Text>
+      )}
+      <Table<StrategyLedgerSegment>
       size="small"
       rowKey={(row) => `${row.decision_date}-${row.start}`}
       columns={columns}
@@ -511,7 +599,8 @@ function SegmentTable({ segments, days }: { segments: StrategyLedgerSegment[]; d
           );
         },
       }}
-    />
+      />
+    </>
   );
 }
 

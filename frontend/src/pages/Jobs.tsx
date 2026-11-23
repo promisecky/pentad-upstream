@@ -200,22 +200,22 @@ export default function Jobs() {
       <SchedulesLinkCard />
       <StrategyMaintenanceCard />
       <Row gutter={16}>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="在册标的" value={stats.total} />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="已有K线" value={stats.withDaily} suffix={`/ ${stats.total}`} />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="已有份额" value={stats.withShares} suffix={`/ ${stats.total}`} />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={12} md={6}>
           <Card size="small">
             <Statistic title="K线总行数" value={stats.dailyRows.toLocaleString()} />
           </Card>
@@ -231,7 +231,7 @@ export default function Jobs() {
 
       <Row gutter={[16, 16]}>
         {JOBS.map((meta) => (
-          <Col span={12} key={meta.key}>
+          <Col xs={24} sm={12} key={meta.key}>
             <JobCard
               meta={meta}
               status={jobs.data?.[meta.key]}

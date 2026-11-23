@@ -1,4 +1,4 @@
-import { Card, Col, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
+import { Card, Col, Grid, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import type { StrategyEntityHolding, StrategyEntityToday, StrategyIdKey, StrategyOverview } from '../../api/types';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 
@@ -80,13 +80,56 @@ function HoldingRow({
   currentRank,
   isDefense,
   color,
+  compact,
 }: {
   holding: StrategyEntityToday['holdings'][number];
   currentRank: number | null | undefined;
   isDefense: boolean;
   color: string;
+  compact: boolean;
 }) {
   const delta = rankDelta(holding, currentRank);
+  if (compact) {
+    return (
+      <div style={{ padding: '7px 0', borderTop: '1px solid #f5f5f5' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <Tag
+            color={holding.code === '511010' ? 'orange' : color}
+            style={{ marginInlineEnd: 0, minWidth: 58, textAlign: 'center', fontSize: 11 }}
+          >
+            {holding.code}
+          </Tag>
+          <Typography.Text ellipsis style={{ flex: 1, minWidth: 0, fontSize: 12 }}>
+            {holding.name ?? '—'}
+          </Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            {fmtPct(holding.weight, 0)}
+          </Typography.Text>
+        </div>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 2, fontSize: 11, color: '#8c8c8c' }}>
+          <span>
+            今日{' '}
+            <span style={{ color: returnColor(holding.day_return) }}>{fmtSignedPct(holding.day_return)}</span>
+          </span>
+          <span>
+            贡献{' '}
+            <span style={{ color: returnColor(holding.day_contribution) }}>
+              {fmtSignedPct(holding.day_contribution)}
+            </span>
+          </span>
+          <Tooltip title={rankTooltip(holding, currentRank, isDefense)}>
+            <span>
+              排名{' '}
+              <span style={{ color: rankColor(holding, currentRank, isDefense) }}>
+                {rankText(holding, currentRank)}
+              </span>
+              {delta && <span style={{ color: delta.color, marginLeft: 3 }}>{delta.text}</span>}
+            </span>
+          </Tooltip>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       style={{
@@ -137,12 +180,14 @@ function StrategyCard({
   nextNode,
   ranks,
   onSelect,
+  compact,
 }: {
   id: StrategyIdKey;
   strategy: StrategyEntityToday;
   nextNode: string | null;
   ranks: Map<string, number | null>;
   onSelect: (id: StrategyIdKey) => void;
+  compact: boolean;
 }) {
   const meta = META[id];
   const isCash = strategy.state.state === 'cash';
@@ -186,7 +231,7 @@ function StrategyCard({
         </Space>
       }
       extra={
-        isCash ? null : (
+        isCash || compact ? null : (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {strategy.holdings.length} 只
           </Typography.Text>
@@ -222,17 +267,19 @@ function StrategyCard({
           </Col>
         </Row>
         <div style={{ width: '100%' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, marginBottom: 3 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>当前持仓</Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>权重</Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>今日涨跌</Typography.Text>
-            <Tooltip title="持仓权重 × 今日涨跌；各持仓贡献之和等于卡片上的今日收益。">
-              <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>贡献</Typography.Text>
-            </Tooltip>
-            <Tooltip title="节点排名 → 今日排名；↑ 排名提升，↓ 排名下降。">
-              <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>排名变动</Typography.Text>
-            </Tooltip>
-          </div>
+          {!compact && (
+            <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, marginBottom: 3 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>当前持仓</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>权重</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>今日涨跌</Typography.Text>
+              <Tooltip title="持仓权重 × 今日涨跌；各持仓贡献之和等于卡片上的今日收益。">
+                <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>贡献</Typography.Text>
+              </Tooltip>
+              <Tooltip title="节点排名 → 今日排名；↑ 排名提升，↓ 排名下降。">
+                <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>排名变动</Typography.Text>
+              </Tooltip>
+            </div>
+          )}
           {strategy.holdings.length > 0 ? (
             strategy.holdings.map((holding) => (
               <HoldingRow
@@ -241,6 +288,7 @@ function StrategyCard({
                 currentRank={ranks.get(holding.code)}
                 isDefense={isDefense}
                 color={meta.color}
+                compact={compact}
               />
             ))
           ) : (
@@ -292,6 +340,8 @@ export default function StrategyCards({
 }) {
   const order: StrategyIdKey[] = ['core', 'gated', 'defense'];
   const defenseActive = overview.strategies.defense.state.state === 'defense';
+  const screens = Grid.useBreakpoint();
+  const compact = !screens.md;
   return (
     <Row gutter={[16, 16]}>
       {order.map((id) => (
@@ -302,6 +352,7 @@ export default function StrategyCards({
             nextNode={overview.next_node}
             ranks={id === 'defense' && defenseActive ? (defenseRanks ?? ranks ?? new Map()) : (ranks ?? new Map())}
             onSelect={onSelect}
+            compact={compact}
           />
         </Col>
       ))}

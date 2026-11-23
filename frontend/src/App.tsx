@@ -1,5 +1,6 @@
-import { DownOutlined } from '@ant-design/icons';
-import { Dropdown, Layout, Space, Typography } from 'antd';
+import { DownOutlined, MenuOutlined } from '@ant-design/icons';
+import { Button, Divider, Drawer, Dropdown, Grid, Layout, Space, Typography } from 'antd';
+import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import StrategyExecution, { type StrategyView } from './pages/StrategyExecution';
 import EtfDetail from './pages/EtfDetail';
@@ -57,6 +58,40 @@ function HeaderNav() {
   );
 }
 
+function MobileNav({ onNavigate }: { onNavigate: () => void }) {
+  const { pathname } = useLocation();
+  const linkStyle = (active: boolean) => ({
+    display: 'block',
+    padding: '12px 10px',
+    borderRadius: 8,
+    marginBottom: 2,
+    color: active ? '#1677ff' : 'rgba(0,0,0,0.88)',
+    background: active ? '#e6f4ff' : undefined,
+    fontWeight: active ? 600 : 400,
+  });
+  return (
+    <Space direction="vertical" size={2} style={{ width: '100%' }}>
+      <Typography.Text type="secondary" style={{ fontSize: 12, padding: '0 10px' }}>
+        主菜单
+      </Typography.Text>
+      {NAV_ITEMS.map((item) => (
+        <Link key={item.to} to={item.to} onClick={onNavigate} style={linkStyle(item.match(pathname))}>
+          {item.label}
+        </Link>
+      ))}
+      <Divider style={{ margin: '10px 0' }} />
+      <Typography.Text type="secondary" style={{ fontSize: 12, padding: '0 10px' }}>
+        运维
+      </Typography.Text>
+      {OPS_ITEMS.map((item) => (
+        <Link key={item.to} to={item.to} onClick={onNavigate} style={linkStyle(item.match(pathname))}>
+          {item.label}
+        </Link>
+      ))}
+    </Space>
+  );
+}
+
 function StrategyRoute() {
   const { view } = useParams();
   const allowed: StrategyView[] = ['today', 'trades', 'backtest'];
@@ -80,27 +115,45 @@ function LegacyLiveRedirect() {
 }
 
 export default function App() {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
+  const [navOpen, setNavOpen] = useState(false);
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Header
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 24,
+          gap: isMobile ? 8 : 24,
+          padding: isMobile ? '0 12px' : '0 24px',
           background: '#fff',
           borderBottom: '1px solid #f0f0f0',
           whiteSpace: 'nowrap',
         }}
       >
-        <Typography.Title level={4} style={{ margin: 0 }}>
+        <Typography.Title level={4} style={{ margin: 0, fontSize: isMobile ? 18 : undefined }}>
           <Link to="/">Pentad</Link>
         </Typography.Title>
-        <HeaderNav />
-        <Typography.Text type="secondary" ellipsis style={{ flex: 1, minWidth: 0, textAlign: 'right' }}>
-          ETF 日度复盘 · 从零准备数据
-        </Typography.Text>
+        {!isMobile && <HeaderNav />}
+        {!isMobile && (
+          <Typography.Text type="secondary" ellipsis style={{ flex: 1, minWidth: 0, textAlign: 'right' }}>
+            ETF 日度复盘 · 从零准备数据
+          </Typography.Text>
+        )}
+        {isMobile && (
+          <Button
+            type="text"
+            aria-label="打开导航"
+            icon={<MenuOutlined />}
+            onClick={() => setNavOpen(true)}
+            style={{ marginLeft: 'auto', fontSize: 18 }}
+          />
+        )}
       </Header>
-      <Content style={{ padding: 24 }}>
+      <Drawer title="Pentad · 导航" placement="right" width={280} open={navOpen} onClose={() => setNavOpen(false)}>
+        <MobileNav onNavigate={() => setNavOpen(false)} />
+      </Drawer>
+      <Content className="app-content">
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/macro" element={<MacroOverview />} />

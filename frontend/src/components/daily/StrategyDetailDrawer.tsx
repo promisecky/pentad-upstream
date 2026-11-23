@@ -1,4 +1,4 @@
-import { Drawer, Space, Table, Tag, Typography } from 'antd';
+import { Drawer, Grid, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { StrategyEntityHolding, StrategyIdKey, StrategyOverview } from '../../api/types';
 import { useStrategyEvents } from '../../hooks/useDailyPick';
@@ -81,12 +81,13 @@ export default function StrategyDetailDrawer({
   const events = useStrategyEvents(id ?? 'core');
   const strategy = id ? overview.strategies[id] : null;
   const preview = overview.defense_preview;
+  const screens = Grid.useBreakpoint();
 
   return (
     <Drawer
       open={id != null}
       onClose={onClose}
-      width={760}
+      width={screens.md ? 760 : '100%'}
       title={id ? <Space>{LABEL[id]} {stateTag(overview, id)}</Space> : null}
     >
       {id && strategy && (

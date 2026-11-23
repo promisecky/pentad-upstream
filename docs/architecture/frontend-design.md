@@ -35,6 +35,9 @@
 > - 数据：`strategy_*` 由 `ops/strategy_sync.py` 从 `fitted_core_*` / attribution 重建；
 >   `ops/strategy_ledger.py` 再从节点决策生成 `strategy_state_daily` / `strategy_position_daily` /
 >   `strategy_trade_ledger`。`refresh_chain` 每轮最后重建日度账本。
+> - 移动端：`<768px` 顶部导航收进 Drawer；内容区和卡片标题/筛选控件自动换行；宏观三图、
+>   策略对比图使用 compact 高度/滚动图例并隐藏重复轴名；Trades 周/月表切换为周期卡片；
+>   宽表保留表内横向滚动，页面本身不允许横向溢出。断点验证覆盖 360/390/768/1440。
 >
 > 下面第 3 节起的“全局策略栏”是历史方案，保留作为背景；当前实现以上述三条为准。
 

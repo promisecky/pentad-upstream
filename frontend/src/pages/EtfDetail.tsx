@@ -89,7 +89,7 @@ export default function EtfDetail() {
             {meta?.fund_type && <Tag color="blue">{meta.fund_type}</Tag>}
             <Link to="/etfs">← 返回清单</Link>
           </Space>
-          <Descriptions size="small" column={4}>
+          <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }}>
             <Descriptions.Item label="K线区间">
               {meta?.daily_first ? `${meta.daily_first} ~ ${meta.daily_last}` : '—'}
             </Descriptions.Item>

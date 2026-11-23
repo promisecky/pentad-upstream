@@ -113,6 +113,7 @@ frontend/                   React Query hooks -> api/client.ts -> components (re
 - Reuse `src/components/common/format.ts` (`fmtPct`, `fmtSignedPct`, `fmtNum`, `returnColor`) so units stay consistent.
 - The frontend must not recompute strategy state or returns. If a column lacks a field, add it to the API instead of deriving it in the page.
 - `VITE_APP_BASE` supports subpath deployment; `vite.config.ts` proxies `/api` to port 8003.
+- Mobile (`<768px`): the header collapses to a Drawer nav in `App.tsx`; `.app-content` and card heads wrap, card extras stack below titles, and wide tables stay inside their own horizontal scroll containers. Macro/compare charts use compact heights, scroll legends and hidden duplicated axis names; Trades uses period cards instead of the 1000px ledger table; ETF/Jobs stats use 2-column grids. Keep page-level overflow at 0 at 360/390/768/1440.
 - Data maintenance (rebuild nodes / daily records) lives on `/jobs`, not on the strategy pages.
 
 ## Data and refresh
