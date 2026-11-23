@@ -291,7 +291,7 @@ export default function MacroOverview() {
         <Card loading size="small" />
       ) : intraday.error ? (
         <Alert type="error" showIcon message="今日实时广度加载失败" description={String(intraday.error)} />
-      ) : live ? (
+      ) : live && live.points.length > 0 ? (
         <>
           <Row gutter={[16, 12]}>
             <Col xs={12} md={6}>
@@ -350,7 +350,12 @@ export default function MacroOverview() {
           </Typography.Text>
         </>
       ) : (
-        <Empty description="暂无实时广度数据" />
+        <Alert
+          type="info"
+          showIcon
+          message="非交易时段，等待采样"
+          description="今日盘中广度尚无采样点；上方宏观数据仍为上一收盘。交易时段每 60 秒更新，防御触发以收盘事实表为准。"
+        />
       )}
     </Card>
   );
