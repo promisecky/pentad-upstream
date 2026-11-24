@@ -360,11 +360,16 @@ def test_ledger_summary_materialized_matches_live_and_invalidates() -> None:
     live = strategy_ledger._compute_summary(conn, "week")
     assert cached == live
 
-    # 账本变化后签名失效，自动回退实时计算，不会读到旧汇总。
+    # 账本变化后签名失效：本次返回实时结果，并回填物化表供后续请求复用。
     strategy_store.replace_nav(conn, "core", strategy_store.nav(conn, "core")[:-1])
     assert strategy_store.ledger_period_meta(conn, "week")["signature"] != strategy_ledger._period_signature(conn)
+    live = strategy_ledger._compute_summary(conn, "week")
     stale = strategy_ledger.summary(conn, "week")
-    assert stale == strategy_ledger._compute_summary(conn, "week")
+    assert stale == live
+    assert strategy_store.ledger_period_meta(conn, "week")["signature"] == strategy_ledger._period_signature(conn)
+    assert strategy_ledger.summary(conn, "week") == live
+    start = live["periods"][-1]["start"]
+    assert strategy_ledger.summary(conn, "week", start=start) == strategy_ledger._load_materialized(conn, "week", start)
 
 
 def test_ledger_summary_start_filters_periods_without_truncating_them() -> None:

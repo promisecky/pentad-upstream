@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
+import threading
 from datetime import date as date_cls
 from typing import Any
 
@@ -23,6 +25,8 @@ from services.scoring import features
 from services.scoring.core import store as core_store
 
 EPS = 1e-9
+_REFRESH_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 def _next_day(calendar: list[str], day: str) -> str | None:
@@ -808,25 +812,43 @@ def _load_materialized(
     }
 
 
+def _filter_start(data: dict[str, Any], start: str | None) -> dict[str, Any]:
+    if not start:
+        return data
+    return {**data, "periods": [period for period in data["periods"] if period["end"] >= start]}
+
+
 def summary(
     conn: sqlite3.Connection,
     group: str = "week",
     start: str | None = None,
     end: str | None = None,
 ) -> dict[str, Any]:
-    """周/月聚合：优先读收盘后物化的汇总表；签名失效时回退实时计算。"""
+    """周/月聚合：优先读物化汇总；签名失效时重算并回填，避免每次请求都全量重算。"""
     if group not in ("week", "month"):
         raise ValueError("group 只能是 week 或 month")
-    if end is None:
+    if end is not None:
+        return _compute_summary(conn, group, start, end)
+    cached = _load_materialized(conn, group, start)
+    if cached is not None:
+        return cached
+    with _REFRESH_LOCK:
         cached = _load_materialized(conn, group, start)
         if cached is not None:
             return cached
-    return _compute_summary(conn, group, start, end)
+        data = _compute_summary(conn, group)
+        try:
+            materialize_periods(conn, group, data)
+        except Exception:  # 写缓存失败不应阻断本次查询，退回实时结果即可
+            logger.warning("账本汇总物化失败，本次返回实时结果", exc_info=True)
+        return _filter_start(data, start)
 
 
-def materialize_periods(conn: sqlite3.Connection, group: str = "week") -> int:
-    """把当前全历史周/月汇总写入物化表；由每日账本重建调用。"""
-    data = _compute_summary(conn, group)
+def materialize_periods(
+    conn: sqlite3.Connection, group: str = "week", data: dict[str, Any] | None = None
+) -> int:
+    """把当前全历史周/月汇总写入物化表；由每日账本重建或失效读取时调用。"""
+    data = data if data is not None else _compute_summary(conn, group)
     rows = []
     for period in data["periods"]:
         for strategy_id, cell in period["strategies"].items():
