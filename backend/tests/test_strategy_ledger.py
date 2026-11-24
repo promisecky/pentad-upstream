@@ -345,3 +345,39 @@ def test_ledger_weekly_periods_are_calendar_weeks_and_segments_are_switch_trunca
     # 最后一个防御段从最新节点生效日 2024-01-23 开始；段和日度账本同源。
     assert segments[-1]["decision_date"] == "2024-01-16"
     assert segments[-1]["start"] == "2024-01-23"
+
+
+def test_ledger_summary_materialized_matches_live_and_invalidates() -> None:
+    conn = get_conn()
+    _seed(conn)
+    strategy_sync.sync_all(conn)
+
+    meta = strategy_store.ledger_period_meta(conn, "week")
+    assert meta is not None
+    assert meta["signature"] == strategy_ledger._period_signature(conn)
+
+    cached = strategy_ledger.summary(conn, "week")
+    live = strategy_ledger._compute_summary(conn, "week")
+    assert cached == live
+
+    # 账本变化后签名失效，自动回退实时计算，不会读到旧汇总。
+    strategy_store.replace_nav(conn, "core", strategy_store.nav(conn, "core")[:-1])
+    assert strategy_store.ledger_period_meta(conn, "week")["signature"] != strategy_ledger._period_signature(conn)
+    stale = strategy_ledger.summary(conn, "week")
+    assert stale == strategy_ledger._compute_summary(conn, "week")
+
+
+def test_ledger_summary_start_filters_periods_without_truncating_them() -> None:
+    conn = get_conn()
+    _seed(conn)
+    strategy_sync.sync_all(conn)
+
+    full = strategy_ledger.summary(conn, "week")
+    start = full["periods"][-2]["start"]
+    filtered = strategy_ledger.summary(conn, "week", start=start)
+
+    assert filtered["periods"]
+    assert all(period["end"] >= start for period in filtered["periods"])
+    assert filtered["periods"][-1] == full["periods"][-1]
+    # 首周期保留整周，不做首日截断。
+    assert filtered["periods"][0] == full["periods"][-2]

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date as date_cls
 from typing import Any
@@ -351,6 +352,9 @@ def rebuild(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
             "trades": len(result.trades),
             "segments": len(_segments(calendar, decisions, result, nav_rows, as_of)),
         }
+    counts["periods"] = {
+        group: materialize_periods(conn, group) for group in ("week", "month")
+    }
     return counts
 
 
@@ -601,13 +605,13 @@ def _holding_pnl(
     return out
 
 
-def summary(
+def _compute_summary(
     conn: sqlite3.Connection,
     group: str = "week",
     start: str | None = None,
     end: str | None = None,
 ) -> dict[str, Any]:
-    """周/月聚合：完全从日度账本与日度净值派生，不单独生成周度交易。"""
+    """实时聚合：完全从日度账本与日度净值派生，不单独生成周度交易。"""
     if group not in ("week", "month"):
         raise ValueError("group 只能是 week 或 month")
     as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
@@ -619,8 +623,9 @@ def summary(
     prev_by_day = {calendar[index]: calendar[index - 1] for index in range(1, len(calendar))}
     strategies: dict[str, dict[str, dict[str, Any]]] = {}
     for sid in StrategyId:
-        rows = daily(conn, sid.value, start, end_day)
-        nav_rows = strategy_store.nav(conn, sid.value, start, end_day)
+        # start 只做展示过滤，不在周中截断首周期；物化与实时两条路径口径一致。
+        rows = daily(conn, sid.value, None, end_day)
+        nav_rows = strategy_store.nav(conn, sid.value, None, end_day)
         nav_by_day = {str(row["date"])[:10]: row for row in nav_rows}
         buckets: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
@@ -685,7 +690,7 @@ def summary(
                 "sell_count": sum(1 for trade in trades if trade["action"] == "sell"),
                 "turnover": round(sum(abs(float(trade.get("delta_weight") or 0)) for trade in trades) / 2, 6),
             }
-        strategies[sid.value] = periods
+        strategies[sid.value] = _finalize_cells(conn, periods)
 
     keys = sorted({key for periods in strategies.values() for key in periods})
     periods_out = []
@@ -702,4 +707,150 @@ def summary(
                 "strategies": cells,
             }
         )
+    if start:
+        periods_out = [period for period in periods_out if period["end"] >= start]
     return {"group": group, "as_of": as_of, "periods": periods_out}
+
+
+_PERIOD_VERSION = "v1"
+_PAYLOAD_KEYS = ("state_changes", "holdings_start", "holdings_end", "holdings_pnl", "trades")
+
+
+def _name_map(conn: sqlite3.Connection, codes: set[str]) -> dict[str, str]:
+    if not codes:
+        return {}
+    marks = ",".join("?" * len(codes))
+    rows = conn.execute(f"SELECT code, name FROM etfs WHERE code IN ({marks})", sorted(codes))
+    return {str(code): name for code, name in rows}
+
+
+def _with_names(rows: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+    return [{**row, "name": names.get(row["code"])} for row in rows]
+
+
+def _slim_positions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """周/月汇总只需要展示字段；日期/来源留在日度账本接口，避免重复放大载荷。"""
+    return [
+        {"code": row["code"], "name": row.get("name"), "weight": row["weight"], "entry_date": row.get("entry_date")}
+        for row in rows
+    ]
+
+
+def _finalize_cells(conn: sqlite3.Connection, periods: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """按策略一次性补名称并裁剪持仓，避免每个周期单独查一次 etfs。"""
+    codes: set[str] = set()
+    for cell in periods.values():
+        for key in ("trades", "holdings_pnl", "holdings_start", "holdings_end"):
+            codes.update(row["code"] for row in cell[key])
+    names = _name_map(conn, codes)
+    for cell in periods.values():
+        cell["trades"] = _with_names(cell["trades"], names)
+        cell["holdings_pnl"] = _with_names(cell["holdings_pnl"], names)
+        cell["holdings_start"] = _slim_positions(_with_names(cell["holdings_start"], names))
+        cell["holdings_end"] = _slim_positions(_with_names(cell["holdings_end"], names))
+    return periods
+
+
+def _period_signature(conn: sqlite3.Connection) -> str:
+    return f"{_PERIOD_VERSION}:{strategy_store.ledger_signature(conn)}"
+
+
+def _load_materialized(
+    conn: sqlite3.Connection, group: str, start: str | None
+) -> dict[str, Any] | None:
+    meta = strategy_store.ledger_period_meta(conn, group)
+    if not meta or meta["signature"] != _period_signature(conn):
+        return None
+    rows = strategy_store.ledger_period_rows(conn, group, start)
+    if not rows:
+        return None
+    as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    cells_by_key: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        payload = json.loads(row["payload"])
+        cell = {
+            "key": row["period_key"],
+            "label": row["label"],
+            "start": row["start_date"],
+            "end": row["end_date"],
+            "state_start": row["state_start"],
+            "state_end": row["state_end"],
+            "state_changes": payload["state_changes"],
+            "return": row["period_return"],
+            "holdings_start": payload["holdings_start"],
+            "holdings_end": payload["holdings_end"],
+            "holdings_pnl": payload["holdings_pnl"],
+            "contribution_sum": row["contribution_sum"],
+            "contribution_gap": row["contribution_gap"],
+            "trades": payload["trades"],
+            "trade_count": row["trade_count"],
+            "buy_count": row["buy_count"],
+            "sell_count": row["sell_count"],
+            "turnover": row["turnover"],
+        }
+        cells_by_key.setdefault(row["period_key"], {})[row["strategy_id"]] = cell
+    periods_out = []
+    for key in sorted(cells_by_key):
+        cells = cells_by_key[key]
+        periods_out.append(
+            {
+                "key": key,
+                "label": next(iter(cells.values()))["label"],
+                "start": min(cell["start"] for cell in cells.values()),
+                "end": max(cell["end"] for cell in cells.values()),
+                "strategies": cells,
+            }
+        )
+    return {
+        "group": group,
+        "as_of": str(as_of)[:10] if as_of else meta["as_of"],
+        "periods": periods_out,
+    }
+
+
+def summary(
+    conn: sqlite3.Connection,
+    group: str = "week",
+    start: str | None = None,
+    end: str | None = None,
+) -> dict[str, Any]:
+    """周/月聚合：优先读收盘后物化的汇总表；签名失效时回退实时计算。"""
+    if group not in ("week", "month"):
+        raise ValueError("group 只能是 week 或 month")
+    if end is None:
+        cached = _load_materialized(conn, group, start)
+        if cached is not None:
+            return cached
+    return _compute_summary(conn, group, start, end)
+
+
+def materialize_periods(conn: sqlite3.Connection, group: str = "week") -> int:
+    """把当前全历史周/月汇总写入物化表；由每日账本重建调用。"""
+    data = _compute_summary(conn, group)
+    rows = []
+    for period in data["periods"]:
+        for strategy_id, cell in period["strategies"].items():
+            rows.append(
+                {
+                    "strategy_id": strategy_id,
+                    "period_key": period["key"],
+                    "label": period["label"],
+                    "start_date": cell["start"],
+                    "end_date": cell["end"],
+                    "state_start": cell["state_start"],
+                    "state_end": cell["state_end"],
+                    "period_return": cell["return"],
+                    "contribution_sum": cell["contribution_sum"],
+                    "contribution_gap": cell["contribution_gap"],
+                    "trade_count": cell["trade_count"],
+                    "buy_count": cell["buy_count"],
+                    "sell_count": cell["sell_count"],
+                    "turnover": cell["turnover"],
+                    "payload": json.dumps(
+                        {key: cell[key] for key in _PAYLOAD_KEYS},
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                }
+            )
+    return strategy_store.replace_ledger_periods(conn, group, rows, _period_signature(conn), data["as_of"])

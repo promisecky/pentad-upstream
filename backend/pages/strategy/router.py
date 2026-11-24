@@ -43,14 +43,6 @@ def _enrich(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> list[dict[s
     return [{**r, "name": names.get(r["code"])} for r in rows]
 
 
-def _slim_positions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """周/月汇总只需要展示字段；日期/来源留在日度账本接口，避免重复放大载荷。"""
-    return [
-        {"code": row["code"], "name": row.get("name"), "weight": row["weight"], "entry_date": row.get("entry_date")}
-        for row in rows
-    ]
-
-
 def _enrich_defense(conn: sqlite3.Connection, signal_date: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """防御持仓补齐 factor_defense_daily 的原始指标，页面不需要再读静态 JSON。"""
     metrics = {r["code"]: r for r in analytics_repo.list_defense(conn, signal_date)}
@@ -854,17 +846,6 @@ def ledger_summary(
         data = strategy_ledger.summary(conn, group=group, start=start, end=end)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    for period in data["periods"]:
-        period["strategies"] = {
-            sid: {
-                **cell,
-                "trades": _enrich(conn, cell["trades"]),
-                "holdings_start": _slim_positions(_enrich(conn, cell["holdings_start"])),
-                "holdings_end": _slim_positions(_enrich(conn, cell["holdings_end"])),
-                "holdings_pnl": _enrich(conn, cell.get("holdings_pnl", [])),
-            }
-            for sid, cell in period["strategies"].items()
-        }
     return data
 
 

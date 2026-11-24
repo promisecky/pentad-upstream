@@ -1,8 +1,9 @@
-"""L3 策略实体表：排名、状态、持仓、交易、净值。"""
+"""L3 策略实体表：排名、状态、持仓、交易、净值、周/月汇总。"""
 
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 SCHEMA = """
@@ -106,6 +107,34 @@ CREATE TABLE IF NOT EXISTS strategy_trade_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_strategy_trade_ledger_lookup
     ON strategy_trade_ledger (strategy_id, trade_date);
+CREATE TABLE IF NOT EXISTS strategy_ledger_period (
+    strategy_id TEXT NOT NULL,
+    group_name TEXT NOT NULL,
+    period_key TEXT NOT NULL,
+    label TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    state_start TEXT,
+    state_end TEXT,
+    period_return REAL,
+    contribution_sum REAL,
+    contribution_gap REAL,
+    trade_count INTEGER NOT NULL,
+    buy_count INTEGER NOT NULL,
+    sell_count INTEGER NOT NULL,
+    turnover REAL,
+    payload TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    PRIMARY KEY (strategy_id, group_name, period_key)
+);
+CREATE INDEX IF NOT EXISTS idx_strategy_ledger_period_lookup
+    ON strategy_ledger_period (group_name, end_date);
+CREATE TABLE IF NOT EXISTS strategy_ledger_period_meta (
+    group_name TEXT PRIMARY KEY,
+    signature TEXT NOT NULL,
+    as_of TEXT,
+    generated_at TEXT NOT NULL
+);
 """
 
 
@@ -502,6 +531,7 @@ def delete_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
             "strategy_trade_ledger",
         ):
             conn.execute(f"DELETE FROM {table} WHERE strategy_id=?", (strategy_id,))
+        delete_ledger_periods(conn, strategy_id)
 
 
 def delete_all(conn: sqlite3.Connection) -> None:
@@ -518,3 +548,99 @@ def delete_all(conn: sqlite3.Connection) -> None:
             "strategy_trade_ledger",
         ):
             conn.execute(f"DELETE FROM {table}")
+        delete_ledger_periods(conn)
+
+
+def ledger_signature(conn: sqlite3.Connection) -> str:
+    """账本内容指纹：日度表任一策略发生变化都会换签名，用于周/月汇总失效。"""
+    def part(table: str, date_col: str, sum_col: str | None) -> str:
+        extra = f", ROUND(SUM({sum_col}), 6)" if sum_col else ""
+        rows = conn.execute(
+            f"SELECT strategy_id, MAX({date_col}), COUNT(*){extra} FROM {table} "
+            "GROUP BY strategy_id ORDER BY strategy_id"
+        )
+        return ";".join(":".join(str(value) for value in row) for row in rows)
+
+    return "|".join(
+        (
+            part("strategy_nav", "date", "nav"),
+            part("strategy_position_daily", "date", "weight"),
+            part("strategy_trade_ledger", "trade_date", "delta_weight"),
+            part("strategy_state_daily", "date", None),
+        )
+    )
+
+
+def replace_ledger_periods(
+    conn: sqlite3.Connection,
+    group: str,
+    rows: list[dict[str, Any]],
+    signature: str,
+    as_of: str | None,
+) -> int:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with conn:
+        conn.execute("DELETE FROM strategy_ledger_period WHERE group_name=?", (group,))
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_ledger_period "
+            "(strategy_id, group_name, period_key, label, start_date, end_date, state_start, state_end, "
+            "period_return, contribution_sum, contribution_gap, trade_count, buy_count, sell_count, "
+            "turnover, payload, generated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    row["strategy_id"],
+                    group,
+                    row["period_key"],
+                    row["label"],
+                    row["start_date"],
+                    row["end_date"],
+                    row.get("state_start"),
+                    row.get("state_end"),
+                    row.get("period_return"),
+                    row.get("contribution_sum"),
+                    row.get("contribution_gap"),
+                    row["trade_count"],
+                    row["buy_count"],
+                    row["sell_count"],
+                    row.get("turnover"),
+                    row["payload"],
+                    now,
+                )
+                for row in rows
+            ],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO strategy_ledger_period_meta (group_name, signature, as_of, generated_at) "
+            "VALUES (?, ?, ?, ?)",
+            (group, signature, as_of, now),
+        )
+    return len(rows)
+
+
+def ledger_period_rows(
+    conn: sqlite3.Connection, group: str, start: str | None = None
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM strategy_ledger_period WHERE group_name=?"
+    params: list[Any] = [group]
+    if start:
+        sql += " AND end_date>=?"
+        params.append(start)
+    sql += " ORDER BY period_key, strategy_id"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
+def ledger_period_meta(conn: sqlite3.Connection, group: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT group_name, signature, as_of, generated_at FROM strategy_ledger_period_meta WHERE group_name=?",
+        (group,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_ledger_periods(conn: sqlite3.Connection, strategy_id: str | None = None) -> None:
+    with conn:
+        if strategy_id is None:
+            conn.execute("DELETE FROM strategy_ledger_period")
+        else:
+            conn.execute("DELETE FROM strategy_ledger_period WHERE strategy_id=?", (strategy_id,))
+        conn.execute("DELETE FROM strategy_ledger_period_meta")

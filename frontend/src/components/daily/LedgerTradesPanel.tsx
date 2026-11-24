@@ -14,6 +14,7 @@ import { useStrategyLedger, useStrategyLedgerSummary } from '../../hooks/useDail
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
 
 type Filter = 'all' | StrategyIdKey;
+type Range = '3y' | '5y' | 'all';
 
 const STRATEGY_LABEL: Record<StrategyIdKey, string> = {
   core: '原始策略',
@@ -610,13 +611,21 @@ export default function LedgerTradesPanel() {
   const raw = params.get('strategy');
   const filter: Filter = raw === 'core' || raw === 'gated' || raw === 'defense' ? raw : 'all';
   const group = params.get('group') === 'month' ? 'month' : 'week';
+  const rangeParam = params.get('range');
+  const range: Range = rangeParam === '5y' || rangeParam === 'all' ? rangeParam : '3y';
   // 单策略明细默认最近 3 年；更早历史用「执行明细」按节点回看，避免一次拉 6MB+。
   const ledgerStart = useMemo(() => {
     const start = new Date();
     start.setFullYear(start.getFullYear() - 3);
     return start.toISOString().slice(0, 10);
   }, []);
-  const summary = useStrategyLedgerSummary(group, undefined, undefined, filter === 'all');
+  const summaryStart = useMemo(() => {
+    if (range === 'all') return undefined;
+    const start = new Date();
+    start.setFullYear(start.getFullYear() - (range === '5y' ? 5 : 3));
+    return start.toISOString().slice(0, 10);
+  }, [range]);
+  const summary = useStrategyLedgerSummary(group, summaryStart, undefined, filter === 'all');
   const single = useStrategyLedger(
     filter === 'all' ? 'core' : filter,
     ledgerStart,
@@ -633,6 +642,12 @@ export default function LedgerTradesPanel() {
   const setGroup = (next: 'week' | 'month') => {
     const nextParams = new URLSearchParams(params);
     nextParams.set('group', next);
+    setParams(nextParams, { replace: true });
+  };
+  const setRange = (next: Range) => {
+    const nextParams = new URLSearchParams(params);
+    if (next === '3y') nextParams.delete('range');
+    else nextParams.set('range', next);
     setParams(nextParams, { replace: true });
   };
 
@@ -678,6 +693,18 @@ export default function LedgerTradesPanel() {
               ]}
             />
           )}
+          {filter === 'all' && (
+            <Segmented
+              size="small"
+              value={range}
+              onChange={(value) => setRange(value as Range)}
+              options={[
+                { label: '近3年', value: '3y' },
+                { label: '近5年', value: '5y' },
+                { label: '全部', value: 'all' },
+              ]}
+            />
+          )}
           {filter !== 'all' && <Tag color="blue">决策段</Tag>}
         </Space>
       }
@@ -688,7 +715,7 @@ export default function LedgerTradesPanel() {
         <SegmentTable segments={single.data?.segments ?? []} days={single.data?.days ?? []} />
       )}
       <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-        周/月 = 自然周/自然月；单策略 = 决策段（默认最近 3 年，防御触发日收盘截断旧段，次一交易日开始新段）。
+        周/月 = 自然周/自然月（三策略默认最近 3 年，可切换 5 年或全部历史）；单策略 = 决策段（默认最近 3 年，防御触发日收盘截断旧段，次一交易日开始新段）。
         成交统一按决策日收盘再平衡（卖出和买入同一收盘，不做日内往返）；展开行可核对每日持仓与每一笔买卖，
         本段净值涨跌幅按官方日净值复利。
       </Typography.Text>
