@@ -507,6 +507,38 @@ def _period_return(rows: list[dict[str, Any]]) -> float | None:
     return round(value - 1, 8)
 
 
+def _period_ledger_return(
+    bucket: list[dict[str, Any]],
+    prev_by_day: dict[str, str],
+    prices: dict[tuple[str, str], float],
+) -> float | None:
+    """周/月收益：按日度账本的实际持仓权重逐日复利，和 holdings_pnl 同源。
+
+    不能直接用 strategy_nav：defense 的官方 nav 是迁移回测曲线，可能和
+    日度账本的持仓/交易不是同一策略；同一张周/月卡里会出现收益与贡献串台。
+    """
+    value = 1.0
+    seen = 0
+    for row in bucket:
+        day = str(row["date"])[:10]
+        prev_day = prev_by_day.get(day)
+        if not prev_day:
+            continue
+        daily = 0.0
+        for position in row.get("positions_start", []):
+            weight = float(position.get("weight") or 0)
+            if weight <= EPS:
+                continue
+            close = prices.get((position["code"], day))
+            prev_close = prices.get((position["code"], prev_day))
+            if close is None or prev_close in (None, 0):
+                continue
+            daily += weight * (float(close) / float(prev_close) - 1)
+        value *= 1 + daily
+        seen += 1
+    return round(value - 1, 8) if seen else None
+
+
 def _period_prices(
     conn: sqlite3.Connection,
     codes: set[str],
@@ -605,6 +637,29 @@ def _holding_pnl(
                 "contribution": round(float(item["contribution"]), 8),
             }
         )
+    # 期末最后一天收盘新买入（如周五收盘防御触发）：本期没有持有天数，
+    # 但期末持仓里已经出现；补一行 0 贡献，避免“期末持仓有、盈亏列表没有”的错觉。
+    last_day = str(last_row["date"])[:10]
+    end_positions = {str(p["code"]): p for p in last_row.get("positions", [])}
+    for code in sorted(end_held - set(stats)):
+        position = end_positions.get(code)
+        if not position:
+            continue
+        price = prices.get((code, last_day))
+        out.append(
+            {
+                "code": code,
+                "weight": round(float(position.get("weight") or 0), 6),
+                "days": 0,
+                "status": "bought",
+                "start_date": last_day,
+                "start_price": price,
+                "end_date": last_day,
+                "end_price": price,
+                "return": 0.0,
+                "contribution": 0.0,
+            }
+        )
     out.sort(key=lambda row: (-(float(row["contribution"] or 0)), -float(row["weight"] or 0), row["code"]))
     return out
 
@@ -629,8 +684,7 @@ def _compute_summary(
     for sid in StrategyId:
         # start 只做展示过滤，不在周中截断首周期；物化与实时两条路径口径一致。
         rows = daily(conn, sid.value, None, end_day)
-        nav_rows = strategy_store.nav(conn, sid.value, None, end_day)
-        nav_by_day = {str(row["date"])[:10]: row for row in nav_rows}
+        strategy_events = strategy_store.events(conn, sid.value, None, end_day)
         buckets: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             key = _period_key(row["date"], group)
@@ -658,6 +712,31 @@ def _compute_summary(
                         }
                     )
                 previous_state = state
+            # 周中触发/恢复没有当天的 state 行；把事件也并入 state_changes，
+            # 否则期末持仓已经切到防御，卡片却看不到触发。
+            existing_changes = {(row["date"], row["state"]) for row in state_changes}
+            for event in strategy_events:
+                event_date = str(event["event_date"])[:10]
+                if not (first["date"] <= event_date <= last["date"]):
+                    continue
+                change_key = (event_date, str(event.get("to_state")))
+                if change_key in existing_changes:
+                    continue
+                state_changes.append(
+                    {
+                        "date": event_date,
+                        "state": event.get("to_state"),
+                        "reason": event.get("event_type"),
+                        "decision_date": event_date,
+                    }
+                )
+                existing_changes.add(change_key)
+            state_changes.sort(key=lambda row: (row["date"], row.get("decision_date") or row["date"]))
+            # 期末状态取“最后一天收盘决策后”的状态，和 holdings_end 的收盘后余额一致。
+            state_end = last.get("state")
+            for change in state_changes:
+                if change["date"] == last["date"]:
+                    state_end = change["state"]
             trades = [trade for row in bucket for trade in row.get("trades", [])]
             codes = {
                 p["code"]
@@ -666,7 +745,7 @@ def _compute_summary(
             } | {trade["code"] for trade in trades}
             price_start = prev_by_day.get(first["date"], first["date"])
             prices = _period_prices(conn, codes, price_start, last["date"])
-            period_return = _period_return([nav_by_day.get(row["date"], {}) for row in bucket])
+            period_return = _period_ledger_return(bucket, prev_by_day, prices)
             holdings_pnl = _holding_pnl(bucket, prev_by_day, prices)
             contribution_sum = round(
                 sum(float(row["contribution"] or 0) for row in holdings_pnl),
@@ -678,7 +757,7 @@ def _compute_summary(
                 "start": first["date"],
                 "end": last["date"],
                 "state_start": first.get("state"),
-                "state_end": last.get("state"),
+                "state_end": state_end,
                 "state_changes": state_changes,
                 "return": period_return,
                 "holdings_start": first.get("positions", []),
@@ -716,7 +795,7 @@ def _compute_summary(
     return {"group": group, "as_of": as_of, "periods": periods_out}
 
 
-_PERIOD_VERSION = "v1"
+_PERIOD_VERSION = "v5"
 _PAYLOAD_KEYS = ("state_changes", "holdings_start", "holdings_end", "holdings_pnl", "trades")
 
 

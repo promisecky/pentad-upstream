@@ -3,9 +3,10 @@
 策略页只读 L3；本模块负责让 L3 与 legacy 引擎保持同口径：
 - core：5 日节点持仓、交易、状态；节点收盘同时完成卖出和买入；
 - gated：core + MA250 门控，现金节点也落库（不能因为没有持仓就消失）；
-- defense：历史节点来自迁移快照，最新防御篮子由防御预览单独展示，不混入持仓；
+- defense：由 `defense_live.rebuild` 按 fact_macro_daily.risk_condition 日度生成，
+  周中触发锁到下一节点；防御篮子按 ≤ 决策日的数据计算（含 MA60 水下过滤）。
 - nav：core/gated 用 attribution 的日收益按“先记净值、再应用次日收益”复利；
-  defense 用迁移曲线并归一到 1.0。nav 仍是历史回测口径，成交明细是决策日收盘口径。所有日期统一为 YYYY-MM-DD。
+  defense 用 live 日度持仓复利。成交明细是决策日收盘口径。所有日期统一为 YYYY-MM-DD。
 
 这样 `fitted_core_*` 是原始事实源，`strategy_*` 是读模型；两者由同一节点链生成，
 不会出现今日页 5 只、交易记录页 3 只的情况。
@@ -13,20 +14,15 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from pathlib import Path
 from typing import Any
 
 from data.store import analytics_repo
 from data.store.database import get_conn
-from ops import analytics_backfill, strategy_backfill, strategy_ledger
+from ops import analytics_backfill, defense_live, strategy_backfill, strategy_ledger
 from pages.daily.review import attribution
 from services import strategy_store
 from services.scoring.core import store as core_store
-
-SEED = Path(__file__).resolve().parents[1] / "seed"
-DEFENSE_CURVE_PATH = SEED / "legacy_defense_curve.json"
 
 
 def _price(conn: sqlite3.Connection, code: str, day: str | None, field: str = "close") -> float | None:
@@ -90,16 +86,6 @@ def _nav_from_attribution(attr: dict[str, Any]) -> tuple[list[dict[str, Any]], l
             if point.get("gate") == "above":
                 nav_gated *= 1 + float(daily)
     return _with_metrics(core), _with_metrics(gated)
-
-
-def _nav_from_defense_curve() -> list[dict[str, Any]]:
-    if not DEFENSE_CURVE_PATH.is_file():
-        return []
-    points = json.loads(DEFENSE_CURVE_PATH.read_text(encoding="utf-8"))
-    if not points:
-        return []
-    base = float(points[0]["nav"])
-    return _with_metrics([{"date": p["date"], "nav": float(p["nav"]) / base} for p in points])
 
 
 def _picks_by_day(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
@@ -295,10 +281,10 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
 
 
 def _sync_defense_normal(conn: sqlite3.Connection) -> int:
-    """防御 normal 段按定义沿用原始：用 core 的持仓/交易覆盖迁移种子。
+    """防御 normal 段按定义沿用原始：用 core 的持仓/交易覆盖 live normal 节点。
 
     这样交易记录对照表里“原始”和“策略+防御（正常）”不会出现同一天同持仓却不同收益；
-    防御 active 节点仍保留迁移快照的防御篮子/指标。
+    防御 active 节点保留 defense_live 计算的点时篮子/指标。
     """
     dates = [
         str(row["date"])[:10]
@@ -339,7 +325,7 @@ def _sync_defense_normal(conn: sqlite3.Connection) -> int:
 
 
 def sync_all(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """全量重建 L3。先跑迁移（defense），再用 legacy 节点覆盖 core/gated。"""
+    """全量重建 L3：core/gated 走 legacy 节点，defense 走 live 日度状态机。"""
     conn = conn or get_conn()
     for ensure in (core_store.ensure_schema, analytics_repo.ensure_schema, strategy_store.ensure_schema):
         ensure(conn)
@@ -352,15 +338,16 @@ def sync_all(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
 
     attr = attribution.build(conn)
     core_nav, gated_nav = _nav_from_attribution(attr)
-    defense_nav = _nav_from_defense_curve()
 
     counts = _sync_core_gated(conn, attr)
+    # 先写 core/gated 排名，再由 live defense 覆盖 defense 排名。
+    strategy_backfill.backfill_rankings(conn)
+    live = defense_live.rebuild(conn)
+    # defense normal 节点按定义沿用 core 的持仓/交易；defense active 节点保留 live 篮子。
     counts["defense_normal_nodes"] = _sync_defense_normal(conn)
-    # delete_strategy 会连同 nav/ranking 一起清掉；必须在它之后写净值，再重建排名。
+    # delete_strategy 会连同 nav/ranking 一起清掉；必须在它之后写净值。
     strategy_store.replace_nav(conn, "core", core_nav)
     strategy_store.replace_nav(conn, "gated", gated_nav)
-    strategy_store.replace_nav(conn, "defense", defense_nav)
-    strategy_backfill.backfill_rankings(conn)
     # 日度账本最后重建：它读的是已落库的节点状态/持仓/交易/净值。
     counts["ledger"] = strategy_ledger.rebuild(conn)
     counts.update(
@@ -368,7 +355,8 @@ def sync_all(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
             "macro_rows": int(macro.get("rows") or 0),
             "core_nav": len(core_nav),
             "gated_nav": len(gated_nav),
-            "defense_nav": len(defense_nav),
+            "defense_nav": int(live.get("nav") or 0),
+            "defense_live": live,
         }
     )
     return counts

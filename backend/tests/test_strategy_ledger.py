@@ -195,6 +195,62 @@ def test_ledger_weekly_summary_aggregates_all_strategies_from_daily_rows() -> No
     assert pnl["510500"]["return"] == pytest.approx(-0.05)
 
 
+def test_holding_pnl_includes_last_day_bought_with_zero_contribution() -> None:
+    bucket = [
+        {
+            "date": "2024-01-02",
+            "positions_start": [{"code": "A", "weight": 1.0}],
+            "positions": [{"code": "A", "weight": 1.0}],
+            "trades": [],
+        },
+        {
+            "date": "2024-01-03",
+            "positions_start": [{"code": "A", "weight": 1.0}],
+            "positions": [{"code": "A", "weight": 0.4}, {"code": "D", "weight": 0.6}],
+            "trades": [{"code": "D", "action": "buy"}],
+        },
+    ]
+    prev = {"2024-01-02": "2024-01-01", "2024-01-03": "2024-01-02"}
+    prices = {
+        ("A", "2024-01-01"): 1.0,
+        ("A", "2024-01-02"): 1.1,
+        ("A", "2024-01-03"): 1.2,
+        ("D", "2024-01-02"): 1.0,
+        ("D", "2024-01-03"): 1.0,
+    }
+    rows = strategy_ledger._holding_pnl(bucket, prev, prices)
+    d = next(row for row in rows if row["code"] == "D")
+    assert d["days"] == 0
+    assert d["status"] == "bought"
+    assert d["contribution"] == 0.0
+    assert d["return"] == 0.0
+
+
+def test_ledger_weekly_return_uses_daily_positions_not_legacy_nav() -> None:
+    """周/月收益必须和卡片里的日度持仓/贡献同源，不能用 legacy strategy_nav 串台。"""
+    conn = get_conn()
+    _seed(conn)
+    strategy_sync.sync_all(conn)
+
+    # 故意让 nav 与日度持仓不一致：如果周收益仍读 nav，这里会得到 0，而不是持仓收益。
+    for sid in ("core", "gated", "defense"):
+        strategy_store.replace_nav(
+            conn,
+            sid,
+            [{"date": day, "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0} for day in DAYS],
+        )
+
+    data = strategy_ledger._compute_summary(conn, "week")
+    period = next(p for p in data["periods"] if p["start"] == "2024-01-09")
+    core = period["strategies"]["core"]
+    # 510300 +10% / 510500 -5%，各 50% → 2.5%。
+    assert core["return"] == pytest.approx(0.025, abs=1e-8)
+    assert core["return"] == pytest.approx(core["contribution_sum"], abs=1e-8)
+    defense = period["strategies"]["defense"]
+    if defense["holdings_pnl"]:
+        assert defense["return"] == pytest.approx(defense["contribution_sum"], abs=1e-8)
+
+
 def test_overview_exposes_daily_position_and_action() -> None:
     conn = get_conn()
     _seed(conn)
@@ -329,6 +385,10 @@ def test_midweek_defense_trigger_truncates_core_and_does_not_duplicate_next_node
     assert strategy_store.trade_ledger(conn, "defense", days[4], days[4]) == []
     sells = [t for t in strategy_store.trade_ledger(conn, "defense", days[2], days[2]) if t["action"] == "sell"]
     assert {t["code"] for t in sells} == {"A", "B"}
+    summary = router.ledger_summary("week")
+    week = next(p for p in summary["periods"] if p["start"] <= days[2] <= p["end"])
+    changes = week["strategies"]["defense"]["state_changes"]
+    assert any(row["date"] == days[2] and row["state"] == "defense" for row in changes)
 
 
 def test_ledger_weekly_periods_are_calendar_weeks_and_segments_are_switch_truncated() -> None:

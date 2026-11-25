@@ -89,6 +89,7 @@ function CoreFactorContent() {
               <Typography.Text>· 60 日下跌捕获 &lt; 1：跌的时候要比沪深300 少跌</Typography.Text>
               <Typography.Text>· 60 日 Beta &lt; 1：不能比宽基更敏感</Typography.Text>
               <Typography.Text>· 最新成交额 ≥ 5000 万：要有可交易流动性（当前取最新日，不是 20 日均额）</Typography.Text>
+              <Typography.Text>· 决策日收盘 ≥ 自身 MA60：跌破（水下）不入选；评分仍用全池</Typography.Text>
               <Typography.Text>· 排除 QDII/港股/海外/商品/黄金/债券；宽基不按名字排除</Typography.Text>
             </Space>
           </Col>

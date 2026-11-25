@@ -231,6 +231,7 @@ export interface DefensePick {
   vol: number;
   dd120: number;
   amount_yi: number;
+  ma60_ok?: boolean;
 }
 
 export interface DefenseScoreParts {
@@ -258,6 +259,7 @@ export interface DefenseCandidate {
   corr_max: number;
   selected: boolean;
   status: string;
+  ma60_ok?: boolean;
 }
 
 export interface DefenseBasket {
@@ -273,6 +275,8 @@ export interface DefenseBasket {
   treasury: { code: string; name: string; weight: number };
   picks: DefensePick[];
   candidate_count: number;
+  ma60_filter?: boolean;
+  ma60_above?: number;
   ranking: DefenseCandidate[];
   note: string;
   reason?: string;

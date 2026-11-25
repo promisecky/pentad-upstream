@@ -16,7 +16,7 @@
   - 日度实际持仓：`strategy_position_daily`
   - 原子成交：`strategy_trade_ledger`
 - 页面不得自行重算策略；只读 API/实体。
-- 周/月交易与收益只能从 `strategy_*_daily` / 原子成交 / 日度净值聚合，不得再写一套周度交易事实。
+- 周/月交易与收益只能从 `strategy_*_daily` 的日度持仓 / 原子成交聚合，不得再写一套周度交易事实；周/月收益按日度持仓逐日复利，不读官方 `strategy_nav`（官方净值只用于 Backtest/Compare）。
 
 ## 分层
 

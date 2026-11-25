@@ -1,0 +1,115 @@
+"""Live defense state machine: midweek trigger, lock to node, recover at node."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+from data.store.database import get_conn
+from ops import defense_live
+from services import strategy_store
+from services.scoring.core import store as core_store
+
+
+def _basket(conn: sqlite3.Connection, day: str) -> tuple[dict[str, float], dict]:
+    return {"D": 0.4, "T": 0.6}, {"ranking": []}
+
+
+def _seed(conn: sqlite3.Connection) -> None:
+    from data.store import analytics_repo
+
+    core_store.ensure_schema(conn)
+    strategy_store.ensure_schema(conn)
+    analytics_repo.ensure_schema(conn)
+    days = [f"2024-01-{day:02d}" for day in range(2, 19)]
+    # Only weekdays; Jan 2..18 2024 has weekends 6/7, 13/14.
+    days = [day for day in days if date.fromisoformat(day).weekday() < 5]
+    with conn:
+        conn.executemany("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", [(day,) for day in days])
+        for code, base, drift in (("A", 1.0, 0.01), ("B", 1.0, 0.005), ("D", 1.0, 0.002), ("T", 1.0, 0.0005)):
+            bars = [
+                (day, code, base * (1 + drift) ** i, base * (1 + drift) ** i, 1_000_000)
+                for i, day in enumerate(days)
+            ]
+            conn.executemany(
+                "INSERT OR REPLACE INTO etf_daily (date, code, open, close, volume) VALUES (?, ?, ?, ?, ?)",
+                bars,
+            )
+        conn.executemany(
+            "INSERT OR REPLACE INTO fact_macro_daily "
+            "(signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, breadth_threshold, risk_condition) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (day, 4000.0, 3900.0, 1 if day in ("2024-01-09", "2024-01-10", "2024-01-11") else 0,
+                 0.20 if day in ("2024-01-09", "2024-01-10", "2024-01-11") else 0.50, 0.30,
+                 1 if day in ("2024-01-09", "2024-01-10", "2024-01-11") else 0)
+                for day in days
+            ],
+        )
+    for day, next_day in (("2024-01-02", "2024-01-09"), ("2024-01-09", "2024-01-16"), ("2024-01-16", "2024-01-23")):
+        core_store.replace_node(
+            conn,
+            {
+                "signal_date": day,
+                "next_rebalance": next_day,
+                "generated_at": "2024-01-01 00:00:00",
+                "rule_version": "core8-v1",
+                "scored": 2,
+                "min_aum_yi": 2.0,
+            },
+            [
+                {
+                    "code": "A",
+                    "name": "A",
+                    "core_rank": 1,
+                    "core_score": 1.0,
+                    "held": True,
+                    "action": "buy",
+                    "pre_rank": 1,
+                },
+                {
+                    "code": "B",
+                    "name": "B",
+                    "core_rank": 2,
+                    "core_score": 0.9,
+                    "held": True,
+                    "action": "buy",
+                    "pre_rank": 2,
+                },
+            ],
+        )
+
+
+def test_live_defense_midweek_trigger_locks_to_node_and_recovers() -> None:
+    conn = get_conn()
+    _seed(conn)
+
+    data = defense_live.build(
+        conn,
+        start="2024-01-02",
+        end="2024-01-18",
+        basket_fn=_basket,
+    )
+
+    triggers = [e for e in data["events"] if e["event_type"] == "defense_trigger"]
+    recovers = [e for e in data["events"] if e["event_type"] == "defense_recover"]
+    assert [(e["event_date"], e["node_date"]) for e in triggers] == [("2024-01-09", "2024-01-09")]
+    assert [(e["event_date"], e["node_date"]) for e in recovers] == [("2024-01-16", "2024-01-16")]
+
+    states = {row["date"]: row["state"] for row in data["states"]}
+    assert states["2024-01-09"] == "defense"
+    assert states["2024-01-16"] == "normal"
+
+    decisions = {row["date"]: row for row in data["decisions"]}
+    assert decisions["2024-01-09"]["state"] == "defense"
+    assert decisions["2024-01-09"]["target"] == {"D": 0.4, "T": 0.6}
+    assert decisions["2024-01-16"]["state"] == "normal"
+    assert decisions["2024-01-16"]["target"] == {"A": 0.5, "B": 0.5}
+
+    # 决策日收盘切换：01-09 收盘后是防御，01-16 收盘后回到 core；次日生效口径由 nav/ledger 承担。
+    assert {row["code"] for row in data["ledger_positions"]["2024-01-10"]} == {"D", "T"}
+    assert {row["code"] for row in data["ledger_positions"]["2024-01-16"]} == {"A", "B"}
+    nav = {row["date"]: row for row in data["nav"]}
+    assert nav["2024-01-02"]["daily_return"] is None
+    assert nav["2024-01-10"]["daily_return"] is not None
+    assert nav["2024-01-16"]["daily_return"] is not None

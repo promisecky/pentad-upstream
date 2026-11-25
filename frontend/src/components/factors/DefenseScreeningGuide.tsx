@@ -8,6 +8,7 @@ const HARD_FLOORS = [
   ['下跌捕获', '< 1；下跌日平均跌幅小于沪深300'],
   ['Beta', '< 1；对沪深300的敏感度低于宽基'],
   ['流动性', '最新交易日成交额 ≥ 5000 万（当前代码取最新日，不是 20 日均额）'],
+  ['MA60', '决策日收盘价 ≥ 自身 MA60；跌破（水下）不入选，评分仍用全池'],
   ['品种排除', '排除 QDII/港股/海外/商品/黄金/债券；宽基不按名字排除'],
 ];
 
@@ -38,11 +39,22 @@ function CurrentExample({ data, loading, error }: { data?: DefenseBasket; loadin
     { title: '防御分', dataIndex: 'score', width: 78, align: 'right', render: (v: number) => fmtNum(v, 3) },
     { title: '下跌捕获', dataIndex: 'down_capture', width: 84, align: 'right', render: (v: number) => fmtNum(v, 3) },
     { title: 'Beta', dataIndex: 'beta', width: 70, align: 'right', render: (v: number) => fmtNum(v, 2) },
+    {
+      title: 'MA60',
+      dataIndex: 'ma60_ok',
+      width: 70,
+      render: (v: boolean) => (v ? <Tag color="green">水上</Tag> : <Tag color="red">水下</Tag>),
+    },
     { title: '最大相关', dataIndex: 'corr_max', width: 82, align: 'right', render: (v: number) => fmtNum(v, 2) },
     {
       title: '结果',
       width: 100,
-      render: (_, row) => (row.selected ? <Tag color="green">入选</Tag> : <Tag>{row.status}</Tag>),
+      render: (_, row) =>
+        row.selected ? (
+          <Tag color="green">入选</Tag>
+        ) : (
+          <Tag color={row.status === 'MA60 水下' ? 'red' : 'default'}>{row.status}</Tag>
+        ),
     },
   ];
 
@@ -75,11 +87,11 @@ function CurrentExample({ data, loading, error }: { data?: DefenseBasket; loadin
         columns={columns}
         dataSource={data.ranking.slice(0, 5)}
         pagination={false}
-        scroll={{ x: 680 }}
+        scroll={{ x: 760 }}
         locale={{ emptyText: '暂无防御候选' }}
       />
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-        相关性按 120 日收益的绝对相关性计算；与已选标的相关性 &gt; {data.corr_cap} 会跳过，
+        相关性按 120 日收益的绝对相关性计算；MA60 水下先跳过，与已选标的相关性 &gt; {data.corr_cap} 再跳过，
         所以最终 top3 不一定是防御分前三名。当前防御期权益总仓位 {fmtPct(data.equity_weight, 0)}，其余为国债。
       </Typography.Text>
     </Space>
@@ -160,8 +172,9 @@ export default function DefenseScreeningGuide({
       <Card size="small" title="第四步：相关性去重，取 top3">
         <Space direction="vertical" size={4}>
           <Typography.Text>· 按防御分从高到低遍历候选。</Typography.Text>
+          <Typography.Text>· MA60 水下的候选跳过；评分仍用全池，不改变其他标的的分数。</Typography.Text>
           <Typography.Text>· 与已选标的的 120 日绝对相关性 &gt; 0.80 就跳过。</Typography.Text>
-          <Typography.Text>· 最多选 3 只；所以会出现“分数更高但因高相关被跳过”的情况。</Typography.Text>
+          <Typography.Text>· 最多选 3 只；所以会出现“分数更高但因 MA60 水下或高相关被跳过”的情况。</Typography.Text>
           <Typography.Text type="secondary">
             目的不是选三只分数最高的，而是选三只“抗跌逻辑不完全重复”的。
           </Typography.Text>
@@ -187,7 +200,7 @@ export default function DefenseScreeningGuide({
         <Space direction="vertical" size={4}>
           <Typography.Text>· 防御期权益仍是权益，不保证不亏；国债也会有小幅波动。</Typography.Text>
           <Typography.Text>· 相关性去重会让最终 top3 与防御分前三不一致，这不是 bug。</Typography.Text>
-          <Typography.Text>· 当前历史防御篮子部分来自迁移快照；触发日篮子优先用迁移成交，缺失时才退回下一个防御节点篮子。</Typography.Text>
+          <Typography.Text>· 防御触发由 fact_macro_daily.risk_condition 日度生成；触发日篮子按 ≤ 触发日的数据计算，不使用未来数据。</Typography.Text>
           <Typography.Text>· 流动性当前取最新日成交额 ≥ 5000 万，不是 20 日均额；页面旧文案已按实际代码修正。</Typography.Text>
           <Typography.Text>· 2015–2017 仅展示，不作为正式评估结论。</Typography.Text>
         </Space>

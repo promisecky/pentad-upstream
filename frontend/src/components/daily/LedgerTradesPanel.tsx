@@ -86,36 +86,115 @@ function HoldingList({
   );
 }
 
-function pnlMapOf(cell: StrategyPeriodCell): Map<string, StrategyHoldingPnl> {
-  return new Map(cell.holdings_pnl.map((row) => [row.code, row]));
-}
+type GroupStatus = StrategyHoldingPnl['status'] | 'end_bought';
 
-function HoldingPnlList({ rows }: { rows: StrategyHoldingPnl[] }) {
+const GROUP_STATUS_LABEL: Record<GroupStatus, string> = {
+  held: '持有中',
+  bought: '本期买入',
+  sold: '已卖出',
+  end_bought: '期末买入',
+};
+
+const GROUP_STATUS_ORDER: Record<GroupStatus, number> = {
+  sold: 0,
+  held: 1,
+  bought: 2,
+  end_bought: 3,
+};
+
+function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
   if (!rows.length) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>本期没有持仓</Typography.Text>;
-  const statusLabel: Record<StrategyHoldingPnl['status'], string> = {
-    held: '持有中',
-    bought: '本期买入',
-    sold: '已卖出',
-  };
+  const groups = new Map<
+    string,
+    { status: GroupStatus; start: string; end: string; rows: StrategyHoldingPnl[] }
+  >();
+  for (const row of rows) {
+    const status: GroupStatus = row.status === 'bought' && row.days === 0 ? 'end_bought' : row.status;
+    const start = row.start_date ?? '—';
+    const end = row.end_date ?? '—';
+    const key = `${status}|${start}|${end}`;
+    const group = groups.get(key) ?? { status, start, end, rows: [] };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  const sorted = [...groups.values()].sort((a, b) => {
+    const byStart = a.start.localeCompare(b.start);
+    if (byStart !== 0) return byStart;
+    const byEnd = a.end.localeCompare(b.end);
+    if (byEnd !== 0) return byEnd;
+    return GROUP_STATUS_ORDER[a.status] - GROUP_STATUS_ORDER[b.status];
+  });
   return (
-    <Space direction="vertical" size={0} style={{ width: '100%' }}>
-      {rows.map((row) => (
-        <div key={row.code} style={{ borderTop: '1px solid #f0f0f0', padding: '5px 0', width: '100%' }}>
-          <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
-            <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{row.code}</span>
-            <Tooltip title={row.name ?? row.code}>
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
-                {row.name ?? '—'}
+    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0,1fr) 34px 56px 56px',
+          gap: 4,
+          fontSize: 10,
+          color: '#8c8c8c',
+          padding: '2px 0',
+        }}
+      >
+        <span>代码 / 名称</span>
+        <span style={{ textAlign: 'right' }}>权重</span>
+        <span style={{ textAlign: 'right' }}>区间涨跌</span>
+        <span style={{ textAlign: 'right' }}>贡献</span>
+      </div>
+      {sorted.map((group) => {
+        const total = group.rows.reduce((sum, row) => sum + (row.contribution ?? 0), 0);
+        const endBought = group.status === 'end_bought';
+        return (
+          <div
+            key={`${group.status}-${group.start}-${group.end}`}
+            style={{ borderTop: '1px solid #f0f0f0', paddingTop: 4 }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', fontSize: 11 }}>
+              <span style={{ fontFamily: 'monospace' }}>
+                {endBought ? `${group.start} 收盘` : `${group.start} → ${group.end}`}
               </span>
-            </Tooltip>
-            <span style={{ color: returnColor(row.return), fontSize: 12 }}>{fmtSignedPct(row.return)}</span>
+              <Tag
+                color={endBought ? 'gold' : group.status === 'sold' ? 'default' : group.status === 'held' ? 'blue' : 'red'}
+                style={{ marginInlineEnd: 0 }}
+              >
+                {GROUP_STATUS_LABEL[group.status]}
+                {endBought ? '（下周起计）' : ''}
+              </Tag>
+              <span style={{ color: '#8c8c8c' }}>
+                {group.rows.length} 只 · 合计贡献{' '}
+                <span style={{ color: returnColor(total) }}>{fmtSignedPct(total)}</span>
+              </span>
+            </div>
+            {group.rows
+              .slice()
+              .sort((a, b) => a.code.localeCompare(b.code))
+              .map((row) => (
+                <div
+                  key={row.code}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'minmax(0,1fr) 34px 56px 56px',
+                    gap: 4,
+                    alignItems: 'center',
+                    fontSize: 11,
+                    padding: '2px 0',
+                  }}
+                >
+                  <Tooltip title={`${row.name ?? row.code} · ${row.days} 天`}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {row.code} {row.name ?? '—'}
+                    </span>
+                  </Tooltip>
+                  <span style={{ textAlign: 'right', color: '#8c8c8c' }}>{fmtPct(row.weight, 0)}</span>
+                  <span style={{ textAlign: 'right', color: returnColor(row.return) }}>{fmtSignedPct(row.return)}</span>
+                  <span style={{ textAlign: 'right', color: returnColor(row.contribution) }}>
+                    {fmtSignedPct(row.contribution)}
+                  </span>
+                </div>
+              ))}
           </div>
-          <div style={{ fontSize: 11, color: '#8c8c8c' }}>
-            {statusLabel[row.status]} · 日均权重 {fmtPct(row.weight, 0)} · 持有 {row.days} 天 ·{' '}
-            {row.start_date ?? '—'} → {row.end_date ?? '—'} · 贡献 {fmtSignedPct(row.contribution)}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </Space>
   );
 }
@@ -234,18 +313,25 @@ function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
       </Typography.Text>
       {best && worst && best.code !== worst.code && (
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          贡献最佳 {best.code} {fmtSignedPct(best.contribution)} · 贡献最差 {worst.code}{' '}
+          全期贡献（含已卖出）最佳 {best.code} {fmtSignedPct(best.contribution)} · 最差 {worst.code}{' '}
           {fmtSignedPct(worst.contribution)}
         </Typography.Text>
       )}
-      <Typography.Text type="secondary" style={{ fontSize: 11 }}>期末持仓</Typography.Text>
-      <div style={{ display: 'flex', gap: 4, fontSize: 10, color: '#8c8c8c' }}>
-        <span style={{ flex: 1 }}>代码 / 名称</span>
-        <span style={{ width: 32, textAlign: 'right' }}>权重</span>
-        <span style={{ width: 52, textAlign: 'right' }}>ETF涨跌</span>
-        <span style={{ width: 52, textAlign: 'right' }}>贡献</span>
+      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+        本期全部持仓（含已卖出）
+      </Typography.Text>
+      <HoldingGroupList rows={cell.holdings_pnl} />
+      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+        持仓贡献合计 {fmtSignedPct(cell.contribution_sum)} · 复利差异 {fmtSignedPct(cell.contribution_gap)}
+      </Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 11 }}>期末持仓（下周期初）</Typography.Text>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 10, color: '#595959' }}>
+        {cell.holdings_end.map((holding) => (
+          <span key={holding.code} title={holding.name ?? holding.code}>
+            {holding.code} {fmtPct(holding.weight, 1)}
+          </span>
+        ))}
       </div>
-      <HoldingList rows={cell.holdings_end} limit={6} pnlMap={pnlMapOf(cell)} showContribution />
     </Space>
   );
 }
@@ -295,16 +381,13 @@ function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: 
       </div>
     );
   }
-  const pnlRows = [...cell.holdings_pnl].sort(
-    (a, b) => (b.contribution ?? -Infinity) - (a.contribution ?? -Infinity),
-  );
   return (
     <div style={{ height: '100%' }}>
       <Space size={6} wrap style={{ marginBottom: 4 }}>
         <Tag color={STRATEGY_COLOR[strategy]}>{STRATEGY_LABEL[strategy]}</Tag>
-        <Tooltip title="官方策略净值口径；成交按决策日收盘再平衡，换仓日与按成交价重算可能有差异。">
+        <Tooltip title="按日度账本的实际持仓逐日复利；与官方策略净值可能不同。成交按决策日收盘再平衡。">
           <Typography.Text style={{ color: returnColor(cell.return), fontWeight: 600, fontSize: 13 }}>
-            本段净值涨跌幅 {fmtSignedPct(cell.return)}
+            本期账本收益 {fmtSignedPct(cell.return)}
           </Typography.Text>
         </Tooltip>
       </Space>
@@ -318,14 +401,15 @@ function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: 
       <Typography.Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 2 }}>
         贡献 = Σ(每日开盘权重 × ETF当日涨跌)，来自逐日持仓；ETF区间为持有期间复利，日均权重为持有日权重均值。
       </Typography.Text>
-      <HoldingPnlList rows={pnlRows} />
+      <HoldingGroupList rows={cell.holdings_pnl} />
       <Space size={8} wrap style={{ marginTop: 8, fontSize: 11 }}>
-        <Typography.Text type="secondary">官方净值 {fmtSignedPct(cell.return)}</Typography.Text>
         <Typography.Text type="secondary">持仓贡献合计 {fmtSignedPct(cell.contribution_sum)}</Typography.Text>
-        <Typography.Text type="secondary">差异 {fmtSignedPct(cell.contribution_gap)}</Typography.Text>
+        <Tooltip title="复利差异 = 本期账本复利收益 - 逐日贡献加总；只反映复利/舍入差，现金与权重变化已包含在逐日持仓里。">
+          <Typography.Text type="secondary">复利差异 {fmtSignedPct(cell.contribution_gap)}</Typography.Text>
+        </Tooltip>
       </Space>
       <Typography.Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 4 }}>
-        差异来自现金、权重变化、换手成本与官方净值口径，不能强行相加。
+        本期收益与持仓贡献都来自同一份日度账本；官方策略净值曲线见策略对比页。
       </Typography.Text>
       <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setShowTrades((value) => !value)}>
         {showTrades ? '收起逐笔成交' : `查看逐笔成交（${cell.trades.length} 笔）`}
@@ -716,8 +800,8 @@ export default function LedgerTradesPanel() {
       )}
       <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
         周/月 = 自然周/自然月（三策略默认最近 3 年，可切换 5 年或全部历史）；单策略 = 决策段（默认最近 3 年，防御触发日收盘截断旧段，次一交易日开始新段）。
-        成交统一按决策日收盘再平衡（卖出和买入同一收盘，不做日内往返）；展开行可核对每日持仓与每一笔买卖，
-        本段净值涨跌幅按官方日净值复利。
+        成交统一按决策日收盘再平衡（卖出和买入同一收盘，不做日内往返）；展开行可核对每日持仓与每一笔买卖。
+        周/月收益按日度账本持仓逐日复利；单策略段仍按官方日净值复利。
       </Typography.Text>
     </Card>
   );

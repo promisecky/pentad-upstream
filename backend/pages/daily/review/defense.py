@@ -1,9 +1,9 @@
-"""动态防御篮子（只读研究预览）。
+"""动态防御篮子选择（预览与 live 策略共用）。
 
-不是自动交易，也不修改策略；该模块按当前数据计算：
+不是自动交易；`build_at(as_of)` 只用 <= as_of 的数据计算：
 - breadth60 < 30% 且沪深300 < MA250 风险状态；
 - 候选 ETF 的下跌捕获率/beta/波动/回撤；
-- 通过硬底线后按防御分数排序，选相关性 <= 0.8 的 top3；
+- 通过硬底线后按防御分数排序；选 top3 时跳过 MA60 水下标的（不改其他标分数）；
 - 40% 动态权益 + 60% 国债，inverse-vol 权重。
   （40/60 是 Phase C 回测后的经验折中，不是理论最优；修改 EQUITY_WEIGHT 后需重跑回测/验收。）
 """
@@ -87,32 +87,66 @@ def _weights(codes: list[str], vols: dict[str, float]) -> dict[str, float]:
     return {c: round(x, 6) for c, x in w.items()}
 
 
-def build(conn: sqlite3.Connection) -> dict[str, Any]:
-    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
-    if not latest:
-        return {"as_of": None, "risk": False, "picks": [], "reason": "暂无行情"}
+def _empty_build(latest: str | None, with_ma60: bool, reason: str) -> dict[str, Any]:
+    """行情不足/标的不存在时的安全空结果：100% 国债，不伪造候选。"""
+    return {
+        "as_of": latest,
+        "risk": False,
+        "breadth60": None,
+        "threshold": BREADTH_THRESHOLD,
+        "entry": "(breadth60 < 30% 且沪深300 < MA250)",
+        "exit": "(breadth60 >= 30% 或沪深300 >= MA250)",
+        "hs300_below_ma250": False,
+        "corr_cap": CORR_CAP,
+        "equity_weight": EQUITY_WEIGHT,
+        "treasury": {"code": TREASURY_CODE, "name": "国债ETF国泰", "weight": 1.0},
+        "picks": [],
+        "candidate_count": 0,
+        "ranking": [],
+        "ma60_filter": with_ma60,
+        "ma60_above": 0,
+        "note": reason,
+    }
+
+
+def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool = False) -> dict[str, Any]:
+    """按指定日期重建防御篮子；只使用 <= as_of 的数据。
+
+    with_ma60=True 时，评分仍用全部通过硬底线的候选，只在选 top3 时跳过
+    自身收盘价低于 MA60 的标的（不改变其他标的的分数）。
+    """
+    max_date = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    if not max_date:
+        return _empty_build(None, with_ma60, "暂无行情")
+    latest_ts = min(pd.Timestamp(str(as_of)[:10]) if as_of else pd.Timestamp(max_date), pd.Timestamp(max_date))
+    latest = latest_ts.strftime("%Y-%m-%d")
     meta = pd.read_sql("SELECT code, name, fund_type FROM etfs", conn)
     equity = meta[meta.fund_type == "指数型-股票"].copy()
     equity = equity[~equity.name.fillna("").str.contains(BAD)]
     all_codes = set(equity.code)
 
-    start = (pd.Timestamp(latest) - pd.Timedelta(days=260)).strftime("%Y-%m-%d")
+    start = (latest_ts - pd.Timedelta(days=260)).strftime("%Y-%m-%d")
     raw = pd.read_sql(
-        "SELECT code, date, close, volume FROM etf_daily WHERE date >= ? AND close > 0 AND volume IS NOT NULL",
+        "SELECT code, date, close, volume FROM etf_daily "
+        "WHERE date >= ? AND date <= ? AND close > 0 AND volume IS NOT NULL",
         conn,
-        params=(start,),
+        params=(start, latest),
     )
     if raw.empty:
-        return {"as_of": latest, "risk": False, "picks": [], "reason": "行情不足"}
+        return _empty_build(latest, with_ma60, "行情不足")
     raw["date"] = pd.to_datetime(raw.date)
     raw = raw[raw.code.isin(all_codes | {TREASURY_CODE})]
+    if raw.empty:
+        return _empty_build(latest, with_ma60, "行情不足")
     close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
+    if close.empty or latest_ts not in close.index:
+        return _empty_build(latest, with_ma60, "行情不足")
     amount = (raw.pivot(index="date", columns="code", values="volume").sort_index().ffill() * close * 100)
     returns = close.pct_change(fill_method=None)
 
     ma60 = close.rolling(60).mean()
     breadth = _breadth(close, ma60, all_codes)
-    breadth_now = float(breadth.get(pd.Timestamp(latest), math.nan))
+    breadth_now = float(breadth.get(latest_ts, math.nan))
     index = pd.read_sql(
         "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01' ORDER BY date",
         conn,
@@ -120,7 +154,9 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
     index["date"] = pd.to_datetime(index.date)
     hs = index.set_index("date").close.sort_index()
     hs_ma250 = hs.rolling(250).mean()
-    hs300_below = bool(hs.at[pd.Timestamp(latest)] < hs_ma250.get(pd.Timestamp(latest), math.nan))
+    hs_close = hs.get(latest_ts)
+    hs_ma = hs_ma250.get(latest_ts, math.nan)
+    hs300_below = bool(pd.notna(hs_close) and pd.notna(hs_ma) and float(hs_close) < float(hs_ma))
     # 市场状态以 fact_macro_daily 为唯一事实源；防御模块只在缺 L2 快照时回退自算。
     macro = analytics_repo.get_macro(conn, latest)
     if macro is None:
@@ -138,13 +174,13 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         risk = bool(math.isfinite(breadth_now) and breadth_now < BREADTH_THRESHOLD and hs300_below)
 
     market = pd.read_sql(
-        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= ? ORDER BY date",
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= ? AND date <= ? ORDER BY date",
         conn,
-        params=(start,),
+        params=(start, latest),
     )
     market["date"] = pd.to_datetime(market.date)
     market = market.set_index("date").close.sort_index().pct_change(fill_method=None).dropna()
-    hist = returns.loc[: pd.Timestamp(latest)].tail(61)
+    hist = returns.loc[: latest_ts].tail(61)
     common = hist.index.intersection(market.index)
     hist = hist.loc[common]
     market = market.loc[common]
@@ -168,9 +204,9 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         var = float(mm.var())
         beta = float(rr.cov(mm) / var) if var > 0 else math.nan
         vol = float(rr.std() * math.sqrt(252))
-        dd = float(close.at[pd.Timestamp(latest), code] / close[code].loc[: pd.Timestamp(latest)].tail(120).max() - 1)
-        liq = float(amount.at[pd.Timestamp(latest), code])
-        valid_close = close[code].loc[: pd.Timestamp(latest)].dropna()
+        dd = float(close.at[latest_ts, code] / close[code].loc[: latest_ts].tail(120).max() - 1)
+        liq = float(amount.at[latest_ts, code])
+        valid_close = close[code].loc[: latest_ts].dropna()
         last_pct = (
             float(valid_close.iloc[-1] / valid_close.iloc[-2] - 1)
             if len(valid_close) >= 2 and valid_close.iloc[-2]
@@ -180,6 +216,12 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
             continue
         if liq < 50_000_000 or down_capture >= 1.0 or beta >= 1.0:
             continue
+        ma = ma60.at[latest_ts, code] if code in ma60.columns else math.nan
+        ma60_ok = bool(
+            pd.notna(ma)
+            and pd.notna(close.at[latest_ts, code])
+            and float(close.at[latest_ts, code]) >= float(ma)
+        )
         candidates.append(
             {
                 "code": code,
@@ -192,6 +234,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                 "vol": round(vol, 4),
                 "dd120": round(dd, 4),
                 "amount_yi": round(liq / 1e8, 2),
+                "ma60_ok": ma60_ok,
             }
         )
     frame = pd.DataFrame(candidates).set_index("code") if candidates else pd.DataFrame()
@@ -214,7 +257,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
             + frame["z_dd120"]
         ) / 5
         frame = frame.sort_values("score", ascending=False)
-        history = returns.loc[: pd.Timestamp(latest)].tail(120)
+        history = returns.loc[: latest_ts].tail(120)
         selected: list[str] = []
         corr_values: dict[str, float] = {}
         ranking: list[dict[str, Any]] = []
@@ -229,7 +272,10 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                     ),
                     default=0.0,
                 )
-            if len(selected) >= 3:
+            row = frame.loc[code]
+            if with_ma60 and not bool(row["ma60_ok"]):
+                status = "MA60 水下"
+            elif len(selected) >= 3:
                 status = "top3 已满"
             elif not selected or corr <= CORR_CAP:
                 selected.append(code)
@@ -237,7 +283,6 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                 status = "入选"
             else:
                 status = f"相关性 {corr:.2f} > {CORR_CAP:.2f}"
-            row = frame.loc[code]
             ranking.append(
                 {
                     "rank": len(ranking) + 1,
@@ -259,6 +304,7 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
                     "vol": row["vol"],
                     "dd120": row["dd120"],
                     "amount_yi": row["amount_yi"],
+                    "ma60_ok": bool(row["ma60_ok"]),
                     "corr_max": round(float(corr), 3),
                     "selected": code in selected,
                     "status": status,
@@ -291,12 +337,22 @@ def build(conn: sqlite3.Connection) -> dict[str, Any]:
         "treasury": treasury,
         "picks": picks,
         "candidate_count": len(candidates),
+        "ma60_filter": with_ma60,
+        "ma60_above": int(frame["ma60_ok"].sum()) if not frame.empty else 0,
         "ranking": ranking,
         "note": (
-            "只读研究预览，不自动交易；40% 动态权益 + 60% 国债（回测经验参数），相关性 <= 0.8；"
-            "防御条件为 breadth60<30% 且沪深300<MA250。"
+            "防御篮子计算（预览与 live 策略共用），不自动交易；40% 动态权益 + 60% 国债（回测经验参数），"
+            "相关性 <= 0.8；防御条件为 breadth60<30% 且沪深300<MA250；MA60 水下标的只在评分后跳过。"
         ),
     }
+
+
+def build(conn: sqlite3.Connection) -> dict[str, Any]:
+    """最新日期的防御预览；live 策略与预览共用 build_at，默认启用 MA60 过滤。"""
+    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    if not latest:
+        return {"as_of": None, "risk": False, "picks": [], "reason": "暂无行情"}
+    return build_at(conn, latest, with_ma60=True)
 
 
 def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
