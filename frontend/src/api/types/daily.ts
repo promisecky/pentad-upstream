@@ -367,6 +367,21 @@ export interface StrategyEntityHolding {
   dd120?: number | null;
   amount_yi?: number | null;
   score?: number | null;
+  /** 防御节点：本段区间收益（节点收盘 → 下一节点/触发日收盘）。 */
+  node_return?: number | null;
+  entry_price?: number | null;
+  exit_price?: number | null;
+  exit_date?: string | null;
+  /** 持有中节点的最新盯市价/日期；已结算节点为空。 */
+  mark_price?: number | null;
+  mark_date?: string | null;
+  /** 本节点动作：新买入 / 继续持有。 */
+  action?: 'hold' | 'buy' | 'sell' | 'rank';
+  ma60_ok?: boolean | null;
+  corr_max?: number | null;
+  selected?: boolean | null;
+  selection_status?: string | null;
+  hard_floor_pass?: boolean | null;
 }
 
 export interface StrategyEntityNode {
@@ -512,7 +527,7 @@ export interface StrategyHoldingPnl {
   weight: number;
   /** 实际参与计算的有效持有天数。 */
   days: number;
-  status: 'held' | 'bought' | 'sold';
+  status: 'held' | 'bought' | 'sold' | 'bought_sold';
   start_date: string | null;
   start_price: number | null;
   end_date: string | null;

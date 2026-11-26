@@ -49,6 +49,7 @@ def _enrich_defense(conn: sqlite3.Connection, signal_date: str, rows: list[dict[
     out = []
     for row in rows:
         m = metrics.get(row["code"], {})
+        status = m.get("selection_status")
         extra = (
             {
                 "down_capture": m.get("down_capture"),
@@ -58,6 +59,11 @@ def _enrich_defense(conn: sqlite3.Connection, signal_date: str, rows: list[dict[
                 "dd120": m.get("dd120"),
                 "amount_yi": m.get("amount_yi"),
                 "score": m.get("defense_score"),
+                "corr_max": m.get("corr_max"),
+                "selected": bool(m.get("selected")),
+                "selection_status": status,
+                "hard_floor_pass": bool(m.get("hard_floor_pass")),
+                "ma60_ok": (status != "MA60 水下") if status else None,
             }
             if m
             else {}
@@ -210,6 +216,56 @@ def _segment_return(
             num += float(weight) * (end / start - 1)
             den += float(weight)
     return round(num / den, 6) if den else None
+
+
+def _defense_node_ranks(conn: sqlite3.Connection, day: str, codes: list[str]) -> dict[str, int]:
+    """防御节点排名：优先 live ranking，缺失时按 factor_defense_daily 分数兜底。"""
+    wanted = set(codes)
+    rows = conn.execute(
+        "SELECT code, rank FROM strategy_ranking "
+        "WHERE strategy_id=? AND frequency='weekly' AND as_of_date=? ORDER BY rank",
+        (StrategyId.DEFENSE.value, day),
+    ).fetchall()
+    ranks = {str(row["code"]): int(row["rank"]) for row in rows if str(row["code"]) in wanted}
+    if ranks:
+        return ranks
+    rows = conn.execute(
+        "SELECT code FROM factor_defense_daily "
+        "WHERE signal_date=? AND defense_score IS NOT NULL ORDER BY defense_score DESC",
+        (day,),
+    ).fetchall()
+    return {str(row["code"]): index for index, row in enumerate(rows, 1) if str(row["code"]) in wanted}
+
+
+def _attach_defense_period(
+    conn: sqlite3.Connection,
+    rows: list[dict[str, Any]],
+    node_date: str,
+    end_date: str | None,
+    ongoing: bool,
+) -> list[dict[str, Any]]:
+    """补齐防御持仓的节点排名、买卖价、区间收益和动作，口径与段收益一致。"""
+    ranks = _defense_node_ranks(conn, node_date, [row["code"] for row in rows])
+    out = []
+    for row in rows:
+        code = row["code"]
+        entry_date = row.get("entry_date") or node_date
+        start = _period_start_price(conn, code, entry_date, node_date)
+        end = _price(conn, code, end_date, "close") if end_date else None
+        out.append(
+            {
+                **row,
+                "node_rank": ranks.get(code),
+                "entry_price": _price(conn, code, entry_date, "close"),
+                "exit_price": None if ongoing else end,
+                "exit_date": None if ongoing else end_date,
+                "node_return": (end / start - 1) if start and end else None,
+                "mark_price": end if ongoing else None,
+                "mark_date": end_date if ongoing else None,
+                "action": "buy" if entry_date >= node_date else "hold",
+            }
+        )
+    return out
 
 
 def _node_ranks(
@@ -984,6 +1040,8 @@ def nodes(
                 segment_end = trig["event_date"]
                 ongoing = False
         enriched = _enrich_defense(conn, day, _enrich(conn, rows)) if sid == StrategyId.DEFENSE else _enrich(conn, rows)
+        if sid == StrategyId.DEFENSE and enriched:
+            enriched = _attach_defense_period(conn, enriched, day, segment_end, ongoing)
         if state and state["state"] == "cash":
             node_return: float | None = 0.0
         elif enriched and segment_end:

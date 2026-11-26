@@ -61,3 +61,14 @@ a {
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/* 周/月账本：三策略列内容一律顶端对齐；表头吸顶，滚动长周期时不丢列名。 */
+.ledger-period-table .ant-table-tbody > tr > td {
+  vertical-align: top !important;
+}
+
+.ledger-period-table .ant-table-thead > tr > th {
+  white-space: nowrap;
+  background: #fafafa !important;
+  box-shadow: inset 0 -1px 0 #f0f0f0;
+}

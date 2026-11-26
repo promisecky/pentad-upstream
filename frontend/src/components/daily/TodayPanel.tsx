@@ -44,6 +44,7 @@ interface CoreBase {
   name: string | null;
   score: number | null;
   nodeClose: number | null;
+  nodeRank: number | null;
   lastClose: number | null;
   lastPct: number | null;
   theme: string | null;
@@ -79,6 +80,7 @@ export default function TodayPanel() {
   const closeDate = latestClose?.signal_date;
   const screen = useDailyScreen(liveOn ? undefined : closeDate);
   const liveRanking = useDailyLiveRanking(liveOn);
+  const liveRankingBusy = liveRanking.isLoading || liveRanking.isFetching;
   const coreNode = useDailyCore(liveOn ? undefined : closeDate);
   const defense = useDefenseBasket(liveOn ? 60_000 : undefined);
   const refresh = useRefreshDailyLive();
@@ -97,6 +99,7 @@ export default function TodayPanel() {
           name: row.name,
           score: row.core8_score,
           nodeClose: row.node_close ?? null,
+          nodeRank: row.node_rank ?? null,
           lastClose: row.last_close ?? row.quote?.price ?? null,
           lastPct: row.quote?.pct ?? row.last_pct ?? null,
           theme: row.theme,
@@ -115,6 +118,7 @@ export default function TodayPanel() {
           name: row.name,
           score: row.score,
           nodeClose: row.node_close ?? null,
+          nodeRank: null,
           lastClose: null,
           lastPct: null,
           theme: null,
@@ -132,6 +136,7 @@ export default function TodayPanel() {
         name: row.name,
         score: row.core8_score,
         nodeClose: row.node_close ?? null,
+        nodeRank: null,
         lastClose: row.last_close ?? null,
         lastPct: row.last_pct ?? null,
         theme: row.theme,
@@ -220,7 +225,7 @@ export default function TodayPanel() {
           pct,
           nodePct,
           status,
-          nodeRank: held?.coreRank ?? null,
+          nodeRank: row.nodeRank ?? held?.coreRank ?? null,
           theme: row.theme,
           stage: row.stage,
           reasonText: row.reasonText,
@@ -249,7 +254,10 @@ export default function TodayPanel() {
         name: holdingNames.get(code) ?? null,
         score: null,
         pct: quotes.data?.quotes[code]?.pct ?? null,
-        nodePct: null,
+        nodePct:
+          quotes.data?.quotes[code]?.price != null && held.nodeClose
+            ? quotes.data.quotes[code].price! / held.nodeClose - 1
+            : null,
         status: held.action === 'buy' ? 'buy' : 'hold',
         nodeRank: held.coreRank,
         theme: null,
@@ -316,10 +324,10 @@ export default function TodayPanel() {
         onSelect={setDrawer}
       />
       <MarketTemperature
-        rows={liveOn ? liveRanking.data?.rows : undefined}
+        rows={liveOn && !liveRankingBusy ? liveRanking.data?.rows : undefined}
         settled={latestSettled}
         live={liveOn}
-        loading={liveOn ? liveRanking.isLoading : days.isLoading}
+        loading={liveOn ? liveRankingBusy : days.isLoading}
       />
 
       <Row gutter={[16, 16]}>

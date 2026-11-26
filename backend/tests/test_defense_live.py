@@ -80,6 +80,22 @@ def _seed(conn: sqlite3.Connection) -> None:
         )
 
 
+def test_trade_rows_mark_unchanged_targets_as_hold() -> None:
+    """调仓时权重不变的持仓要写成 hold，页面才不会把它误读成清仓。"""
+    conn = get_conn()
+    _seed(conn)
+
+    rows = defense_live._trade_rows(
+        conn,
+        {"D": 0.4, "T": 0.6},
+        {"D": 0.4, "T": 0.6},
+        "2024-01-10",
+        "defense_node=2024-01-09",
+    )
+
+    assert {(row["code"], row["action"]) for row in rows} == {("D", "hold"), ("T", "hold")}
+
+
 def test_live_defense_midweek_trigger_locks_to_node_and_recovers() -> None:
     conn = get_conn()
     _seed(conn)

@@ -42,6 +42,8 @@ export interface DailyScreenRow {
   core8_score: number | null;
   /** 所属换仓节点日收盘价: 「节点涨跌」的统一基准(信号日当天即节点日时等于当日收盘)。 */
   node_close?: number | null;
+  /** 该标的在最近节点的 core8 排名；实时排名用它展示「节点 → 今日」变化。 */
+  node_rank?: number | null;
   /** 策略分 6 因子拆解(仅在评分池内)。 */
   core_factors: CoreFactor[] | null;
   reason: DailyScreenReason | null;
@@ -128,6 +130,9 @@ export interface DailyNodePick extends DailyCorePick {
   /** 卖出时点: close=决策日收盘卖; open 仅为旧数据兼容。 */
   sell_at: 'close' | 'open' | null;
   return: number | null;
+  /** 最新节点尚未结算时的盯市价/日期；已结算节点为 null。 */
+  mark_price: number | null;
+  mark_date: string | null;
 }
 
 export interface DailyNodeDetail {
@@ -142,6 +147,9 @@ export interface DailyNodeDetail {
   ranked: DailyNodePick[];
   counts: { hold: number; buy: number; sell: number };
   return: number | null;
+  /** 最新节点按最新收盘盯市；as_of 为盯市日，ongoing=true 表示还没有下一节点。 */
+  as_of: string | null;
+  ongoing: boolean;
 }
 
 /** 持仓区间: 连续持有的节点合并为一段, exit 为首次缺席的节点日。 */

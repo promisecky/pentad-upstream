@@ -6,6 +6,7 @@ import pytest
 
 from data.store.database import get_conn
 from pages.daily.live import context, preview
+from services.scoring.core import store as core_store
 
 
 def test_synthetic_bar_uses_quote_fields() -> None:
@@ -26,6 +27,27 @@ def test_synthetic_bar_uses_quote_fields() -> None:
 def test_synthetic_bar_rejects_halted_quote() -> None:
     assert context.synthetic_bar("2026-11-17", {"price": 0, "volume": 0}) is None
     assert context.synthetic_bar("2026-11-17", {"price": None, "volume": 1.0}) is None
+
+
+def test_ranking_rows_attach_node_close_and_node_rank() -> None:
+    """全量实时排名要带节点基准，否则非持仓行的「节点涨跌 / 排名变化」全是空。"""
+    conn = get_conn()
+    core_store.ensure_schema(conn)
+    with conn:
+        conn.execute("INSERT INTO etf_daily (date, code, close) VALUES ('2026-11-19', '512800', 1.0)")
+        conn.execute(
+            "INSERT INTO fitted_core_pick "
+            "(signal_date, code, name, core_rank, core_score, held, action) "
+            "VALUES ('2026-11-19', '512800', '银行ETF', 2, 0.6, 1, 'hold')"
+        )
+    built = [{"code": "512800"}, {"code": "512900"}]
+
+    preview._attach_node_marks(conn, built, "2026-11-19")
+
+    assert built[0]["node_close"] == 1.0
+    assert built[0]["node_rank"] == 2
+    assert built[1]["node_close"] is None
+    assert built[1]["node_rank"] is None
 
 
 def test_non_trading_day_still_returns_clock_and_last_day(monkeypatch: pytest.MonkeyPatch) -> None:

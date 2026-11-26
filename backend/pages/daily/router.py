@@ -120,9 +120,15 @@ def live_refresh() -> dict[str, Any]:
 
 
 @router.get("/defense")
-def defense_preview() -> dict[str, Any]:
-    """动态防御篮子只读预览：风险状态 + top3 + 国债；不执行交易。"""
-    return defense.build_cached(get_conn())
+def defense_preview(date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045
+    """动态防御篮子只读预览：风险状态 + top3 + 国债；不执行交易。
+
+    传 date 时按该日截面重建，只使用 date 及以前的数据；交易记录页展开历史防御节点时使用。
+    """
+    conn = get_conn()
+    if date:
+        return defense.build_at(conn, date, with_ma60=True)
+    return defense.build_cached(conn)
 
 
 @router.get("/defense/history")

@@ -84,7 +84,15 @@ def _weights(codes: list[str], vols: dict[str, float]) -> dict[str, float]:
             break
         for c in free:
             w[c] += excess / len(free)
-    return {c: round(x, 6) for c, x in w.items()}
+    out = {c: round(x, 6) for c, x in w.items()}
+    # 6 位小数舍入可能留下 1e-6 的残差；把它归到最大权重，避免国债出现
+    # 60.0001% 这种伪调仓。若最大权重已顶到单票上限，则残差留给国债。
+    residual = round(EQUITY_WEIGHT - sum(out.values()), 6)
+    if residual:
+        code = max(out, key=out.get)
+        if out[code] + residual <= cap + 1e-12:
+            out[code] = round(out[code] + residual, 6)
+    return out
 
 
 def _empty_build(latest: str | None, with_ma60: bool, reason: str) -> dict[str, Any]:

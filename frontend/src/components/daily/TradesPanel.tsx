@@ -3,13 +3,15 @@ import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type {
+  DefenseCandidate,
   StrategyEntityEvent,
   StrategyEntityHolding,
   StrategyEntityNode,
   StrategyIdKey,
 } from '../../api/types';
-import { useDailyNode, useStrategyEvents, useStrategyNodes } from '../../hooks/useDailyPick';
-import { fmtSignedPct, returnColor } from '../common/format';
+import { useDailyNode, useDefenseBasketAt, useStrategyEvents, useStrategyNodes } from '../../hooks/useDailyPick';
+import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import { ActionTag } from './actionTag';
 import EventDetailCard from './EventDetailCard';
 import ExpandedKline from './ExpandedKline';
 import LedgerTradesPanel from './LedgerTradesPanel';
@@ -64,27 +66,137 @@ function CashDetail() {
 const defenseColumns: ColumnsType<StrategyEntityHolding> = [
   codeColumn(84),
   nameColumn(160),
-  { title: '权重', dataIndex: 'weight', width: 82, align: 'right', render: (v: number) => `${(v * 100).toFixed(1)}%` },
-  { title: '买入日', dataIndex: 'entry_date', width: 104, render: (v: string | null) => v ?? '—' },
-  { title: '防御分', dataIndex: 'score', width: 82, align: 'right', render: (v: number | null | undefined) => (v == null ? '—' : v.toFixed(2)) },
-  { title: 'Beta', dataIndex: 'beta', width: 72, align: 'right', render: (v: number | null | undefined) => (v == null ? '—' : v.toFixed(2)) },
-  { title: '60日波动', dataIndex: 'vol', width: 90, align: 'right', render: (v: number | null | undefined) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`) },
+  {
+    title: '排名',
+    dataIndex: 'node_rank',
+    width: 68,
+    align: 'right',
+    render: (v: number | null | undefined) =>
+      v == null ? '—' : <Tag color={v <= 3 ? 'gold' : 'default'}>{v}</Tag>,
+  },
+  { title: '权重', dataIndex: 'weight', width: 86, align: 'right', render: (v: number) => `${(v * 100).toFixed(2)}%` },
+  { title: '防御分', dataIndex: 'score', width: 80, align: 'right', render: (v: number | null | undefined) => fmtNum(v, 3) },
+  {
+    title: 'MA60',
+    dataIndex: 'ma60_ok',
+    width: 72,
+    render: (v: boolean | null | undefined, row) =>
+      row.code === '511010' ? '—' : v == null ? '—' : v ? <Tag color="green">水上</Tag> : <Tag color="red">水下</Tag>,
+  },
+  { title: 'Beta', dataIndex: 'beta', width: 68, align: 'right', render: (v: number | null | undefined) => fmtNum(v, 2) },
+  { title: '60日波动', dataIndex: 'vol', width: 84, align: 'right', render: (v: number | null | undefined) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`) },
+  { title: '最大相关', dataIndex: 'corr_max', width: 84, align: 'right', render: (v: number | null | undefined) => fmtNum(v, 2) },
+  {
+    title: '买入',
+    width: 112,
+    align: 'right',
+    render: (_, row) => (
+      <div>
+        <div>{fmtNum(row.entry_price, 3)}</div>
+        <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.entry_date ?? '—'}</div>
+      </div>
+    ),
+  },
+  {
+    title: '卖出',
+    width: 112,
+    align: 'right',
+    render: (_, row) => (
+      <div>
+        <div>{fmtNum(row.exit_price, 3)}</div>
+        <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.exit_date ?? '持有中'}</div>
+      </div>
+    ),
+  },
+  {
+    title: '区间收益',
+    dataIndex: 'node_return',
+    width: 92,
+    align: 'right',
+    render: (v: number | null | undefined, row) => (
+      <div>
+        <div style={{ color: returnColor(v) }}>{v == null ? '—' : fmtSignedPct(v)}</div>
+        {row.mark_date && <div style={{ fontSize: 10, color: '#8c8c8c' }}>至 {row.mark_date}</div>}
+      </div>
+    ),
+  },
+  {
+    title: '动作',
+    width: 100,
+    render: (_, row) =>
+      row.code === '511010' ? <Tag>现金底仓</Tag> : row.action ? <ActionTag action={row.action} /> : '—',
+  },
+];
+
+const defenseCandidateColumns: ColumnsType<DefenseCandidate> = [
+  { title: '排名', dataIndex: 'rank', width: 58, align: 'right' },
+  { title: '代码', dataIndex: 'code', width: 82 },
+  { title: '名称', dataIndex: 'name', width: 180, ellipsis: true, render: (v: string | null, row) => v ?? row.code },
+  { title: '防御分', dataIndex: 'score', width: 80, align: 'right', render: (v: number) => fmtNum(v, 3) },
+  { title: 'Beta', dataIndex: 'beta', width: 68, align: 'right', render: (v: number) => fmtNum(v, 2) },
+  { title: '60日波动', dataIndex: 'vol', width: 84, align: 'right', render: (v: number) => `${(v * 100).toFixed(1)}%` },
+  { title: '最大相关', dataIndex: 'corr_max', width: 84, align: 'right', render: (v: number) => fmtNum(v, 2) },
+  {
+    title: 'MA60',
+    dataIndex: 'ma60_ok',
+    width: 72,
+    render: (v: boolean | undefined) => (v == null ? '—' : v ? <Tag color="green">水上</Tag> : <Tag color="red">水下</Tag>),
+  },
+  {
+    title: '结果',
+    dataIndex: 'status',
+    width: 150,
+    render: (v: string) => (
+      <Tag color={v === '入选' ? 'green' : v === 'MA60 水下' ? 'red' : v.startsWith('相关性') ? 'orange' : 'default'}>
+        {v}
+      </Tag>
+    ),
+  },
 ];
 
 function DefenseNodeDetail({ node }: { node: StrategyEntityNode }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const defense = node.state?.state === 'defense';
+  const basket = useDefenseBasketAt(node.signal_date, defense);
+  const data = basket.data;
+
   return (
     <Space direction="vertical" size={8} style={{ width: '100%' }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        防御期持仓：40% 动态权益 + 60% 国债。点持仓行展开该标的在触发段内的 K 线。
+        {defense
+          ? '防御期持仓：40% 动态权益 + 60% 国债。点持仓行展开该标的在触发段内的 K 线；下方候选表说明本次为什么这样筛。'
+          : '防御正常：沿用核心持仓；候选筛选只在防御触发后生效。点持仓行展开 K 线。'}
       </Typography.Text>
+      {defense && data && (
+        <Space size={[6, 6]} wrap>
+          <Tag color={data.risk ? 'red' : 'green'}>风险状态：{data.risk ? '防御中' : '正常'}</Tag>
+          <Tag>
+            breadth60 {fmtPct(data.breadth60, 1)} / {fmtPct(data.threshold, 1)}
+          </Tag>
+          <Tag>合格候选 {data.candidate_count}</Tag>
+          <Tag>MA60 上方 {data.ma60_above ?? '—'}</Tag>
+          <Tag color="orange">入选 {(data.picks ?? []).length} 只 + 国债</Tag>
+          <Tag>
+            权益 {fmtPct(data.equity_weight, 0)} / 国债 {fmtPct(1 - data.equity_weight, 0)}
+          </Tag>
+          <Tag>截面日 {data.as_of ?? node.signal_date}</Tag>
+        </Space>
+      )}
+      {defense && basket.isLoading && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          正在按节点日重建防御候选…
+        </Typography.Text>
+      )}
+      {defense && basket.error && (
+        <Alert type="warning" showIcon message="防御候选明细加载失败，下方仍展示节点持仓" description={String(basket.error)} />
+      )}
       <Table<StrategyEntityHolding>
         size="small"
         rowKey="code"
         columns={defenseColumns}
         dataSource={node.holdings}
         pagination={false}
-        scroll={{ x: 760 }}
+        scroll={{ x: 1_300 }}
         onRow={(row) => ({
           onClick: () => setExpanded((cur) => (cur === row.code ? null : row.code)),
           style: { cursor: 'pointer' },
@@ -102,6 +214,26 @@ function DefenseNodeDetail({ node }: { node: StrategyEntityNode }) {
           ),
         }}
       />
+      {defense && data && (
+        <>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            防御候选 TOP 20 · 入选 {(data.picks ?? []).length} 只；蓝色行为最终入选，其余在“结果”列标出淘汰原因。
+          </Typography.Text>
+          <Table<DefenseCandidate>
+            size="small"
+            rowKey="code"
+            columns={defenseCandidateColumns}
+            dataSource={(data.ranking ?? []).slice(0, 20)}
+            pagination={false}
+            scroll={{ x: 1_080 }}
+            rowClassName={(row) => (row.selected ? 'daily-row-active' : '')}
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            筛选顺序：硬底线 → 防御分降序 → MA60 水下跳过 → 相关性 &gt; {data.corr_cap} 跳过 → 最多 top3 →
+            inverse-vol 加权；防御期 {fmtPct(data.equity_weight, 0)} 动态权益 + {fmtPct(1 - data.equity_weight, 0)} 国债。
+          </Typography.Text>
+        </>
+      )}
     </Space>
   );
 }

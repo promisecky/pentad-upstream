@@ -110,6 +110,46 @@ def test_list_nodes_benchmarks_use_top10_and_hs300() -> None:
     assert rows[2]["hs300_return"] is None
 
 
+def test_detail_latest_node_marks_to_latest_close() -> None:
+    """最新节点还没有下一节点：也要给出持有中的“本段至今”收益，而不是留空。"""
+    from data.store.database import get_conn
+
+    conn = get_conn()
+    _seed(conn)
+    mark_day = "2024-01-30"
+    with conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO etf_daily (date, code, open, close, volume) VALUES (?, ?, ?, ?, ?)",
+            [
+                (mark_day, "510300", 1.35, 1.40, 1_000_000),
+                (mark_day, "159915", 3.20, 3.20, 1_000_000),
+            ],
+        )
+        core_store.replace_node(
+            conn,
+            {
+                "signal_date": DAYS[3],
+                "next_rebalance": "2024-02-06",
+                "generated_at": GENERATED_AT,
+                "rule_version": "core8-v1",
+                "scored": 2,
+                "min_aum_yi": 2.0,
+            },
+            [_pick("510300", 1, "hold"), _pick("159915", 2, "hold")],
+        )
+
+    data = nodes.detail(conn, DAYS[3])
+
+    assert data["ongoing"] is True
+    assert data["as_of"] == mark_day
+    by_code = {p["code"]: p for p in data["holdings"]}
+    assert by_code["510300"]["return"] == pytest.approx(1.40 / 1.331 - 1)
+    assert by_code["159915"]["return"] == pytest.approx(3.20 / 3.30 - 1)
+    assert by_code["510300"]["exit_date"] is None
+    assert by_code["510300"]["mark_date"] == mark_day
+    assert data["return"] == pytest.approx(((1.40 / 1.331 - 1) + (3.20 / 3.30 - 1)) / 2, abs=1e-6)
+
+
 def test_timeline_merges_contiguous_holding() -> None:
     from data.store.database import get_conn
 

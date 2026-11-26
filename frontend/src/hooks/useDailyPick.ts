@@ -109,9 +109,19 @@ export function useRefreshDailyLive() {
 export function useDefenseBasket(refetchInterval?: number) {
   return useQuery({
     queryKey: ['daily', 'defense'],
-    queryFn: fetchDefenseBasket,
+    queryFn: () => fetchDefenseBasket(),
     staleTime: refetchInterval ?? 300000,
     refetchInterval,
+  });
+}
+
+/** 历史防御节点：按节点日重建当时的候选/入选状态，用于解释“为什么这样筛”。 */
+export function useDefenseBasketAt(date: string, enabled = true) {
+  return useQuery({
+    queryKey: ['daily', 'defense', date],
+    queryFn: () => fetchDefenseBasket(date),
+    staleTime: 300000,
+    enabled,
   });
 }
 
@@ -269,6 +279,7 @@ export function useStrategyLedgerSummary(
     queryKey: ['strategy', 'ledger', 'summary', group, start ?? null, end ?? null],
     queryFn: () => fetchStrategyLedgerSummary(group, start, end),
     staleTime: 120000,
+    refetchOnMount: 'always',
     enabled,
   });
 }

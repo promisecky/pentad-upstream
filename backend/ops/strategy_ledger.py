@@ -562,105 +562,123 @@ def _holding_pnl(
     prev_by_day: dict[str, str],
     prices: dict[tuple[str, str], float],
 ) -> list[dict[str, Any]]:
-    """按“每日开盘权重 × ETF 当日涨跌”拆解区间贡献。
+    """按连续持仓段拆解区间贡献。
 
-    这样才能解释“量”和“幅度”：
-    - 日均权重：持有期间每天权重的均值；
-    - ETF区间涨跌：持有期间每日涨跌复利；
-    - 贡献：Σ(每日权重 × 每日涨跌)，来自实际逐日持仓，而不是期末权重 × 区间收益。
+    同一只 ETF 可能在周内卖出后又买回（例如防御恢复核心、次日再触发防御）。
+    这里以“仓位是否归零”为断点拆段：部分加减仓不拆，避免碎行；只有真正
+    卖出到 0 再买回才产生新的一段。贡献仍按每日开盘权重 × ETF 当日涨跌，
+    所以各段贡献之和与期间账本收益保持同源。
     """
-    codes: set[str] = set()
-    for row in bucket:
-        codes.update(p["code"] for p in row.get("positions_start", []))
-        codes.update(t["code"] for t in row.get("trades", []))
+    if not bucket:
+        return []
 
-    first_row = bucket[0]
-    last_row = bucket[-1]
-    held_at_start = {
-        p["code"] for p in first_row.get("positions_start", []) if float(p.get("weight") or 0) > EPS
-    }
-    end_held = {p["code"] for p in last_row.get("positions", []) if float(p.get("weight") or 0) > EPS}
-
-    stats: dict[str, dict[str, Any]] = {}
-    for row in bucket:
-        day = str(row["date"])[:10]
-        prev_day = prev_by_day.get(day)
-        if not prev_day:
-            continue
-        for position in row.get("positions_start", []):
-            code = position["code"]
-            weight = float(position.get("weight") or 0)
-            if weight <= EPS:
-                continue
-            close = prices.get((code, day))
-            prev_close = prices.get((code, prev_day))
-            if close is None or prev_close in (None, 0):
-                continue
-            pct = float(close) / float(prev_close) - 1
-            item = stats.setdefault(
-                code,
-                {
-                    "weight_sum": 0.0,
-                    "days": 0,
-                    "contribution": 0.0,
-                    "compound": 1.0,
-                    "first_prev": prev_day,
-                    "last_day": day,
-                },
-            )
-            item["weight_sum"] += weight
-            item["days"] += 1
-            item["contribution"] += weight * pct
-            item["compound"] *= 1 + pct
-            item["last_day"] = day
-
+    first_day = str(bucket[0]["date"])[:10]
+    start_prev = prev_by_day.get(first_day)
+    open_spells: dict[str, dict[str, Any]] = {}
     out: list[dict[str, Any]] = []
-    for code, item in stats.items():
-        days = int(item["days"])
-        if days <= 0:
-            continue
-        weight = float(item["weight_sum"]) / days
-        status = ("held" if code in held_at_start else "bought") if code in end_held else "sold"
-        start_price = prices.get((code, item["first_prev"]))
-        end_price = prices.get((code, item["last_day"]))
+
+    def positions(row: dict[str, Any], key: str) -> dict[str, float]:
+        return {
+            str(position["code"]): float(position.get("weight") or 0)
+            for position in row.get(key, [])
+        }
+
+    def price(code: str, day: str | None) -> float | None:
+        return prices.get((code, day)) if day else None
+
+    def open_spell(code: str, start_day: str, started_at_start: bool) -> None:
+        open_spells[code] = {
+            "code": code,
+            "start_date": start_day,
+            "start_price": price(code, start_day),
+            "started_at_start": started_at_start,
+            "weight_sum": 0.0,
+            "days": 0,
+            "contribution": 0.0,
+            "compound": 1.0,
+            "last_day": start_day,
+            "last_weight": 0.0,
+        }
+
+    def close_spell(spell: dict[str, Any], end_day: str | None, status: str) -> None:
+        days = int(spell["days"])
+        weight = spell["weight_sum"] / days if days else float(spell["last_weight"])
         out.append(
             {
-                "code": code,
+                "code": spell["code"],
                 "weight": round(weight, 6),
                 "days": days,
                 "status": status,
-                "start_date": item["first_prev"],
-                "start_price": start_price,
-                "end_date": item["last_day"],
-                "end_price": end_price,
-                "return": round(float(item["compound"]) - 1, 8),
-                "contribution": round(float(item["contribution"]), 8),
+                "start_date": spell["start_date"],
+                "start_price": spell["start_price"],
+                "end_date": end_day,
+                "end_price": price(spell["code"], end_day),
+                "return": round(float(spell["compound"]) - 1, 8) if days else 0.0,
+                "contribution": round(float(spell["contribution"]), 8),
             }
         )
-    # 期末最后一天收盘新买入（如周五收盘防御触发）：本期没有持有天数，
-    # 但期末持仓里已经出现；补一行 0 贡献，避免“期末持仓有、盈亏列表没有”的错觉。
-    last_day = str(last_row["date"])[:10]
-    end_positions = {str(p["code"]): p for p in last_row.get("positions", [])}
-    for code in sorted(end_held - set(stats)):
-        position = end_positions.get(code)
-        if not position:
-            continue
-        price = prices.get((code, last_day))
-        out.append(
-            {
-                "code": code,
-                "weight": round(float(position.get("weight") or 0), 6),
-                "days": 0,
-                "status": "bought",
-                "start_date": last_day,
-                "start_price": price,
-                "end_date": last_day,
-                "end_price": price,
-                "return": 0.0,
-                "contribution": 0.0,
-            }
+
+    for code, weight in positions(bucket[0], "positions_start").items():
+        if weight > EPS:
+            open_spell(code, start_prev or first_day, True)
+
+    last_day = first_day
+    for row in bucket:
+        day = str(row["date"])[:10]
+        last_day = day
+        prev_day = prev_by_day.get(day)
+        start_positions = positions(row, "positions_start")
+        end_positions = positions(row, "positions")
+
+        # 数据缺口兜底：持仓不在当日开盘快照里，说明前一日收盘前已退出。
+        for code in list(open_spells):
+            if code not in start_positions:
+                close_spell(open_spells.pop(code), prev_day or day, "sold")
+        # 异常缺口兜底：开盘有仓位但没有 open spell，按前一日收盘补开一段。
+        for code, weight in start_positions.items():
+            if weight > EPS and code not in open_spells:
+                open_spell(code, prev_day or day, False)
+                open_spells[code]["last_weight"] = weight
+
+        for code, spell in open_spells.items():
+            weight = start_positions.get(code, 0.0)
+            if weight <= EPS or not prev_day:
+                continue
+            close = price(code, day)
+            prev_close = price(code, prev_day)
+            if close is None or prev_close in (None, 0):
+                continue
+            pct = float(close) / float(prev_close) - 1
+            spell["weight_sum"] += weight
+            spell["days"] += 1
+            spell["contribution"] += weight * pct
+            spell["compound"] *= 1 + pct
+            spell["last_day"] = day
+            spell["last_weight"] = weight
+
+        # 收盘后仓位归零 = 这一段结束；新出现的代码 = 新的一段。
+        for code in list(open_spells):
+            if end_positions.get(code, 0.0) <= EPS:
+                spell = open_spells.pop(code)
+                # 期初已持有 → 已卖出；期内先买入再卖出 → 本期买入后卖出。
+                close_spell(spell, day, "sold" if spell["started_at_start"] else "bought_sold")
+        for code, weight in end_positions.items():
+            if weight > EPS and code not in open_spells:
+                open_spell(code, day, False)
+                open_spells[code]["last_weight"] = weight
+
+    for spell in open_spells.values():
+        status = "held" if spell["started_at_start"] else "bought"
+        close_spell(spell, last_day, status)
+
+    out.sort(
+        key=lambda row: (
+            -(float(row["contribution"] or 0)),
+            -float(row["weight"] or 0),
+            row["code"],
+            row.get("start_date") or "",
         )
-    out.sort(key=lambda row: (-(float(row["contribution"] or 0)), -float(row["weight"] or 0), row["code"]))
+    )
     return out
 
 
@@ -795,7 +813,7 @@ def _compute_summary(
     return {"group": group, "as_of": as_of, "periods": periods_out}
 
 
-_PERIOD_VERSION = "v5"
+_PERIOD_VERSION = "v7"
 _PAYLOAD_KEYS = ("state_changes", "holdings_start", "holdings_end", "holdings_pnl", "trades")
 
 
@@ -872,6 +890,11 @@ def _load_materialized(
             "turnover": row["turnover"],
         }
         cells_by_key.setdefault(row["period_key"], {})[row["strategy_id"]] = cell
+    # 物化表必须是完整的三策略行；缺任何一列都视为半成品缓存，回退实时重算，
+    # 避免页面在重建/物化窗口读到“只有防御、原始和年线空白”的响应。
+    required = {sid.value for sid in StrategyId}
+    if any(set(cells) != required for cells in cells_by_key.values()):
+        return None
     periods_out = []
     for key in sorted(cells_by_key):
         cells = cells_by_key[key]

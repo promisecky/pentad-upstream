@@ -117,9 +117,12 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
     if node is None:
         raise ValueError(f"{signal} 不是换仓节点")
     settle = node["next_rebalance"]
+    as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    ongoing = bool(not settle or (as_of and settle > as_of))
+    mark = as_of if ongoing else settle
     picks = node["holdings"] + node["sells"] + node["ranked"]
     codes = sorted({p["code"] for p in picks})
-    load_end = max(d for d in (signal, settle) if d)
+    load_end = max(d for d in (signal, mark) if d)
     prices = load_price_range(conn, codes, signal, load_end)
 
     def enrich(pick: dict[str, Any]) -> dict[str, Any]:
@@ -132,8 +135,8 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         ret = None
         if pick.get("held"):
             entry_date = signal
-            exit_date = settle
-            exit_ = price_at(prices, code, settle) if settle else None
+            exit_date = None if ongoing else settle
+            exit_ = price_at(prices, code, mark) if mark else None
             ret = exit_ / entry - 1 if entry and exit_ else None
         elif sell_at:
             entry_date = signal
@@ -143,17 +146,21 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         row["sell_at"] = sell_at
         row["price"] = entry
         row["entry_price"] = entry if pick.get("held") else None
-        row["next_price"] = exit_ if pick.get("held") else None
+        row["next_price"] = exit_ if pick.get("held") and not ongoing else None
         row["entry_date"] = entry_date
         row["exit_date"] = exit_date
         row["return"] = ret
+        row["mark_price"] = exit_ if pick.get("held") and ongoing else None
+        row["mark_date"] = mark if pick.get("held") and ongoing else None
         return row
 
     data = dict(node)
     data["holdings"] = [enrich(p) for p in node["holdings"]]
     data["sells"] = [enrich(p) for p in node["sells"]]
     data["ranked"] = [enrich(p) for p in node["ranked"]]
-    data["return"] = _equal_weight(prices, [p["code"] for p in node["holdings"]], signal, settle)
+    data["return"] = _equal_weight(prices, [p["code"] for p in node["holdings"]], signal, mark)
+    data["as_of"] = mark
+    data["ongoing"] = ongoing
     return data
 
 

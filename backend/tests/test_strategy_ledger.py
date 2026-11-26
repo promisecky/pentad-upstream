@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import pytest
@@ -224,6 +225,118 @@ def test_holding_pnl_includes_last_day_bought_with_zero_contribution() -> None:
     assert d["status"] == "bought"
     assert d["contribution"] == 0.0
     assert d["return"] == 0.0
+
+
+def test_holding_pnl_splits_round_trip_into_continuous_spells() -> None:
+    """卖出到 0 再买回必须拆成两段；贡献仍按实际持有日加总。"""
+    bucket = [
+        {
+            "date": "2024-01-02",
+            "positions_start": [{"code": "T", "weight": 0.6}],
+            "positions": [{"code": "T", "weight": 0.6}],
+            "trades": [],
+        },
+        {
+            "date": "2024-01-03",
+            "positions_start": [{"code": "T", "weight": 0.6}],
+            "positions": [{"code": "T", "weight": 0.6}],
+            "trades": [],
+        },
+        {
+            "date": "2024-01-04",
+            "positions_start": [{"code": "T", "weight": 0.6}],
+            "positions": [{"code": "A", "weight": 1.0}],
+            "trades": [{"code": "T", "action": "sell", "target_weight": 0.0}],
+        },
+        {
+            "date": "2024-01-05",
+            "positions_start": [{"code": "A", "weight": 1.0}],
+            "positions": [{"code": "T", "weight": 0.6}],
+            "trades": [{"code": "T", "action": "buy", "target_weight": 0.6}],
+        },
+        {
+            "date": "2024-01-06",
+            "positions_start": [{"code": "T", "weight": 0.6}],
+            "positions": [{"code": "T", "weight": 0.6}],
+            "trades": [],
+        },
+    ]
+    prev = {
+        "2024-01-02": "2024-01-01",
+        "2024-01-03": "2024-01-02",
+        "2024-01-04": "2024-01-03",
+        "2024-01-05": "2024-01-04",
+        "2024-01-06": "2024-01-05",
+    }
+    prices = {
+        ("T", "2024-01-01"): 100.0,
+        ("T", "2024-01-02"): 100.0,
+        ("T", "2024-01-03"): 101.0,
+        ("T", "2024-01-04"): 102.0,
+        ("T", "2024-01-05"): 102.0,
+        ("T", "2024-01-06"): 101.0,
+        ("A", "2024-01-04"): 1.0,
+        ("A", "2024-01-05"): 1.1,
+    }
+
+    rows = strategy_ledger._holding_pnl(bucket, prev, prices)
+    treasury = [row for row in rows if row["code"] == "T"]
+    assert len(treasury) == 2, "国债卖出后又买回，不能合并成一段"
+
+    first = next(row for row in treasury if row["status"] == "sold")
+    assert first["start_date"] == "2024-01-01"
+    assert first["end_date"] == "2024-01-04"
+    assert first["days"] == 3
+    assert first["return"] == pytest.approx(0.02)
+    assert first["contribution"] == pytest.approx(0.6 * (0.01 + 102.0 / 101.0 - 1))
+
+    second = next(row for row in treasury if row["status"] == "bought")
+    assert second["start_date"] == "2024-01-05"
+    assert second["end_date"] == "2024-01-06"
+    assert second["days"] == 1
+    assert second["return"] == pytest.approx(101.0 / 102.0 - 1)
+    assert second["contribution"] == pytest.approx(0.6 * (101.0 / 102.0 - 1))
+
+    equity = next(row for row in rows if row["code"] == "A")
+    assert equity["start_date"] == "2024-01-04"
+    assert equity["end_date"] == "2024-01-05"
+    assert equity["days"] == 1
+    assert equity["status"] == "bought_sold", "期内买入再卖出，不能只写已卖出"
+    assert equity["return"] == pytest.approx(0.1)
+
+
+def test_load_materialized_rejects_incomplete_strategy_cells() -> None:
+    """物化表只有防御行时不能直接回给页面；否则原始/年线会整列空白。"""
+    conn = get_conn()
+    strategy_store.ensure_schema(conn)
+    payload = json.dumps({key: [] for key in strategy_ledger._PAYLOAD_KEYS})
+    strategy_store.replace_ledger_periods(
+        conn,
+        "week",
+        [
+            {
+                "strategy_id": "defense",
+                "period_key": "2024-W01",
+                "label": "2024 第01周",
+                "start_date": "2024-01-02",
+                "end_date": "2024-01-05",
+                "state_start": "defense",
+                "state_end": "defense",
+                "period_return": 0.0,
+                "contribution_sum": 0.0,
+                "contribution_gap": 0.0,
+                "trade_count": 0,
+                "buy_count": 0,
+                "sell_count": 0,
+                "turnover": 0.0,
+                "payload": payload,
+            }
+        ],
+        strategy_ledger._period_signature(conn),
+        "2024-01-05",
+    )
+
+    assert strategy_ledger._load_materialized(conn, "week", None) is None
 
 
 def test_ledger_weekly_return_uses_daily_positions_not_legacy_nav() -> None:

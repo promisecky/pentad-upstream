@@ -483,14 +483,34 @@ export function buildRegimeOption(history: MacroHistoryPoint[], compact = false)
   } as EChartsOption;
 }
 
-/** 今日盘中 breadth60：每分钟采样，横轴只到分钟；虚线仍是 30% 阈值。 */
+/** 今日盘中 breadth60：左轴自动缩放看波动，右轴同时展示上涨占比。 */
 export function buildIntradayBreadthOption(points: MacroIntradayPoint[], threshold = 0.3): EChartsOption {
   const times = points.map((point) => point.time);
   const values = points.map((point) => (point.breadth60 == null ? null : Number((point.breadth60 * 100).toFixed(2))));
+  const upRatios = points.map((point) => {
+    const total = point.up + point.down + point.flat;
+    return total > 0 ? Number(((point.up / total) * 100).toFixed(2)) : null;
+  });
   const thresholdPct = Number((threshold * 100).toFixed(0));
+  const finite = values.filter((value): value is number => value != null);
+  const lo = finite.length ? Math.min(...finite) : 0;
+  const hi = finite.length ? Math.max(...finite) : 100;
+  const span = Math.max(hi - lo, 0.6);
+  const pad = Math.max(span * 0.3, 0.2);
+  const yMin = Math.max(0, Number((lo - pad).toFixed(2)));
+  const yMax = Math.min(100, Number((hi + pad).toFixed(2)));
+  const thresholdVisible = thresholdPct >= yMin && thresholdPct <= yMax;
   return {
     animation: false,
-    grid: { left: 46, right: 18, top: 18, bottom: 28 },
+    grid: { left: 48, right: 52, top: 30, bottom: 28 },
+    legend: {
+      data: ["breadth60", "上涨占比"],
+      top: 0,
+      right: 8,
+      itemWidth: 14,
+      itemHeight: 8,
+      textStyle: { fontSize: 10, color: "#8c8c8c" },
+    },
     tooltip: {
       trigger: "axis",
       confine: true,
@@ -498,9 +518,13 @@ export function buildIntradayBreadthOption(points: MacroIntradayPoint[], thresho
         const rows = params as Array<{ dataIndex: number }>;
         const row = points[rows[0]?.dataIndex ?? 0];
         if (!row) return "";
+        const total = row.up + row.down + row.flat;
+        const upRatio = total > 0 ? row.up / total : null;
         return `${row.time} · 水上 ${row.above} / 水下 ${row.below}<br/>breadth60 <b>${pct(
           row.breadth60,
-        )}</b> · 涨 ${row.up} / 跌 ${row.down}<br/>中位涨跌 ${signedPct(row.median_pct)}`;
+        )}</b> · 涨 ${row.up} / 跌 ${row.down} / 平 ${row.flat}<br/>上涨占比 ${pct(
+          upRatio,
+        )} · 中位涨跌 ${signedPct(row.median_pct)}<br/>沪深300 ${num(row.hs300_price)} (${signedPct(row.hs300_pct)})`;
       },
     },
     xAxis: {
@@ -509,36 +533,75 @@ export function buildIntradayBreadthOption(points: MacroIntradayPoint[], thresho
       axisLabel: { fontSize: 10, hideOverlap: true },
       axisLine: { lineStyle: { color: "#d9d9d9" } },
     },
-    yAxis: {
-      type: "value",
-      min: 0,
-      max: 100,
-      axisLabel: { fontSize: 10, formatter: "{value}%" },
-      splitLine: { lineStyle: { color: "#f0f0f0" } },
-    },
+    yAxis: [
+      {
+        type: "value",
+        name: "breadth60",
+        nameTextStyle: { fontSize: 10, color: "#8c8c8c" },
+        min: yMin,
+        max: yMax,
+        axisLabel: { fontSize: 10, formatter: "{value}%" },
+        splitLine: { lineStyle: { color: "#f0f0f0" } },
+      },
+      {
+        type: "value",
+        name: "上涨占比",
+        nameTextStyle: { fontSize: 10, color: "#8c8c8c" },
+        min: 0,
+        max: 100,
+        position: "right",
+        axisLabel: { fontSize: 10, formatter: "{value}%" },
+        splitLine: { show: false },
+        axisLine: { show: false },
+        axisTick: { show: false },
+      },
+    ],
     series: [
       {
-        name: "今日 breadth60",
+        name: "breadth60",
         type: "line",
+        yAxisIndex: 0,
         data: values,
         showSymbol: false,
         connectNulls: true,
         lineStyle: { width: 1.8, color: BREADTH },
         itemStyle: { color: BREADTH },
         areaStyle: { color: "rgba(19,194,194,0.12)" },
+        markArea: {
+          silent: true,
+          itemStyle: { color: "rgba(207,19,34,0.055)" },
+          // 当前视图完全在 30% 下方时，整个绘图区就是风险区；阈值进入视图后只填到阈值线。
+          data: [[{ yAxis: yMin }, { yAxis: thresholdVisible ? thresholdPct : yMax }]],
+        },
         markLine: {
           silent: true,
           symbol: "none",
           label: {
             position: "insideStartTop",
-            formatter: `阈值 ${thresholdPct}%`,
+            formatter: thresholdVisible ? `阈值 ${thresholdPct}%` : `${thresholdPct}% 阈值（视图上方）`,
             fontSize: 10,
-            color: "#8c8c8c",
+            color: thresholdVisible ? "#8c8c8c" : "#cf1322",
           },
-          lineStyle: { color: "#8c8c8c", type: "dashed", width: 1 },
-          data: [{ yAxis: thresholdPct }],
+          lineStyle: {
+            color: "#bfbfbf",
+            type: "dashed",
+            width: 1,
+          },
+          // 视图放大时把阈值线落在顶边，作为“上方仍有 30% 阈值”的提示，而不是把纵轴拉回 0-100。
+          data: [{ yAxis: thresholdVisible ? thresholdPct : yMax }],
         },
+      },
+      {
+        name: "上涨占比",
+        type: "line",
+        yAxisIndex: 1,
+        data: upRatios,
+        showSymbol: false,
+        connectNulls: true,
+        lineStyle: { width: 1.2, color: UP, type: "dashed" },
+        itemStyle: { color: UP },
       },
     ],
   };
 }
+

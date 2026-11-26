@@ -50,9 +50,14 @@ const holdingColumns: ColumnsType<DailyNodePick> = [
   },
   {
     title: '区间收益',
-    width: 96,
+    width: 100,
     align: 'right',
-    render: (_, row) => <span style={{ color: returnColor(row.return) }}>{fmtSignedPct(row.return)}</span>,
+    render: (_, row) => (
+      <div>
+        <div style={{ color: returnColor(row.return) }}>{fmtSignedPct(row.return)}</div>
+        {row.mark_date && <div style={{ fontSize: 10, color: '#8c8c8c' }}>至 {row.mark_date}</div>}
+      </div>
+    ),
   },
   { title: '动作', width: 104, render: (_, row) => <ActionTag action={row.action} /> },
 ];
@@ -92,6 +97,7 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
           <Typography.Text type="secondary">
             评分池 {detail.scored} · 节点等权收益{' '}
             <span style={{ color: returnColor(detail.return) }}>{fmtSignedPct(detail.return)}</span>
+            {detail.ongoing && `（本段至今，截至 ${detail.as_of ?? '最新'}）`}
           </Typography.Text>
         </Space>
       }

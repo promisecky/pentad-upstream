@@ -257,6 +257,43 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
     return _store(_picks_cache, day, payload)
 
 
+def _attach_node_marks(conn: sqlite3.Connection, built: list[dict[str, Any]], node: str | None) -> None:
+    """给全量实时排名补最近节点的收盘价与排名，供「节点涨跌 / 排名变化」使用。"""
+    if not node:
+        return
+    closes = context.node_closes(conn, node, [str(row["code"]) for row in built])
+    ranks: dict[str, int] = {}
+    # 节点全量排名优先读筛选快照；快照存在时 build_cached 命中很快。
+    # 只有快照缺失/损坏时才退回 fitted_core_pick 的 top20+持仓（部分行会是 —）。
+    try:
+        from pages.daily.screen import cache as screen_cache
+        from pages.daily.screen import store as screen_store
+
+        screen_store.ensure_schema(conn)
+        if screen_store.get(conn, node) is not None:
+            screen = screen_cache.build_cached(conn, node)
+            ranks = {
+                str(row["code"]): int(row["core8_rank"])
+                for row in screen.get("rows", [])
+                if row.get("core8_rank") is not None
+            }
+    except Exception:  # noqa: BLE001 - 快照只影响展示，失败退回节点 pick
+        ranks = {}
+    if not ranks:
+        ranks = {
+            str(row["code"]): int(row["core_rank"])
+            for row in conn.execute(
+                "SELECT code, core_rank FROM fitted_core_pick WHERE signal_date=?",
+                (node,),
+            )
+            if row["core_rank"] is not None
+        }
+    for row in built:
+        code = str(row["code"])
+        row["node_close"] = closes.get(code)
+        row["node_rank"] = ranks.get(code)
+
+
 def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
     """全量实时排名(约 3MB): 10 分钟一批; 与收盘筛选同构, 前端复用同一表格组件。"""
     if not force:
@@ -269,6 +306,9 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
     built = rows.build_rows(
         c["meta"], c["daily_all"], c["rows"], c["candidates"], c["scored"], set(c["held_codes"]), c["quotes"], day
     )
+    # 全量排名也要带节点基准：前端「节点涨跌 / 排名变化」对所有标的都可用，
+    # 不只对当前持仓可用（未持有 = 若节点买入至今）。
+    _attach_node_marks(conn, built, c["last_node"])
     payload = {
         "live": True,
         "signal_date": day,

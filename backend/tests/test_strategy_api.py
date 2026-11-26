@@ -191,6 +191,108 @@ def test_compare_includes_macro_daily_states_holdings_and_returns() -> None:
     assert defense[1]["day_return"] == 0.04  # 0.6*0 + 0.4*10%
 
 
+def test_defense_nodes_expose_rank_return_and_selection_reason() -> None:
+    """防御节点明细要和原始节点一样能回答：排名、区间收益、动作、为什么入选。"""
+    conn = get_conn()
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, ?)",
+            [
+                ("510300", "沪深300ETF测试", "指数型-股票"),
+                ("511010", "国债ETF测试", "债券型"),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close) VALUES (?, ?, ?)",
+            [
+                ("2024-02-01", "510300", 1.0),
+                ("2024-02-01", "511010", 1.0),
+                ("2024-02-05", "510300", 1.1),
+                ("2024-02-05", "511010", 1.01),
+                ("2024-02-06", "510300", 1.2),
+                ("2024-02-06", "511010", 1.0),
+            ],
+        )
+    for day in ("2024-02-01", "2024-02-05"):
+        strategy_store.replace_state(
+            conn,
+            [
+                {
+                    "strategy_id": "defense",
+                    "date": day,
+                    "state": "defense",
+                    "reason": "defense_node=2024-02-01",
+                    "node_date": "2024-02-01",
+                }
+            ],
+        )
+        strategy_store.replace_holdings(
+            conn,
+            "defense",
+            day,
+            [
+                {"effective_date": "2024-02-01", "code": "511010", "weight": 0.6, "entry_date": "2024-02-01"},
+                {"effective_date": "2024-02-01", "code": "510300", "weight": 0.4, "entry_date": "2024-02-01"},
+            ],
+        )
+    strategy_store.replace_ranking(
+        conn,
+        "defense",
+        "2024-02-01",
+        "weekly",
+        [{"rank": 1, "code": "510300", "score": 0.79, "source": "live"}],
+    )
+    analytics_repo.replace_defense(
+        conn,
+        "2024-02-01",
+        [
+            {
+                "code": "510300",
+                "defense_score": 0.79,
+                "down_capture": -0.5,
+                "down_excess": 0.01,
+                "beta60": -0.3,
+                "vol60": 0.12,
+                "dd120": 0.0,
+                "amount_yi": 1.0,
+                "hard_floor_pass": True,
+                "corr_max": 0.2,
+                "selected": True,
+                "selection_status": "入选",
+            }
+        ],
+    )
+
+    data = router.nodes("defense")
+
+    node = next(n for n in data["nodes"] if n["signal_date"] == "2024-02-01")
+    holdings = {h["code"]: h for h in node["holdings"]}
+    equity = holdings["510300"]
+    assert equity["node_rank"] == 1
+    assert equity["node_return"] == pytest.approx(0.10)
+    assert equity["entry_price"] == pytest.approx(1.0)
+    assert equity["exit_price"] == pytest.approx(1.1)
+    assert equity["exit_date"] == "2024-02-05"
+    assert equity["action"] == "buy"
+    assert equity["selection_status"] == "入选"
+    assert equity["ma60_ok"] is True
+    assert equity["selected"] is True
+    assert equity["corr_max"] == pytest.approx(0.2)
+    assert equity["hard_floor_pass"] is True
+    treasury = holdings["511010"]
+    assert treasury["node_rank"] is None
+    assert treasury["node_return"] == pytest.approx(0.01)
+    assert node["return"] == pytest.approx(0.046)
+
+    ongoing = next(n for n in data["nodes"] if n["signal_date"] == "2024-02-05")
+    assert ongoing["ongoing"] is True
+    live_equity = {h["code"]: h for h in ongoing["holdings"]}["510300"]
+    assert live_equity["node_return"] == pytest.approx(1.2 / 1.1 - 1)
+    assert live_equity["mark_date"] == "2024-02-06"
+    assert live_equity["exit_date"] is None
+    assert live_equity["exit_price"] is None
+
+
 def _seed_live_overview() -> None:
     conn = get_conn()
     with conn:

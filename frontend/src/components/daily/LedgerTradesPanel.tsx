@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Col, Grid, Pagination, Row, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type {
   StrategyHoldingPnl,
@@ -92,14 +92,16 @@ const GROUP_STATUS_LABEL: Record<GroupStatus, string> = {
   held: '持有中',
   bought: '本期买入',
   sold: '已卖出',
+  bought_sold: '本期买入后卖出',
   end_bought: '期末买入',
 };
 
 const GROUP_STATUS_ORDER: Record<GroupStatus, number> = {
   sold: 0,
-  held: 1,
-  bought: 2,
-  end_bought: 3,
+  bought_sold: 1,
+  held: 2,
+  bought: 3,
+  end_bought: 4,
 };
 
 function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
@@ -154,7 +156,17 @@ function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
                 {endBought ? `${group.start} 收盘` : `${group.start} → ${group.end}`}
               </span>
               <Tag
-                color={endBought ? 'gold' : group.status === 'sold' ? 'default' : group.status === 'held' ? 'blue' : 'red'}
+                color={
+                  endBought
+                    ? 'gold'
+                    : group.status === 'sold'
+                      ? 'default'
+                      : group.status === 'held'
+                        ? 'blue'
+                        : group.status === 'bought_sold'
+                          ? 'orange'
+                          : 'red'
+                }
                 style={{ marginInlineEnd: 0 }}
               >
                 {GROUP_STATUS_LABEL[group.status]}
@@ -170,7 +182,7 @@ function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
               .sort((a, b) => a.code.localeCompare(b.code))
               .map((row) => (
                 <div
-                  key={row.code}
+                  key={`${row.code}-${row.start_date ?? ''}-${row.end_date ?? ''}`}
                   style={{
                     display: 'grid',
                     gridTemplateColumns: 'minmax(0,1fr) 34px 56px 56px',
@@ -284,12 +296,15 @@ function TradesTable({ trades, compact = false }: { trades: StrategyLedgerTrade[
 function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
   if (!cell) return <Typography.Text type="secondary">—</Typography.Text>;
   const changes = cell.state_changes;
-  const sortedPnl = [...cell.holdings_pnl].sort(
-    (a, b) => (b.contribution ?? -Infinity) - (a.contribution ?? -Infinity),
-  );
-  const best = sortedPnl[0];
-  const worst = sortedPnl[sortedPnl.length - 1];
-  const soldCount = cell.holdings_pnl.filter((row) => row.status === 'sold').length;
+  // “最佳/最差”按 ETF 汇总，避免同一只 ETF 因卖出后又买回而出现两次。
+  const contributionByCode = new Map<string, number>();
+  for (const row of cell.holdings_pnl) {
+    contributionByCode.set(row.code, (contributionByCode.get(row.code) ?? 0) + (row.contribution ?? 0));
+  }
+  const sortedCodes = [...contributionByCode.entries()].sort((a, b) => b[1] - a[1]);
+  const best = sortedCodes[0];
+  const worst = sortedCodes[sortedCodes.length - 1];
+  const soldCount = cell.holdings_pnl.filter((row) => row.status === 'sold' || row.status === 'bought_sold').length;
   return (
     <Space direction="vertical" size={2} style={{ width: '100%' }}>
       <div style={{ fontSize: 11 }}>
@@ -309,12 +324,12 @@ function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
       <span style={{ color: returnColor(cell.return), fontWeight: 600 }}>{fmtSignedPct(cell.return)}</span>
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
         买 {cell.buy_count} 笔 / 卖 {cell.sell_count} 笔 · 换手 {fmtPct(cell.turnover, 0)}
-        {soldCount > 0 ? ` · 已卖出 ${soldCount} 只` : ''}
+        {soldCount > 0 ? ` · 卖出 ${soldCount} 只` : ''}
       </Typography.Text>
-      {best && worst && best.code !== worst.code && (
+      {best && worst && best[0] !== worst[0] && (
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          全期贡献（含已卖出）最佳 {best.code} {fmtSignedPct(best.contribution)} · 最差 {worst.code}{' '}
-          {fmtSignedPct(worst.contribution)}
+          全期贡献（含已卖出）最佳 {best[0]} {fmtSignedPct(best[1])} · 最差 {worst[0]}{' '}
+          {fmtSignedPct(worst[1])}
         </Typography.Text>
       )}
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
@@ -372,7 +387,6 @@ function TradeTimeline({ trades }: { trades: StrategyLedgerTrade[] }) {
 }
 
 function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: StrategyIdKey }) {
-  const [showTrades, setShowTrades] = useState(false);
   if (!cell) {
     return (
       <div>
@@ -392,29 +406,12 @@ function PeriodBlock({ cell, strategy }: { cell?: StrategyPeriodCell; strategy: 
         </Tooltip>
       </Space>
       <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 6 }}>
-        {cell.start} → {cell.end} · 期初 {cell.holdings_start.length} 只 · 期末 {cell.holdings_end.length} 只 ·
-        买 {cell.buy_count} / 卖 {cell.sell_count}
+        {cell.start} → {cell.end} · 买 {cell.buy_count} / 卖 {cell.sell_count} · 换手 {fmtPct(cell.turnover, 0)}
       </Typography.Text>
-      <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
-        本期持仓盈亏（含已卖出）
+      <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 2 }}>
+        逐笔成交（决策日收盘再平衡）
       </Typography.Text>
-      <Typography.Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 2 }}>
-        贡献 = Σ(每日开盘权重 × ETF当日涨跌)，来自逐日持仓；ETF区间为持有期间复利，日均权重为持有日权重均值。
-      </Typography.Text>
-      <HoldingGroupList rows={cell.holdings_pnl} />
-      <Space size={8} wrap style={{ marginTop: 8, fontSize: 11 }}>
-        <Typography.Text type="secondary">持仓贡献合计 {fmtSignedPct(cell.contribution_sum)}</Typography.Text>
-        <Tooltip title="复利差异 = 本期账本复利收益 - 逐日贡献加总；只反映复利/舍入差，现金与权重变化已包含在逐日持仓里。">
-          <Typography.Text type="secondary">复利差异 {fmtSignedPct(cell.contribution_gap)}</Typography.Text>
-        </Tooltip>
-      </Space>
-      <Typography.Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 4 }}>
-        本期收益与持仓贡献都来自同一份日度账本；官方策略净值曲线见策略对比页。
-      </Typography.Text>
-      <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setShowTrades((value) => !value)}>
-        {showTrades ? '收起逐笔成交' : `查看逐笔成交（${cell.trades.length} 笔）`}
-      </Button>
-      {showTrades && <TradeTimeline trades={cell.trades} />}
+      <TradeTimeline trades={cell.trades} />
     </div>
   );
 }
@@ -528,6 +525,8 @@ function AllStrategiesTable({ periods }: { periods: Array<{ key: string; label: 
   ];
   return (
     <Table
+      className="ledger-period-table"
+      sticky={{ offsetHeader: 0 }}
       size="small"
       rowKey="key"
       columns={columns}
@@ -735,8 +734,19 @@ export default function LedgerTradesPanel() {
     setParams(nextParams, { replace: true });
   };
 
+  const { refetch: refetchSummary, isFetching: summaryFetching } = summary;
   const loading = filter === 'all' ? summary.isLoading : single.isLoading;
   const error = filter === 'all' ? summary.error : single.error;
+  const incomplete =
+    filter === 'all' &&
+    (summary.data?.periods ?? []).some(
+      (period) => !period.strategies.core || !period.strategies.gated || !period.strategies.defense,
+    );
+  useEffect(() => {
+    // 服务重启/物化窗口可能返回过只有防御的半份响应；发现缺列就自动重取，
+    // 不把“原始/年线整列空白”留在页面上。
+    if (incomplete && !summaryFetching) void refetchSummary();
+  }, [incomplete, summaryFetching, refetchSummary]);
   if (error) {
     return <Alert type="error" showIcon message="策略账本加载失败" description={String(error)} />;
   }
@@ -794,6 +804,15 @@ export default function LedgerTradesPanel() {
       }
     >
       {loading && <Card size="small" loading />}
+      {!loading && filter === 'all' && incomplete && (
+        <Alert
+          type="warning"
+          showIcon
+          message="账本汇总缺少策略列，正在重新加载"
+          action={<Button size="small" onClick={() => void refetchSummary()}>重新加载</Button>}
+          style={{ marginBottom: 8 }}
+        />
+      )}
       {!loading && filter === 'all' && <AllStrategiesTable periods={summary.data?.periods ?? []} />}
       {!loading && filter !== 'all' && (
         <SegmentTable segments={single.data?.segments ?? []} days={single.data?.days ?? []} />

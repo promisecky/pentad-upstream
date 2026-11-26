@@ -87,6 +87,18 @@ def _trade_rows(
         after = float(target.get(code, 0.0))
         delta = after - before
         if abs(delta) <= EPS:
+            if code in prev and code in target:
+                rows.append(
+                    {
+                        "trade_date": day,
+                        "signal_date": day,
+                        "code": code,
+                        "action": "hold",
+                        "weight": round(after, 8),
+                        "price": _close(conn, code, day),
+                        "reason": reason,
+                    }
+                )
             continue
         rows.append(
             {

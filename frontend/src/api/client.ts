@@ -52,7 +52,7 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(withBase(path), { ...init, signal: controller.signal });
+    const res = await fetch(withBase(path), { cache: 'no-store', ...init, signal: controller.signal });
     if (!res.ok) {
       const text = await res.text();
       throw new Error(`${res.status} ${text.slice(0, 200)}`);
@@ -151,7 +151,8 @@ export const fetchDailyNode = (signalDate: string) =>
 export const fetchDailyTimeline = (start?: string, end?: string) =>
   getJson<DailyHoldingSpell[]>(`/api/dailypick/timeline${rangeQuery(start, end)}`);
 
-export const fetchDefenseBasket = () => getJson<DefenseBasket>('/api/dailypick/defense');
+export const fetchDefenseBasket = (date?: string) =>
+  getJson<DefenseBasket>(`/api/dailypick/defense${date ? `?date=${encodeURIComponent(date)}` : ''}`);
 
 export const fetchDefenseHistory = () => getJson<DefenseHistory>('/api/dailypick/defense/history', HEAVY_TIMEOUT_MS);
 

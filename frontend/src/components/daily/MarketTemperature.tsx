@@ -24,6 +24,24 @@ interface LiveStats {
 }
 
 /** 市场温度：实时用全量排名行算涨跌家数/中位数；非实时用最近结算日的股票池均值/上涨占比。 */
+function EmptyTemperature({ message }: { message: string }) {
+  return (
+    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+      <Row gutter={8}>
+        {['上涨', '下跌', '平盘', '中位数'].map((title) => (
+          <Col span={6} key={title}>
+            <Statistic title={title} value="—" valueStyle={{ fontSize: 20, color: '#bfbfbf' }} />
+          </Col>
+        ))}
+      </Row>
+      <div style={{ height: 10, borderRadius: 5, background: '#f0f0f0' }} />
+      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+        {message}
+      </Typography.Text>
+    </Space>
+  );
+}
+
 export default function MarketTemperature({
   rows,
   settled,
@@ -65,7 +83,7 @@ export default function MarketTemperature({
 
   const titleExtra = live ? (
     <Space size={8}>
-      <Tag color={temperatureColor}>{temperature}</Tag>
+      <Tag color={stats ? temperatureColor : 'default'}>{stats ? temperature : '—'}</Tag>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {stats ? `${stats.n} 只股票型 ETF · 盘中` : '等待实时排名'}
       </Typography.Text>
@@ -79,9 +97,11 @@ export default function MarketTemperature({
     </Space>
   );
 
+  const showSkeleton = Boolean(loading) && (live ? !stats : !settled);
   return (
-    <Card size="small" loading={loading && !stats && !settled} title="市场温度" extra={titleExtra}>
-      {live && stats ? (
+    <Card size="small" loading={showSkeleton} title="市场温度" extra={titleExtra}>
+      {live ? (
+        stats ? (
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Row gutter={8}>
             <Col span={6}>
@@ -124,6 +144,9 @@ export default function MarketTemperature({
             实时温度按全市场股票型 ETF 涨跌幅计算；排名批次 10 分钟一批，价格按 15 秒行情更新。
           </Typography.Text>
         </Space>
+        ) : (
+          <EmptyTemperature message="暂未取得盘中涨跌数据，请稍后刷新。" />
+        )
       ) : settled ? (
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Row gutter={8}>
