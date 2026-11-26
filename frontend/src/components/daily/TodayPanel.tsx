@@ -24,6 +24,7 @@ import MacroBar from './MacroBar';
 import MarketTemperature from './MarketTemperature';
 import StrategyCards from './StrategyCards';
 import StrategyDetailDrawer from './StrategyDetailDrawer';
+import TodayActions from './TodayActions';
 
 interface SelectedHolding {
   code: string;
@@ -34,7 +35,7 @@ interface SelectedHolding {
 }
 
 interface HeldRef {
-  coreRank: number;
+  coreRank: number | null;
   action: string;
   nodeClose: number | null;
   todayRank: number | null;
@@ -163,17 +164,18 @@ export default function TodayPanel() {
         });
       }
     } else {
-      for (const holding of coreNode.data?.holdings ?? []) {
+      // 收盘模式以日度账本的当前持仓为准；节点目标在「今日操作」里单独展示。
+      for (const holding of overview.data?.strategies.core.holdings ?? []) {
         map.set(holding.code, {
-          coreRank: holding.core_rank,
-          action: holding.action,
-          nodeClose: holding.node_close ?? null,
+          coreRank: holding.node_rank ?? null,
+          action: holding.action ?? 'hold',
+          nodeClose: null,
           todayRank: null,
         });
       }
     }
     return map;
-  }, [liveOn, live.data, coreNode.data]);
+  }, [liveOn, live.data, overview.data]);
 
   const targetSet = useMemo(() => {
     if (liveOn) return new Set((live.data?.picks?.core ?? []).map((pick) => pick.code));
@@ -327,6 +329,7 @@ export default function TodayPanel() {
         defenseRanks={new Map((defense.data?.ranking ?? []).map((row) => [row.code, row.rank]))}
         onSelect={setDrawer}
       />
+      <TodayActions overview={data} live={live.data} />
       <MarketTemperature
         point={liveOn ? macroLive.data : undefined}
         settled={latestSettled}

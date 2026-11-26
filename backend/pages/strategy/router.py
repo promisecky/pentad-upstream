@@ -366,6 +366,46 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]
     return result
 
 
+def _strategy_plan(
+    conn: sqlite3.Connection,
+    sid: StrategyId,
+    latest_node: str | None,
+    strategy: dict[str, Any],
+) -> dict[str, Any] | None:
+    """最近节点的持有/买入/卖出动作；账本尚未推进到该节点时标记 pending。"""
+    if not latest_node:
+        return None
+    rows = strategy_store.trades(conn, sid.value, latest_node, latest_node)
+    if not rows:
+        return None
+    names = _names(conn, sorted({str(row["code"]) for row in rows}))
+    groups: dict[str, list[dict[str, Any]]] = {"hold": [], "buy": [], "sell": []}
+    for row in rows:
+        action = str(row.get("action") or "")
+        if action not in groups:
+            continue
+        groups[action].append(
+            {
+                "code": str(row["code"]),
+                "name": names.get(str(row["code"])),
+                "weight": row.get("weight"),
+                "price": row.get("price"),
+            }
+        )
+    state = strategy.get("state") or {}
+    state_node = state.get("node_date") or state.get("decision_date")
+    trade_date = max((str(row.get("trade_date") or latest_node) for row in rows), default=latest_node)
+    return {
+        "node_date": latest_node,
+        "trade_date": trade_date,
+        "state_node": state_node,
+        "pending": bool(state_node and state_node < latest_node),
+        "hold": groups["hold"],
+        "buy": groups["buy"],
+        "sell": groups["sell"],
+    }
+
+
 def _today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
@@ -486,6 +526,7 @@ def overview() -> dict[str, Any]:
             (as_of,),
         ).fetchone()
         macro = dict(row) if row else None
+    latest_node = core_store.node_at(conn, as_of) if as_of else None
     strategies = {sid.value: _strategy_today(conn, sid) for sid in StrategyId}
     live = False
     quote_as_of = None
@@ -496,12 +537,12 @@ def overview() -> dict[str, Any]:
             live = True
             stamps = [str(q.get("time")) for q in quotes.values() if q.get("time")]
             quote_as_of = max(stamps) if stamps else None
-    latest_node = core_store.node_at(conn, as_of) if as_of else None
     next_node = None
     if latest_node:
         calendar = features.trading_days(conn)
         next_node = rebalance.next_rebalance(calendar, latest_node)
     for sid in StrategyId:
+        strategies[sid.value]["plan"] = _strategy_plan(conn, sid, latest_node, strategies[sid.value])
         strategies[sid.value]["action"] = _strategy_action(
             sid,
             strategies[sid.value],

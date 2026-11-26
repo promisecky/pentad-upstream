@@ -429,12 +429,34 @@ export interface StrategyEntityEvent {
   hs300_return?: number | null;
 }
 
+export interface StrategyPlanItem {
+  code: string;
+  name?: string | null;
+  weight?: number | null;
+  price?: number | null;
+  core_rank?: number | null;
+  today_rank?: number | null;
+  core_score?: number | null;
+}
+
+/** 最近节点的持有/买入/卖出动作；pending=账本尚未推进到该节点。 */
+export interface StrategyPlan {
+  node_date: string;
+  trade_date: string;
+  state_node: string | null;
+  pending: boolean;
+  hold: StrategyPlanItem[];
+  buy: StrategyPlanItem[];
+  sell: StrategyPlanItem[];
+}
+
 export interface StrategyEntityToday {
   strategy_id: string;
   as_of: string;
   /** true=收益按当日现价估算；官方净值和 as_of 仍截至最后收盘。 */
   live?: boolean;
   state: StrategyEntityState;
+  plan?: StrategyPlan | null;
   holdings: Array<StrategyEntityHolding & {
     last_price: number | null;
     day_return: number | null;

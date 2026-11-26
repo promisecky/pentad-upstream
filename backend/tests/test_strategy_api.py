@@ -6,6 +6,7 @@ import pytest
 
 from data.store import analytics_repo
 from data.store.database import get_conn
+from domain.entities import StrategyId
 from pages.strategy import router
 from services import strategy_store
 
@@ -361,6 +362,44 @@ def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None
     fallback = router.overview()
     assert fallback["live"] is False
     assert fallback["strategies"]["core"]["holdings"][0]["last_price"] == 1.05
+
+
+def test_strategy_plan_groups_latest_node_actions_and_marks_pending() -> None:
+    """最近节点的持有/买入/卖出要能直接给今日页；账本未推进时标 pending。"""
+    conn = get_conn()
+    strategy_store.ensure_schema(conn)
+    strategy_store.replace_trades(
+        conn,
+        "core",
+        "2026-11-26",
+        [
+            {"trade_date": "2026-11-26", "code": "A", "action": "hold", "weight": 0.5},
+            {"trade_date": "2026-11-26", "code": "B", "action": "buy", "weight": 0.5},
+            {"trade_date": "2026-11-26", "code": "C", "action": "sell"},
+        ],
+    )
+
+    plan = router._strategy_plan(  # noqa: SLF001
+        conn,
+        StrategyId.CORE,
+        "2026-11-26",
+        {"state": {"node_date": "2026-11-19"}},
+    )
+    assert plan is not None
+    assert plan["pending"] is True
+    assert [row["code"] for row in plan["hold"]] == ["A"]
+    assert [row["code"] for row in plan["buy"]] == ["B"]
+    assert [row["code"] for row in plan["sell"]] == ["C"]
+    assert plan["trade_date"] == "2026-11-26"
+
+    applied = router._strategy_plan(  # noqa: SLF001
+        conn,
+        StrategyId.CORE,
+        "2026-11-26",
+        {"state": {"node_date": "2026-11-26"}},
+    )
+    assert applied is not None
+    assert applied["pending"] is False
 
 
 def test_overview_does_not_trigger_slow_defense_build(monkeypatch: pytest.MonkeyPatch) -> None:

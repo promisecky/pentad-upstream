@@ -204,6 +204,54 @@ def _core_picks(scored: list[dict[str, Any]], target: list[str]) -> list[dict[st
     return picks
 
 
+def _core_actions(
+    held: list[dict[str, Any]], target: list[str], scored: list[dict[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    """把当前持仓与目标持仓拆成持有/卖出/买入，页面不再自己算调仓差。"""
+    weight = round(1 / len(target), 6) if target else None
+    by_code = {str(row["code"]): row for row in scored}
+    held_codes = {str(row["code"]) for row in held}
+    target_codes = {str(code) for code in target}
+    hold = [
+        {
+            "code": str(row["code"]),
+            "name": row.get("name"),
+            "weight": weight,
+            "core_rank": row.get("core_rank"),
+        }
+        for row in held
+        if str(row["code"]) in target_codes
+    ]
+    sell = [
+        {
+            "code": str(row["code"]),
+            "name": row.get("name"),
+            "core_rank": row.get("core_rank"),
+            "today_rank": row.get("today_rank"),
+        }
+        for row in held
+        if str(row["code"]) not in target_codes
+    ]
+    buy = []
+    for code in target:
+        key = str(code)
+        if key in held_codes:
+            continue
+        row = by_code.get(key)
+        if row is None:
+            continue
+        buy.append(
+            {
+                "code": key,
+                "name": row.get("name"),
+                "weight": weight,
+                "core_rank": row.get("core_rank"),
+                "core_score": row.get("core_score"),
+            }
+        )
+    return {"hold": hold, "sell": sell, "buy": buy}
+
+
 def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
     """轻量预演响应: 目标持仓 + 当前持仓 + 元信息; 给今日页上部双卡。"""
     if not force:
@@ -217,6 +265,12 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
     today_rank = {r["code"]: r["core_rank"] for r in c["scored"]}
     top_rows = c["scored"][:TODAY_TOP_N]
     top_closes = context.node_closes(conn, c["last_node"], [r["code"] for r in top_rows])
+    held = [{**h, "today_rank": today_rank.get(h["code"])} for h in c["held"]]
+    actions = {
+        "mode": "rebalance" if c["on_rebalance"] else "hold",
+        "note": "盘中预估，收盘确认" if c["on_rebalance"] else "今日非换仓日，持有不变",
+        **_core_actions(held, c["target"], c["scored"]),
+    }
     payload = {
         "live": True,
         "signal_date": day,
@@ -247,7 +301,8 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
         ],
         "hold_top": core.HOLD_TOP,
         "buffer_rank": core.HOLD_BUFFER_RANK,
-        "held": [{**h, "today_rank": today_rank.get(h["code"])} for h in c["held"]],
+        "held": held,
+        "actions": actions,
         "as_of": c["as_of"],
         "is_trading": realtime.is_trading_time(),
         "last_day": c["last_day"],

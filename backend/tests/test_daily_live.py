@@ -76,6 +76,27 @@ def test_async_live_refresh_returns_running_then_done(monkeypatch: pytest.Monkey
     assert finished["ranking_rows"] == 3
 
 
+def test_core_actions_split_hold_buy_sell() -> None:
+    """今日页要直接看到持有/卖出/买入，调仓差必须在后端拆好。"""
+    held = [
+        {"code": "A", "name": "A", "core_rank": 1, "today_rank": 2},
+        {"code": "B", "name": "B", "core_rank": 5, "today_rank": 20},
+    ]
+    target = ["A", "C"]
+    scored = [
+        {"code": "A", "name": "A", "core_rank": 1, "core_score": 0.9},
+        {"code": "C", "name": "C", "core_rank": 2, "core_score": 0.8},
+    ]
+
+    actions = preview._core_actions(held, target, scored)  # noqa: SLF001
+
+    assert [row["code"] for row in actions["hold"]] == ["A"]
+    assert [row["code"] for row in actions["sell"]] == ["B"]
+    assert [row["code"] for row in actions["buy"]] == ["C"]
+    assert actions["hold"][0]["weight"] == 0.5
+    assert actions["buy"][0]["weight"] == 0.5
+
+
 def test_non_trading_day_still_returns_clock_and_last_day(monkeypatch: pytest.MonkeyPatch) -> None:
     """非交易日没有实时排名，但页面仍要知道当前时间、最近收盘日与交易状态。"""
     conn = get_conn()

@@ -1,4 +1,4 @@
-import type { DailyPick } from './daily';
+import type { DailyPick, StrategyPlanItem } from './daily';
 import type { DailyScreenRow } from './dailyScreen';
 
 /** 当前持仓行: 来自上一换仓节点的持仓名单, 不含因子拆解(细节在底部全量表)。 */
@@ -23,6 +23,15 @@ export interface TodayTopPick {
   score: number;
   /** 换仓节点日收盘价: 与持仓共用同一基准, 看本轮周期内 TOP 名的涨跌。 */
   node_close?: number | null;
+}
+
+/** 盘中核心调仓预估：mode=rebalance 表示今天是节点，收盘后以正式节点为准。 */
+export interface LiveCoreActions {
+  mode: 'rebalance' | 'hold';
+  note: string;
+  hold: StrategyPlanItem[];
+  sell: StrategyPlanItem[];
+  buy: StrategyPlanItem[];
 }
 
 /** 今日盘中预选: 实时现价合成今日K线算出, 不落库; live=false 时只有原因。 */
@@ -51,6 +60,8 @@ export interface DailyLive {
   /** 买入区边界(前 N 名)与缓冲带边界(已持有排名 ≤ N 继续持有)。 */
   hold_top?: number;
   buffer_rank?: number;
+  /** 盘中核心调仓预估：持有/卖出/买入。 */
+  actions?: LiveCoreActions;
   /** 上一节点持仓(当前持仓卡的右卡数据源); 收盘后由正式节点快照补位。 */
   held?: LiveHeldPick[];
   /** 服务端响应时的 unix 秒, 前端与 as_of 一起算行情新鲜度。 */
