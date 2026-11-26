@@ -66,17 +66,21 @@ def _z(series: pd.Series) -> pd.Series:
     return ((series.rank() / (n + 1) - 0.5) * 2).fillna(0.0)
 
 
-def _max_corr(history: pd.DataFrame, code: str, selected: list[str]) -> float:
-    """与已选标的的最大正相关；负相关是分散，不应按“重复”跳过。"""
-    values: list[float] = []
+def _max_corr_with(
+    history: pd.DataFrame, code: str, selected: list[str]
+) -> tuple[float, str | None]:
+    """与已选标的的最大正相关及对应代码；负相关是分散，不应按“重复”跳过。"""
+    best_value = 0.0
+    best_code: str | None = None
     for other in selected:
         pair = history[[code, other]].dropna()
         if len(pair) < 60:
             continue
         value = float(pair[code].corr(pair[other]))
-        if math.isfinite(value):
-            values.append(value)
-    return max(values, default=0.0)
+        if math.isfinite(value) and value > best_value:
+            best_value = value
+            best_code = other
+    return best_value, best_code
 
 
 def _weights(codes: list[str], vols: dict[str, float]) -> dict[str, float]:
@@ -264,6 +268,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
         picks: list[dict[str, Any]] = []
         vol_map: dict[str, float] = {}
         corr_values: dict[str, float] = {}
+        corr_with_values: dict[str, str | None] = {}
         ranking: list[dict[str, Any]] = []
     else:
         frame["z_down_capture"] = _z(-frame["down_capture"])
@@ -282,9 +287,10 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
         history = returns.loc[: latest_ts].tail(120)
         selected: list[str] = []
         corr_values: dict[str, float] = {}
+        corr_with_values: dict[str, str | None] = {}
         ranking: list[dict[str, Any]] = []
         for code in frame.index:
-            corr = _max_corr(history, code, selected) if selected else 0.0
+            corr, corr_with = _max_corr_with(history, code, selected) if selected else (0.0, None)
             row = frame.loc[code]
             if with_ma60 and not bool(row["ma60_ok"]):
                 status = "MA60 水下"
@@ -293,6 +299,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
             elif not selected or corr <= CORR_CAP:
                 selected.append(code)
                 corr_values[code] = round(float(corr), 3)
+                corr_with_values[code] = corr_with
                 status = "入选"
             else:
                 status = f"相关性 {corr:.2f} > {CORR_CAP:.2f}"
@@ -319,6 +326,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
                     "amount_yi": row["amount_yi"],
                     "ma60_ok": bool(row["ma60_ok"]),
                     "corr_max": round(float(corr), 3),
+                    "corr_with": corr_with,
                     "selected": code in selected,
                     "status": status,
                 }
@@ -333,6 +341,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
                 "score": round(float(frame.loc[c, "score"]), 4),
                 "weight": weights.get(c, 0.0),
                 "corr_max": corr_values.get(c, 0.0),
+                "corr_with": corr_with_values.get(c),
             }
             for c in selected
         ]

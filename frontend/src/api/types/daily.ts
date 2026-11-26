@@ -225,6 +225,7 @@ export interface DefensePick {
   weight: number;
   score: number;
   corr_max: number;
+  corr_with?: string | null;
   down_capture: number;
   down_excess: number;
   beta: number;
@@ -248,6 +249,7 @@ export interface DefenseCandidate {
   name: string | null;
   theme: string;
   score: number;
+  corr_with?: string | null;
   score_parts?: DefenseScoreParts;
   last_pct?: number | null;
   down_capture: number;

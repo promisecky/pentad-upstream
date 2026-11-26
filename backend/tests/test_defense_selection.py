@@ -15,8 +15,18 @@ def test_max_corr_treats_negative_correlation_as_diversification() -> None:
             "A": [0.01 if i % 2 else -0.01 for i in range(80)],
             "B": [-0.01 if i % 2 else 0.01 for i in range(80)],
             "C": ([0.01, 0.01, -0.01, -0.01] * 20),
+            "D": [0.01 if i % 2 else -0.01 for i in range(80)],
         }
     )
 
-    assert defense._max_corr(history, "B", ["A"]) == pytest.approx(-1.0)  # noqa: SLF001
-    assert defense._max_corr(history, "C", ["A"]) < 0.8  # noqa: SLF001
+    # 负相关没有正相关对手，按 0 处理，不应触发 >0.8 的跳过。
+    value, with_code = defense._max_corr_with(history, "B", ["A"])  # noqa: SLF001
+    assert value == 0.0
+    assert with_code is None
+    value, _ = defense._max_corr_with(history, "C", ["A"])  # noqa: SLF001
+    assert value < 0.8
+
+    # 正相关仍要能指出和谁相关。
+    value, with_code = defense._max_corr_with(history, "D", ["A"])  # noqa: SLF001
+    assert value == pytest.approx(1.0)
+    assert with_code == "A"

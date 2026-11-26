@@ -10,27 +10,48 @@ function shortName(name?: string | null, max = 10) {
   return name.length > max ? `${name.slice(0, max)}…` : name;
 }
 
-function resultTag(row: DefenseCandidate) {
-  if (row.selected) return <Tag color="green">入选</Tag>;
+function corrWithText(row: DefenseCandidate, names: Map<string, string | null>): string | null {
+  if (!row.corr_with) return null;
+  const name = names.get(row.corr_with);
+  return `${row.corr_with}${name ? ` ${shortName(name)}` : ''}`;
+}
+
+function resultTag(row: DefenseCandidate, names: Map<string, string | null>) {
+  const withText = corrWithText(row, names);
+  if (row.selected) {
+    return (
+      <Space size={4} wrap>
+        <Tag color="green">入选</Tag>
+        {row.corr_with && (
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            与 {row.corr_with} {fmtNum(row.corr_max, 2)}
+          </Typography.Text>
+        )}
+      </Space>
+    );
+  }
   if (row.status.startsWith('相关性')) {
     return (
-      <Tooltip title={row.status}>
-        <Tag color="orange">相关 {fmtNum(row.corr_max, 2)}</Tag>
+      <Tooltip title={withText ? `与 ${withText} 相关 ${fmtNum(row.corr_max, 2)}；${row.status}` : row.status}>
+        <Tag color="orange">
+          {row.corr_with ?? '相关'} {fmtNum(row.corr_max, 2)}
+        </Tag>
       </Tooltip>
     );
   }
   return <Tag>{row.status}</Tag>;
 }
 
-function details(row: DefenseCandidate) {
+function details(row: DefenseCandidate, names: Map<string, string | null>) {
   const parts = row.score_parts;
+  const withText = corrWithText(row, names);
   return (
     <Space direction="vertical" size={6} style={{ fontSize: 12 }}>
       <Space size={20} wrap>
         <span>主题：{row.theme}</span>
         <span>Beta：{fmtNum(row.beta, 2)}</span>
         <span>60日波动：{fmtPct(row.vol, 1)}</span>
-        <span>最大相关：{fmtNum(row.corr_max, 2)}</span>
+        <span>最大相关：{withText ? `${withText} ${fmtNum(row.corr_max, 2)}` : '—'}</span>
         <span>最新成交额：{fmtNum(row.amount_yi, 2)} 亿</span>
         <span>120日回撤：{fmtPct(row.dd120, 1)}</span>
         <span>状态：{row.status}</span>
@@ -92,6 +113,12 @@ export default function DefenseRankingCard({
   const previewIn = (data?.ranking ?? []).filter((row) => row.selected && !currentCodes.has(row.code));
   const previewOut = currentEquity.filter((row) => !selectedCodes.has(row.code));
   const rankByCode = new Map((data?.ranking ?? []).map((row) => [row.code, row.rank]));
+  const nameByCode = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const row of data?.ranking ?? []) map.set(row.code, row.name);
+    for (const pick of data?.picks ?? []) map.set(pick.code, pick.name);
+    return map;
+  }, [data]);
 
   if (error) {
     return <Alert type="error" showIcon message="防御策略排名加载失败" description={String(error)} />;
@@ -146,7 +173,15 @@ export default function DefenseRankingCard({
       align: 'right',
       render: (v: number) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
     },
-    { title: '结果', width: 96, render: (_, row) => resultTag(row) },
+    {
+      title: (
+        <Tooltip title="入选结果，以及和谁的相关性触发了跳过。">
+          <span>结果 / 相关</span>
+        </Tooltip>
+      ),
+      width: 150,
+      render: (_, row) => resultTag(row, nameByCode),
+    },
   ];
 
   return (
@@ -291,7 +326,7 @@ export default function DefenseRankingCard({
             setPageSize(nextSize);
           },
         }}
-        scroll={{ x: 620 }}
+        scroll={{ x: 680 }}
         onChange={(_pagination, _filters, _sorter, extra) => {
           if (extra.action === 'sort') setPage(1);
         }}
@@ -301,7 +336,7 @@ export default function DefenseRankingCard({
           style: { cursor: 'pointer', background: row.selected ? '#f6ffed' : undefined },
         })}
         expandable={{
-          expandedRowRender: (row) => details(row),
+          expandedRowRender: (row) => details(row, nameByCode),
           rowExpandable: () => true,
         }}
       />
