@@ -56,10 +56,12 @@ function StrategyAction({
   id,
   strategy,
   live,
+  nextNode,
 }: {
   id: StrategyIdKey;
   strategy: StrategyEntityToday;
   live?: DailyLive | null;
+  nextNode?: string | null;
 }) {
   const meta = META[id];
   const plan = strategy.plan ?? null;
@@ -68,14 +70,15 @@ function StrategyAction({
       ? live.actions
       : null;
   const lists = liveActions ?? plan;
+  const executed = Boolean(!liveActions && plan && !plan.pending);
 
   let status: ReactNode;
   if (liveActions) {
     status = <Tag color="processing">盘中预估 · 收盘确认</Tag>;
   } else if (plan?.pending) {
     status = <Tag color="gold">节点 {plan.node_date} · 待执行</Tag>;
-  } else if (plan) {
-    status = <Tag color="green">节点 {plan.node_date} · 已生效</Tag>;
+  } else if (executed) {
+    status = <Tag color="green">节点 {plan?.node_date} · 已执行</Tag>;
   } else if (strategy.state.state === 'cash') {
     status = <Tag>现金 100% · 无操作</Tag>;
   } else if (strategy.state.state === 'defense') {
@@ -91,7 +94,11 @@ function StrategyAction({
         {stateTag(strategy)}
         {status}
       </Space>
-      {lists ? (
+      {executed ? (
+        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+          本次节点已执行；今日无操作。{nextNode ? `下一节点 ${nextNode}。` : ''}
+        </Typography.Text>
+      ) : lists ? (
         <PlanLists hold={lists.hold} buy={lists.buy} sell={lists.sell} />
       ) : (
         <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
@@ -144,7 +151,12 @@ export default function TodayActions({
       <Row gutter={[16, 12]}>
         {order.map((id) => (
           <Col xs={24} lg={8} key={id}>
-            <StrategyAction id={id} strategy={overview.strategies[id]} live={live} />
+            <StrategyAction
+              id={id}
+              strategy={overview.strategies[id]}
+              live={live}
+              nextNode={overview.next_node}
+            />
           </Col>
         ))}
       </Row>
