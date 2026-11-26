@@ -208,3 +208,19 @@ def test_tick_yields_to_running_bootstrap(monkeypatch: pytest.MonkeyPatch) -> No
     scheduler._tick(_at(19, 0))
 
     assert calls == ["close"]
+
+
+def test_tick_skips_stale_slot_after_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """下午重启不应该补跑凌晨 00:20 份额链，否则会做一次无谓的全量重建。"""
+    calls: list[str] = []
+
+    def fake_chain(slot: str) -> dict:
+        calls.append(slot)
+        return {}
+
+    monkeypatch.setattr(scheduler, "run_chain", fake_chain)
+
+    scheduler._tick(_at(15, 57))
+
+    assert calls == []
+    assert scheduler._DONE["shares"] == "2026-11-18"

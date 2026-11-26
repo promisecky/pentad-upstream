@@ -111,8 +111,8 @@ def _entry_date(
 
 
 def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str, int]:
-    strategy_store.delete_strategy(conn, "core")
-    strategy_store.delete_strategy(conn, "gated")
+    strategy_store.delete_strategy_nodes(conn, "core")
+    strategy_store.delete_strategy_nodes(conn, "gated")
 
     nodes = core_store.list_nodes(conn)
     picks_by_day = _picks_by_day(conn)

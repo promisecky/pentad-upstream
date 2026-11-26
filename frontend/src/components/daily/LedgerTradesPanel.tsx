@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Col, Grid, Pagination, Row, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type {
   StrategyHoldingPnl,
@@ -742,10 +742,18 @@ export default function LedgerTradesPanel() {
     (summary.data?.periods ?? []).some(
       (period) => !period.strategies.core || !period.strategies.gated || !period.strategies.defense,
     );
+  const incompleteRefetched = useRef(false);
   useEffect(() => {
-    // 服务重启/物化窗口可能返回过只有防御的半份响应；发现缺列就自动重取，
-    // 不把“原始/年线整列空白”留在页面上。
-    if (incomplete && !summaryFetching) void refetchSummary();
+    // 服务重启/物化窗口可能返回过只有防御的半份响应；发现缺列自动重取一次。
+    // 只重试一次，避免后端重建时每 2 秒锤一次接口；失败后留“重新加载”按钮。
+    if (!incomplete) {
+      incompleteRefetched.current = false;
+      return;
+    }
+    if (!summaryFetching && !incompleteRefetched.current) {
+      incompleteRefetched.current = true;
+      void refetchSummary();
+    }
   }, [incomplete, summaryFetching, refetchSummary]);
   if (error) {
     return <Alert type="error" showIcon message="策略账本加载失败" description={String(error)} />;

@@ -27,6 +27,10 @@ RUN_SLOTS = (("shares", (0, 20)), ("close", (18, 30)), ("late", (22, 30)))
 CHECK_INTERVAL_SEC = 60
 RETRY_COOLDOWN_SEC = 30 * 60
 MAX_ATTEMPTS_PER_SLOT = 3
+# 进程重启后不要补跑已经过去很久的槽位：15:57 再跑 00:20 份额链会造成一次
+# 半小时的全量重建，页面在重建窗口里只剩部分策略。超过 6 小时的槽位直接
+# 记完成，后续收盘链的增量抓取会补上缺失数据。
+MAX_CATCHUP_AGE = timedelta(hours=6)
 
 # 定时任务页的静态说明：调度时刻/执行逻辑/影响数据以这里为唯一事实源。
 # 运行时状态(下次执行、当前阶段、上次完成)由 status() 与页面适配器补齐。
@@ -348,6 +352,10 @@ def _tick(now: datetime) -> None:
     if now.weekday() >= 5 and not (slot == "shares" and now.weekday() == 5):
         return
     today = now.strftime("%Y-%m-%d")
+    slot_time = datetime.combine(now.date(), clock(*dict(RUN_SLOTS)[slot]))
+    if now - slot_time > MAX_CATCHUP_AGE:
+        _mark_done(slot, today)
+        return
     key = _slot_key(today, slot)
     if _ATTEMPTS.get(key, 0) >= MAX_ATTEMPTS_PER_SLOT:
         _mark_done(slot, today)

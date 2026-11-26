@@ -516,6 +516,24 @@ def trade_ledger(
     return [dict(r) for r in conn.execute(sql, params)]
 
 
+def delete_strategy_nodes(conn: sqlite3.Connection, strategy_id: str) -> None:
+    """只清节点读模型，保留日度账本/净值/周月汇总，供同步期间继续读旧数据。
+
+    全量同步会先重建节点，再重算日度账本；如果一开始把 daily/nav/period 也删掉，
+    重建的十几分钟里页面会只剩部分策略，甚至只剩防御。节点表可以清，旧账本先留着，
+    最后 replace_* / materialize_periods 再整体替换。
+    """
+    with conn:
+        for table in (
+            "strategy_ranking",
+            "strategy_state",
+            "strategy_holding",
+            "strategy_trade",
+            "strategy_event",
+        ):
+            conn.execute(f"DELETE FROM {table} WHERE strategy_id=?", (strategy_id,))
+
+
 def delete_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:
     """整策略删除: 同步器先清后写, 避免已删除节点/事件残留。"""
     with conn:

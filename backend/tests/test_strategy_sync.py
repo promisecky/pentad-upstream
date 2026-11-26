@@ -181,3 +181,32 @@ def test_stats_cumulative_is_last_nav_minus_one() -> None:
     )
     # 起点是 1.0 前的首个净值 1.002: 累计必须是 1.01-1=0.01, 不是 1.01/1.002-1。
     assert strategy_store.stats(conn, "core")["cumulative"] == pytest.approx(0.01)
+
+
+def test_delete_strategy_nodes_keeps_daily_nav_until_rebuild_finishes() -> None:
+    """同步中途不能把 core/gated 的日度账本和净值先删掉，否则页面会只剩部分策略。"""
+    conn = get_conn()
+    strategy_store.ensure_schema(conn)
+    strategy_store.replace_state(
+        conn, [{"strategy_id": "core", "date": "2024-01-02", "state": "normal", "node_date": "2024-01-02"}]
+    )
+    strategy_store.replace_holdings(
+        conn, "core", "2024-01-02", [{"code": "510300", "weight": 1.0, "entry_date": "2024-01-02"}]
+    )
+    strategy_store.replace_nav(
+        conn, "core", [{"date": "2024-01-02", "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0}]
+    )
+    strategy_store.replace_state_daily(
+        conn, "core", [{"date": "2024-01-02", "state": "normal", "source": "ledger"}]
+    )
+    strategy_store.replace_positions_daily(
+        conn, "core", [{"date": "2024-01-02", "code": "510300", "weight": 1.0, "source": "ledger"}]
+    )
+
+    strategy_store.delete_strategy_nodes(conn, "core")
+
+    assert strategy_store.latest_state(conn, "core", "2024-01-02") is None
+    assert strategy_store.holdings(conn, "core", "2024-01-02") == []
+    assert len(strategy_store.nav(conn, "core")) == 1
+    assert len(strategy_store.state_daily(conn, "core")) == 1
+    assert len(strategy_store.positions_daily(conn, "core")) == 1

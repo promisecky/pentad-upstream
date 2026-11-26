@@ -428,7 +428,7 @@ def rebuild(
             "factors": 0,
             "nav": 0,
         }
-    strategy_store.delete_strategy(conn, "defense")
+    strategy_store.delete_strategy_nodes(conn, "defense")
     strategy_store.replace_state(conn, data["states"])
     for day, rows in data["holdings"].items():
         strategy_store.replace_holdings(conn, "defense", day, rows)
