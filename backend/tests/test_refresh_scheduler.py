@@ -224,3 +224,25 @@ def test_tick_skips_stale_slot_after_restart(monkeypatch: pytest.MonkeyPatch) ->
 
     assert calls == []
     assert scheduler._DONE["shares"] == "2026-11-18"
+
+
+def test_tick_skips_close_chain_when_today_data_is_already_settled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """重启时若日K/指数/日记录/策略账本都已是当天，收盘链无需再跑。"""
+    from services import strategy_store
+
+    conn = get_conn()
+    today = "2026-11-18"
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO etf_daily (date, code, close) VALUES (?, '510300', 1.0)", (today,))
+        conn.execute("INSERT OR REPLACE INTO index_daily (date, code, close) VALUES (?, '000300', 4000)", (today,))
+        conn.execute("INSERT OR REPLACE INTO fitted_daily_summary (signal_date) VALUES (?)", (today,))
+    strategy_store.replace_state_daily(conn, "core", [{"date": today, "state": "normal"}])
+    scheduler._DONE["shares"] = today
+    calls: list[str] = []
+    monkeypatch.setattr(scheduler, "run_chain", lambda slot: calls.append(slot) or {})
+    monkeypatch.setattr(refresh_chain.raw_jobs, "final_bar_ready", lambda now=None: True)
+
+    scheduler._tick(_at(19, 0))
+
+    assert calls == []
+    assert scheduler._DONE["close"] == today

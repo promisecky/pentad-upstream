@@ -509,10 +509,9 @@ def overview() -> dict[str, Any]:
             next_node=next_node,
             macro=macro,
         )
-    try:
-        preview = defense_service.build_cached(conn)
-    except Exception:  # noqa: BLE001 - 防御预览只是辅助信息, 缺数据时不应拖垮总览
-        preview = None
+    # 防御预览是辅助信息；/overview 不能被一次 10 秒的防御全量计算拖住。
+    # 已有缓存就顺带返回，没有就留给 /api/dailypick/defense 自己算。
+    preview = defense_service.cached_preview(conn)
     return {
         "as_of": as_of,
         "macro": macro,

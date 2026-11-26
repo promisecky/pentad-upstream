@@ -330,6 +330,24 @@ def _mark_done(slot: str, today: str) -> None:
         _DONE[slot] = today
 
 
+def _data_current(now: datetime) -> bool:
+    """收盘后数据已经结算到当天时，重启不需要再跑一遍完整收盘链。"""
+    from data.store.database import get_conn
+
+    today = now.strftime("%Y-%m-%d")
+    conn = get_conn()
+    daily = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    index = conn.execute("SELECT MAX(date) FROM index_daily WHERE code='000300'").fetchone()[0]
+    records = conn.execute("SELECT MAX(signal_date) FROM fitted_daily_summary").fetchone()[0]
+    state = conn.execute("SELECT MAX(date) FROM strategy_state_daily").fetchone()[0]
+    return (
+        str(daily)[:10] == today
+        and str(index)[:10] == today
+        and str(records)[:10] == today
+        and str(state)[:10] == today
+    )
+
+
 def _manual_bootstrap_running() -> bool:
     """手动「一键准备」是空库初始化/全量补数的权威入口, 运行期间自动链让路。
 
@@ -352,6 +370,10 @@ def _tick(now: datetime) -> None:
     if now.weekday() >= 5 and not (slot == "shares" and now.weekday() == 5):
         return
     today = now.strftime("%Y-%m-%d")
+    # 手动同步/上一次链已经把当天数据结算完，重启后不要再重跑一次全量收盘链。
+    if slot in ("close", "late") and refresh_chain.raw_jobs.final_bar_ready() and _data_current(now):
+        _mark_done(slot, today)
+        return
     slot_time = datetime.combine(now.date(), clock(*dict(RUN_SLOTS)[slot]))
     if now - slot_time > MAX_CATCHUP_AGE:
         _mark_done(slot, today)

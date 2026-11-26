@@ -9,6 +9,7 @@ from data.store import analytics_repo
 from data.store.database import get_conn
 from ops import scheduler as refresh_scheduler
 from pages.daily import router as dailypick_api
+from pages.daily.review import defense as defense_service
 from pages.daily.review import store as daily_store
 from pages.etf import router as etfs_api
 from pages.jobs import readiness as dataset_api
@@ -33,6 +34,8 @@ def _init_db() -> None:
     strategy_store.ensure_schema(get_conn())
     refresh_scheduler.start()
     macro_intraday.start()
+    # 防御篮子全量计算一次约 10 秒；启动后后台预热，首屏 /defense 直接命中缓存。
+    defense_service.warm_async()
 
 
 @app.on_event("shutdown")

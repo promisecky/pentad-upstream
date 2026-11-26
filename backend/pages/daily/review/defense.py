@@ -18,6 +18,7 @@ from typing import Any
 
 import pandas as pd
 
+from data.fetch import realtime
 from data.store import analytics_repo
 
 BREADTH_THRESHOLD = 0.30
@@ -423,11 +424,51 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
 
 _BUILD_CACHE: dict[str, Any] = {}
 _BUILD_LOCK = threading.Lock()
+_WARM_LOCK = threading.Lock()
+_WARMING = False
 _BUILD_TTL_SEC = 60
+_IDLE_TTL_SEC = 6 * 3600
+
+
+def _cache_ttl() -> int:
+    """盘中价格会变，60 秒；收盘后数据固定，缓存到下一根日 K。"""
+    return _BUILD_TTL_SEC if realtime.is_trading_time() else _IDLE_TTL_SEC
+
+
+def cached_preview(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """只读缓存，不触发计算：给 /overview 这类不应被防御 build 拖慢的接口用。"""
+    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    hit = _BUILD_CACHE.get("value")
+    if hit and hit[0] == latest and time.monotonic() - hit[1] < _cache_ttl():
+        return hit[2]
+    return None
+
+
+def warm_async() -> None:
+    """后台预热防御篮子，避免用户第一次打开页面等一次 10 秒的全量计算。"""
+    global _WARMING
+    with _WARM_LOCK:
+        if _WARMING:
+            return
+        _WARMING = True
+
+    def work() -> None:
+        global _WARMING
+        try:
+            from data.store.database import get_conn
+
+            build_cached(get_conn())
+        except Exception:  # noqa: BLE001 - 预热失败留给请求按需计算
+            pass
+        finally:
+            with _WARM_LOCK:
+                _WARMING = False
+
+    threading.Thread(target=work, name="defense-warm", daemon=True).start()
 
 
 def build_cached(conn: sqlite3.Connection) -> dict[str, Any]:
-    """API 高频调用缓存：同一最新行情日的防御计算 60 秒内复用。
+    """API 高频调用缓存：盘中 60 秒、收盘后 6 小时复用同一最新行情日的计算。
 
     single-flight：持有锁完成计算，避免多个页面同时 miss 后并发跑 5 份防御 build，
     把线程池/CPU 打满，连 /health 都排队。缓存只影响读路径，不改变 build 的回测/CLI 行为。
@@ -436,7 +477,7 @@ def build_cached(conn: sqlite3.Connection) -> dict[str, Any]:
     now = time.monotonic()
     with _BUILD_LOCK:
         hit = _BUILD_CACHE.get("value")
-        if hit and hit[0] == latest and now - hit[1] < _BUILD_TTL_SEC:
+        if hit and hit[0] == latest and now - hit[1] < _cache_ttl():
             return hit[2]
         result = build(conn)
         _BUILD_CACHE["value"] = (latest, time.monotonic(), result)

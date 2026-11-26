@@ -1,7 +1,7 @@
 import { Drawer, Grid, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { StrategyEntityHolding, StrategyIdKey, StrategyOverview } from '../../api/types';
-import { useStrategyEvents } from '../../hooks/useDailyPick';
+import { useDefenseBasket, useStrategyEvents } from '../../hooks/useDailyPick';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import { codeColumn, nameColumn } from './linkColumns';
 
@@ -80,7 +80,9 @@ export default function StrategyDetailDrawer({
 }) {
   const events = useStrategyEvents(id ?? 'core');
   const strategy = id ? overview.strategies[id] : null;
-  const preview = overview.defense_preview;
+  const defenseBasket = useDefenseBasket();
+  // overview 只带已缓存的防御预览；缓存冷时由 /defense 自己补，不拖慢总览。
+  const preview = overview.defense_preview ?? defenseBasket.data ?? null;
   const screens = Grid.useBreakpoint();
 
   return (

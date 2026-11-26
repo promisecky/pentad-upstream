@@ -13,7 +13,7 @@ from typing import Any, Callable, Optional
 from data.store.database import get_conn
 from ops import core_backfill, strategy_sync
 from ops import jobs as raw_jobs
-from pages.daily.review import attribution, build
+from pages.daily.review import attribution, build, defense
 from pages.daily.screen import cache
 from services import macro_snapshot
 from services.scoring import features
@@ -150,6 +150,8 @@ def _refresh_strategy_layer(conn: Any, report: Report) -> None:
     # 日度广度物化一次，宏观页不再每次请求重算全历史。
     report("macro_breadth", "物化 MA60 水位快照")
     macro_snapshot.materialize_latest(conn, force=True)
+    # 日 K 更新后后台预热防御篮子，避免首个页面请求等一次全量计算。
+    defense.warm_async()
 
 
 def close_chain(report: Report) -> dict[str, Any]:

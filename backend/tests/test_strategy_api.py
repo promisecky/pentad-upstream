@@ -361,3 +361,16 @@ def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None
     fallback = router.overview()
     assert fallback["live"] is False
     assert fallback["strategies"]["core"]["holdings"][0]["last_price"] == 1.05
+
+
+def test_overview_does_not_trigger_slow_defense_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    """/overview 不能被防御全量计算拖住；没有缓存就返回空，由 /defense 自己算。"""
+    _seed_live_overview()
+    calls: list[bool] = []
+    monkeypatch.setattr(router.defense_service, "cached_preview", lambda conn: None)
+    monkeypatch.setattr(router.defense_service, "build_cached", lambda conn: calls.append(True) or {})
+
+    data = router.overview()
+
+    assert data["defense_preview"] is None
+    assert calls == []
