@@ -55,6 +55,13 @@ function factorValue(factor: CoreFactor) {
   return fmtNum(factor.value, 2);
 }
 
+function comparePct(a: CoreRankRow, b: CoreRankRow): number {
+  if (a.pct == null && b.pct == null) return 0;
+  if (a.pct == null) return -1;
+  if (b.pct == null) return 1;
+  return a.pct - b.pct;
+}
+
 function FactorDetail({ row }: { row: CoreRankRow }) {
   if (!row.factors?.length) {
     return (
@@ -150,8 +157,10 @@ export default function CoreRankingCard({
     {
       title: '今日涨跌',
       dataIndex: 'pct',
-      width: 82,
+      width: 96,
       align: 'right',
+      sorter: comparePct,
+      sortDirections: ['descend', 'ascend'],
       render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
     },
     {
@@ -311,6 +320,9 @@ export default function CoreRankingCard({
           },
         }}
         scroll={{ x: 760 }}
+        onChange={(_pagination, _filters, _sorter, extra) => {
+          if (extra.action === 'sort') setPage(1);
+        }}
         locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无排名数据' }}
         rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
         onRow={(row) => ({ onClick: () => onSelect(row.code), style: { cursor: 'pointer' } })}

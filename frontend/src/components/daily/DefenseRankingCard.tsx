@@ -77,6 +77,15 @@ export default function DefenseRankingCard({
     if (!text) return rows;
     return rows.filter((row) => `${row.code} ${row.name ?? ''} ${row.theme}`.toLowerCase().includes(text));
   }, [data, keyword]);
+  const pctOf = (row: DefenseCandidate) => quotes?.[row.code]?.pct ?? row.last_pct ?? null;
+  const comparePct = (a: DefenseCandidate, b: DefenseCandidate) => {
+    const av = pctOf(a);
+    const bv = pctOf(b);
+    if (av == null && bv == null) return 0;
+    if (av == null) return -1;
+    if (bv == null) return 1;
+    return av - bv;
+  };
   const currentEquity = (currentHoldings ?? []).filter((row) => row.code !== '511010');
   const currentCodes = new Set(currentEquity.map((row) => row.code));
   const selectedCodes = new Set((data?.ranking ?? []).filter((row) => row.selected).map((row) => row.code));
@@ -106,10 +115,12 @@ export default function DefenseRankingCard({
     {
       title: '今日涨跌',
       key: 'pct',
-      width: 76,
+      width: 96,
       align: 'right',
+      sorter: comparePct,
+      sortDirections: ['descend', 'ascend'],
       render: (_, row) => {
-        const pct = quotes?.[row.code]?.pct ?? row.last_pct;
+        const pct = pctOf(row);
         return <span style={{ color: returnColor(pct) }}>{fmtSignedPct(pct)}</span>;
       },
     },
@@ -266,6 +277,9 @@ export default function DefenseRankingCard({
           },
         }}
         scroll={{ x: 620 }}
+        onChange={(_pagination, _filters, _sorter, extra) => {
+          if (extra.action === 'sort') setPage(1);
+        }}
         locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无防御候选' }}
         onRow={(row) => ({
           onClick: () => onSelect(row.code),
