@@ -323,13 +323,13 @@ export default function TodayPanel() {
         onRefresh={() => refresh.mutate()}
       />
       <MacroBar overview={data} />
+      <TodayActions overview={data} live={live.data} />
       <StrategyCards
         overview={data}
         ranks={rankByCode}
         defenseRanks={new Map((defense.data?.ranking ?? []).map((row) => [row.code, row.rank]))}
         onSelect={setDrawer}
       />
-      <TodayActions overview={data} live={live.data} />
       <MarketTemperature
         point={liveOn ? macroLive.data : undefined}
         settled={latestSettled}
