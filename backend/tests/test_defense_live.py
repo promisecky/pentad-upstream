@@ -112,6 +112,26 @@ def test_trade_rows_mark_unchanged_targets_as_hold() -> None:
     assert {(row["code"], row["action"]) for row in rows} == {("D", "hold"), ("T", "hold")}
 
 
+def test_trade_rows_only_mark_composition_changes() -> None:
+    """权重微调不是买卖；只有新进/退出才标 buy/sell。"""
+    conn = get_conn()
+    _seed(conn)
+
+    rows = defense_live._trade_rows(
+        conn,
+        {"D": 0.4, "T": 0.6},
+        {"D": 0.4009, "A": 0.2, "T": 0.3991},
+        "2024-01-10",
+        "defense_node=2024-01-09",
+    )
+
+    assert {(row["code"], row["action"]) for row in rows} == {
+        ("D", "hold"),
+        ("T", "hold"),
+        ("A", "buy"),
+    }
+
+
 def test_live_defense_midweek_trigger_locks_to_node_and_recovers() -> None:
     conn = get_conn()
     _seed(conn)

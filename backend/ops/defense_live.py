@@ -81,32 +81,25 @@ def _trade_rows(
     day: str,
     reason: str,
 ) -> list[dict[str, Any]]:
+    """节点动作只表达成分进出；同一标的的权重微调由 target 权重承载，不记为买卖。"""
     rows: list[dict[str, Any]] = []
     for code in sorted(set(prev) | set(target)):
-        before = float(prev.get(code, 0.0))
+        in_prev = code in prev
+        in_target = code in target
         after = float(target.get(code, 0.0))
-        delta = after - before
-        if abs(delta) <= EPS:
-            if code in prev and code in target:
-                rows.append(
-                    {
-                        "trade_date": day,
-                        "signal_date": day,
-                        "code": code,
-                        "action": "hold",
-                        "weight": round(after, 8),
-                        "price": _close(conn, code, day),
-                        "reason": reason,
-                    }
-                )
-            continue
+        if in_prev and in_target:
+            action = "hold"
+        elif in_target:
+            action = "buy"
+        else:
+            action = "sell"
         rows.append(
             {
                 "trade_date": day,
                 "signal_date": day,
                 "code": code,
-                "action": "buy" if delta > 0 else "sell",
-                "weight": round(after, 8) if delta > 0 else None,
+                "action": action,
+                "weight": round(after, 8) if action != "sell" else None,
                 "price": _close(conn, code, day),
                 "reason": reason,
             }

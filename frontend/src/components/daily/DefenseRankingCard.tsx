@@ -203,6 +203,21 @@ export default function DefenseRankingCard({
       </Space>
       <Space direction="vertical" size={4} style={{ width: '100%', marginBottom: 8 }}>
         <Space size={[4, 4]} wrap>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>本节点入选</Typography.Text>
+          {(data?.picks ?? []).length > 0 ? (
+            data!.picks.map((pick) => {
+              const rank = rankByCode.get(pick.code);
+              return (
+                <Tag key={`selected-${pick.code}`} color="green">
+                  {pick.code} {shortName(pick.name)} #{rank ?? '—'} · 分 {fmtNum(pick.score, 3)}
+                </Tag>
+              );
+            })
+          ) : (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>—</Typography.Text>
+          )}
+        </Space>
+        <Space size={[4, 4]} wrap>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前防御持仓</Typography.Text>
           {currentState === 'defense' && currentEquity.length > 0 ? (
             currentEquity.map((row) => {
@@ -291,8 +306,8 @@ export default function DefenseRankingCard({
         }}
       />
       <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-        硬底线后按防御分排序；相关性 &gt; {data?.corr_cap ?? 0.8} 跳过，最多 top3；防御期 40% 权益 + 60% 国债。
-        指标按日频数据，盘中价格实时；展开行看因子拆解与 Beta/波动/相关性。
+        硬底线后按防御分排序；与已选正相关 &gt; {data?.corr_cap ?? 0.8} 的候选跳过，最多 top3，入选行可能排在后面。
+        防御分看下跌捕获/Beta/波动/回撤，和原始策略分不是同一口径；指标按日频数据，盘中价格实时。
       </Typography.Text>
     </Card>
   );

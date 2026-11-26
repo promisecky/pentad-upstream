@@ -71,12 +71,15 @@ function StrategyAction({
       : null;
   const lists = liveActions ?? plan;
   const executed = Boolean(!liveActions && plan && !plan.pending);
+  const planMoves = Boolean(plan && (plan.buy.length > 0 || plan.sell.length > 0));
 
   let status: ReactNode;
   if (liveActions) {
     status = <Tag color="processing">盘中预估 · 收盘确认</Tag>;
   } else if (plan?.pending) {
-    status = <Tag color="gold">节点 {plan.node_date} · 待执行</Tag>;
+    status = planMoves
+      ? <Tag color="gold">节点 {plan.node_date} · 待执行</Tag>
+      : <Tag>节点 {plan.node_date} · 无调仓</Tag>;
   } else if (executed) {
     status = <Tag color="green">节点 {plan?.node_date} · 已执行</Tag>;
   } else if (strategy.state.state === 'cash') {
@@ -116,7 +119,9 @@ function StrategyAction({
       )}
       {!liveActions && plan?.pending && (
         <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 6 }}>
-          节点已决策，日度账本尚未推进；请核对实际成交。
+          {planMoves
+            ? '节点已决策，日度账本尚未推进；请核对实际成交。'
+            : '节点已决策，持仓不变；账本推进后自动更新。'}
         </Typography.Text>
       )}
     </div>

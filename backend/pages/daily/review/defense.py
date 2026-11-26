@@ -66,6 +66,19 @@ def _z(series: pd.Series) -> pd.Series:
     return ((series.rank() / (n + 1) - 0.5) * 2).fillna(0.0)
 
 
+def _max_corr(history: pd.DataFrame, code: str, selected: list[str]) -> float:
+    """与已选标的的最大正相关；负相关是分散，不应按“重复”跳过。"""
+    values: list[float] = []
+    for other in selected:
+        pair = history[[code, other]].dropna()
+        if len(pair) < 60:
+            continue
+        value = float(pair[code].corr(pair[other]))
+        if math.isfinite(value):
+            values.append(value)
+    return max(values, default=0.0)
+
+
 def _weights(codes: list[str], vols: dict[str, float]) -> dict[str, float]:
     if not codes:
         return {}
@@ -271,16 +284,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
         corr_values: dict[str, float] = {}
         ranking: list[dict[str, Any]] = []
         for code in frame.index:
-            corr = 0.0
-            if selected:
-                corr = max(
-                    (
-                        abs(history[code].corr(history[other]))
-                        for other in selected
-                        if history[[code, other]].dropna().shape[0] >= 60
-                    ),
-                    default=0.0,
-                )
+            corr = _max_corr(history, code, selected) if selected else 0.0
             row = frame.loc[code]
             if with_ma60 and not bool(row["ma60_ok"]):
                 status = "MA60 水下"
