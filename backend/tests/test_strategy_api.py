@@ -402,6 +402,38 @@ def test_strategy_plan_groups_latest_node_actions_and_marks_pending() -> None:
     assert applied["pending"] is False
 
 
+def test_pending_plan_changes_action_label() -> None:
+    """账本还没推进时，策略卡不能再说“持有至下一节点”，要和今日操作一致。"""
+    base = {
+        "state": {"state": "normal", "node_date": "2026-11-19"},
+        "plan": {
+            "pending": True,
+            "node_date": "2026-11-26",
+            "buy": [{"code": "A"}],
+            "sell": [{"code": "B"}],
+        },
+    }
+    core = router._strategy_action(  # noqa: SLF001
+        StrategyId.CORE,
+        base,
+        as_of="2026-11-26",
+        next_node="2026-12-03",
+        macro=None,
+    )
+    assert core["code"] == "rebalance_pending"
+    assert core["label"] == "执行 2026-11-26 节点调仓"
+
+    defense = router._strategy_action(  # noqa: SLF001
+        StrategyId.DEFENSE,
+        {**base, "state": {"state": "defense", "node_date": "2026-11-19"}},
+        as_of="2026-11-26",
+        next_node="2026-12-03",
+        macro={"risk_condition": 1},
+    )
+    assert defense["code"] == "defense_rebalance_pending"
+    assert defense["label"] == "执行 2026-11-26 防御调仓"
+
+
 def test_overview_does_not_trigger_slow_defense_build(monkeypatch: pytest.MonkeyPatch) -> None:
     """/overview 不能被防御全量计算拖住；没有缓存就返回空，由 /defense 自己算。"""
     _seed_live_overview()

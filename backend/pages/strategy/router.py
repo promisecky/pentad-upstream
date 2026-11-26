@@ -481,16 +481,28 @@ def _strategy_action(
     """今日动作提示：只描述当前状态和下一检查点，不预测排名。"""
     state = (data.get("state") or {}).get("state")
     risk = bool((macro or {}).get("risk_condition"))
+    plan = data.get("plan") or {}
+    pending = bool(plan.get("pending"))
+    pending_node = plan.get("node_date")
+    pending_moves = bool(plan.get("buy") or plan.get("sell"))
     code, label = "hold", "维持当前持仓"
     if sid == StrategyId.CORE:
-        code, label = "hold", "持有至下一节点"
+        if pending and pending_moves and pending_node:
+            code, label = "rebalance_pending", f"执行 {pending_node} 节点调仓"
+        else:
+            code, label = "hold", "持有至下一节点"
     elif sid == StrategyId.GATED:
-        if state == "cash":
+        if pending and pending_moves and pending_node:
+            code, label = "rebalance_pending", f"执行 {pending_node} 节点调仓"
+        elif state == "cash":
             code, label = "cash", "空仓，等待沪深300回到年线上方"
         else:
             code, label = "hold", "执行原始策略，持有至下一节点"
     elif sid == StrategyId.DEFENSE:
-        if state == "defense" and risk:
+        if pending and pending_moves and pending_node:
+            code = "defense_rebalance_pending" if state == "defense" else "rebalance_pending"
+            label = f"执行 {pending_node} 防御调仓" if state == "defense" else f"执行 {pending_node} 节点调仓"
+        elif state == "defense" and risk:
             code, label = "defense_locked", "防御锁定至下一节点复核"
         elif state == "defense" and not risk:
             code, label = "defense_recover_pending", "风险已解除，下一节点恢复原始"

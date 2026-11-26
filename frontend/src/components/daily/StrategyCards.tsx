@@ -24,6 +24,11 @@ function stateTag(strategy: StrategyEntityToday) {
 
 function reasonText(strategy: StrategyEntityToday, nextNode: string | null): string {
   const state = strategy.state;
+  const plan = strategy.plan;
+  if (plan?.pending) {
+    const moves = plan.buy.length > 0 || plan.sell.length > 0;
+    return `当前账本 ${state.node_date ?? '—'} · 节点 ${plan.node_date} ${moves ? '待执行' : '已决策'}`;
+  }
   if (state.state === 'cash') return 'MA250 下方 · 现金 100%';
   if (state.state === 'defense') {
     const trigger = state.reason?.startsWith('defense_trigger=') || state.reason?.startsWith('defense_node=')
@@ -230,8 +235,9 @@ function StrategyCard({
     }
   }
   const rankTotal = rankUp + rankDown + rankFlat + rankOut;
-  const actionColor =
-    action?.code === 'defense_trigger_pending'
+  const actionColor = action?.code === 'rebalance_pending' || action?.code === 'defense_rebalance_pending'
+    ? 'gold'
+    : action?.code === 'defense_trigger_pending'
       ? 'orange'
       : action?.code === 'cash'
         ? 'red'
