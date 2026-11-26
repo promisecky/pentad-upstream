@@ -63,7 +63,7 @@ const STRATEGY_LABEL: Record<StrategyIdKey, string> = {
 };
 
 /**
- * 今日实时看板：时钟/交易状态 + 宏观 + 三策略状态 + 市场温度 + 原始/防御排名 + 持仓对照 + K 线。
+ * 今日实时看板：时钟/交易状态 + 宏观 + 原始/防御两套策略 + 市场温度 + 原始/防御排名 + 持仓对照 + K 线。
  * 盘中读实时排名，非盘中/非交易日读最近收盘快照，排名始终可见。
  */
 export default function TodayPanel() {

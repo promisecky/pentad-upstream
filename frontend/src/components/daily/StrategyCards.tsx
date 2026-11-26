@@ -350,7 +350,7 @@ function StrategyCard({
   );
 }
 
-/** 三策略同屏状态卡：回答“今天赚亏多少、谁贡献的、排名怎么变、本段从哪天开始”。 */
+/** 今日两套策略状态卡：回答“今天赚亏多少、谁贡献的、排名怎么变、本段从哪天开始”。 */
 export default function StrategyCards({
   overview,
   ranks,
@@ -362,7 +362,8 @@ export default function StrategyCards({
   defenseRanks?: Map<string, number | null>;
   onSelect: (id: StrategyIdKey) => void;
 }) {
-  const order: StrategyIdKey[] = ['core', 'gated', 'defense'];
+  // 今日页只保留两套可执行策略；年线限制仍保留在交易记录/对比页做历史基准。
+  const order: StrategyIdKey[] = ['core', 'defense'];
   const defenseActive = overview.strategies.defense.state.state === 'defense';
   const screens = Grid.useBreakpoint();
   const compact = !screens.md;
@@ -374,7 +375,7 @@ export default function StrategyCards({
   return (
     <Row gutter={[16, 16]}>
       {order.map((id) => (
-        <Col xs={24} lg={8} key={id}>
+        <Col xs={24} lg={12} key={id}>
           <StrategyCard
             id={id}
             strategy={overview.strategies[id]}

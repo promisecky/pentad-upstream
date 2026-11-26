@@ -10,7 +10,6 @@ interface MatrixRow {
   name: string | null;
   kind: 'equity' | 'treasury';
   core?: StrategyEntityToday['holdings'][number];
-  gated?: StrategyEntityToday['holdings'][number];
   defense?: StrategyEntityToday['holdings'][number];
   representative: StrategyEntityToday['holdings'][number];
   representativeStrategy: StrategyIdKey;
@@ -37,7 +36,7 @@ function weightCell(holding: StrategyEntityHolding | undefined) {
   return <Typography.Text strong>{(holding.weight * 100).toFixed(1)}%</Typography.Text>;
 }
 
-/** 三策略持仓对照：同一行展示三套权重，差异一眼可见。 */
+/** 两策略持仓对照：同一行展示原始与防御权重，差异一眼可见。 */
 export default function HoldingsMatrix({
   overview,
   onSelect,
@@ -46,18 +45,15 @@ export default function HoldingsMatrix({
   onSelect: (code: string, strategy: StrategyIdKey, entryDate: string | null) => void;
 }) {
   const core = toMap(overview.strategies.core);
-  const gated = toMap(overview.strategies.gated);
   const defense = toMap(overview.strategies.defense);
-  const codes = new Set([...core.keys(), ...gated.keys(), ...defense.keys()]);
+  const codes = new Set([...core.keys(), ...defense.keys()]);
   const rows: MatrixRow[] = Array.from(codes).map((code) => {
     const coreHolding = core.get(code);
-    const gatedHolding = gated.get(code);
     const defenseHolding = defense.get(code);
-    const representative = coreHolding ?? gatedHolding ?? defenseHolding!;
-    const representativeStrategy: StrategyIdKey = coreHolding ? 'core' : gatedHolding ? 'gated' : 'defense';
+    const representative = coreHolding ?? defenseHolding!;
+    const representativeStrategy: StrategyIdKey = coreHolding ? 'core' : 'defense';
     const entryDates: MatrixRow['entryDates'] = [
       { strategy: 'core' as const, date: coreHolding?.entry_date ?? null },
-      { strategy: 'gated' as const, date: gatedHolding?.entry_date ?? null },
       { strategy: 'defense' as const, date: defenseHolding?.entry_date ?? null },
     ].filter((item) => item.date);
     return {
@@ -66,7 +62,6 @@ export default function HoldingsMatrix({
       name: representative.name,
       kind: code === '511010' ? 'treasury' : 'equity',
       core: coreHolding,
-      gated: gatedHolding,
       defense: defenseHolding,
       representative,
       representativeStrategy,
@@ -74,11 +69,10 @@ export default function HoldingsMatrix({
     };
   });
   rows.sort((a, b) => {
-    const rank = (row: MatrixRow) => (row.kind === 'treasury' ? 9 : row.core ? 0 : row.gated ? 1 : 2);
+    const rank = (row: MatrixRow) => (row.kind === 'treasury' ? 9 : row.core ? 0 : 1);
     return rank(a) - rank(b) || a.code.localeCompare(b.code);
   });
 
-  const gatedState = overview.strategies.gated.state.state;
   const defenseState = overview.strategies.defense.state.state;
 
   const columns: ColumnsType<MatrixRow> = [
@@ -95,16 +89,6 @@ export default function HoldingsMatrix({
       width: 88,
       align: 'right',
       render: (_, row) => weightCell(row.core),
-    },
-    {
-      title: (
-        <Tooltip title="年线限制：MA250 上方沿用原始持仓，下方现金 100%。">
-          <span>年线 {gatedState === 'cash' ? <Tag color="red">空仓</Tag> : null}</span>
-        </Tooltip>
-      ),
-      width: 104,
-      align: 'right',
-      render: (_, row) => (gatedState === 'cash' ? <Typography.Text type="secondary">现金</Typography.Text> : weightCell(row.gated)),
     },
     {
       title: (
@@ -149,7 +133,7 @@ export default function HoldingsMatrix({
   return (
     <Card
       size="small"
-      title="三策略持仓对照"
+      title="两策略持仓对照"
       extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>点击行查看持有期 K 线</Typography.Text>}
     >
       <Table<MatrixRow>
@@ -158,8 +142,8 @@ export default function HoldingsMatrix({
         columns={columns}
         dataSource={rows}
         pagination={false}
-        scroll={{ x: 900 }}
-        locale={{ emptyText: '三策略当前都空仓' }}
+        scroll={{ x: 780 }}
+        locale={{ emptyText: '当前无持仓' }}
         onRow={(row) => ({
           onClick: () => onSelect(row.code, row.representativeStrategy, row.representative.entry_date),
           style: { cursor: 'pointer' },
@@ -167,7 +151,7 @@ export default function HoldingsMatrix({
       />
       <Space size={12} wrap style={{ marginTop: 8 }}>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          权重按策略等权/防御权重展示；年线空仓时该列为现金，不代表同一标的被卖出。
+          权重按原始等权/防御权重展示；防御正常时沿用原始持仓。
         </Typography.Text>
       </Space>
     </Card>

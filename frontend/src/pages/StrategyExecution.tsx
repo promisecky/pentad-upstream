@@ -36,7 +36,7 @@ export default function StrategyExecution({ view }: { view: StrategyView }) {
               策略
             </Typography.Title>
             <Typography.Text type="secondary">
-              三策略同屏看今日 · 交易记录看每次切换 · 策略对比三策略+沪深300
+              今日看原始/防御两套 · 交易记录与策略对比保留年线限制做历史基准
             </Typography.Text>
           </Space>
           <Link to="/jobs">

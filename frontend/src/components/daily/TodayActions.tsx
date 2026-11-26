@@ -131,7 +131,7 @@ export default function TodayActions({
   overview: StrategyOverview;
   live?: DailyLive | null;
 }) {
-  const order: StrategyIdKey[] = ['core', 'gated', 'defense'];
+  const order: StrategyIdKey[] = ['core', 'defense'];
   const liveNode =
     live?.live && live.rebalance && live.actions?.mode === 'rebalance' && overview.strategies.core.plan?.node_date !== live.signal_date
       ? live.signal_date
@@ -150,7 +150,7 @@ export default function TodayActions({
     >
       <Row gutter={[16, 12]}>
         {order.map((id) => (
-          <Col xs={24} lg={8} key={id}>
+          <Col xs={24} lg={12} key={id}>
             <StrategyAction
               id={id}
               strategy={overview.strategies[id]}
