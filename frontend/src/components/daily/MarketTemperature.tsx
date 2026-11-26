@@ -1,6 +1,6 @@
 import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
 import { useMemo } from 'react';
-import type { DailyRow, DailyScreenRow } from '../../api/types';
+import type { DailyRow, DailyScreenRow, MacroLiveSummary } from '../../api/types';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 
 function percentile(values: number[], q: number): number | null {
@@ -44,16 +44,32 @@ function EmptyTemperature({ message }: { message: string }) {
 
 export default function MarketTemperature({
   rows,
+  point,
   settled,
   live,
   loading,
 }: {
   rows?: DailyScreenRow[];
+  /** 轻量盘中汇总缓存：优先于 rows 使用，避免等 3MB 全量排名。 */
+  point?: MacroLiveSummary | null;
   settled?: DailyRow;
   live: boolean;
   loading?: boolean;
 }) {
   const stats = useMemo<LiveStats | null>(() => {
+    if (point && point.up + point.down + point.flat > 0) {
+      const n = point.up + point.down + point.flat;
+      return {
+        n,
+        up: point.up,
+        down: point.down,
+        flat: point.flat,
+        median: point.median_pct ?? 0,
+        mean: 0,
+        top: [],
+        bottom: [],
+      };
+    }
     const values = (rows ?? [])
       .filter((row) => row.fund_type === '指数型-股票' && row.quote?.pct != null)
       .map((row) => ({ code: row.code, name: row.name, pct: row.quote!.pct! }));
@@ -71,7 +87,7 @@ export default function MarketTemperature({
       top: [...values].sort((a, b) => b.pct - a.pct).slice(0, 3),
       bottom: [...values].sort((a, b) => a.pct - b.pct).slice(0, 3),
     };
-  }, [rows]);
+  }, [point, rows]);
 
   const settledMean = settled?.universe_mean ?? null;
   const settledHit = settled?.universe_hit ?? null;
@@ -126,6 +142,7 @@ export default function MarketTemperature({
             <div style={{ width: `${(stats.flat / stats.n) * 100}%`, background: '#d9d9d9' }} />
             <div style={{ width: `${(stats.down / stats.n) * 100}%`, background: '#3f8600' }} />
           </div>
+          {stats.top.length > 0 && (
           <Space size={[6, 4]} wrap>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>领涨</Typography.Text>
             {stats.top.map((row) => (
@@ -140,8 +157,9 @@ export default function MarketTemperature({
               </Tag>
             ))}
           </Space>
+          )}
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            实时温度按全市场股票型 ETF 涨跌幅计算；排名批次 10 分钟一批，价格按 15 秒行情更新。
+            实时温度由后台每 15 秒采样全市场股票型 ETF；仅为盘中观察，收盘以正式结算为准。
           </Typography.Text>
         </Space>
         ) : (

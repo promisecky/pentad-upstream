@@ -107,3 +107,17 @@ def test_rebuild_macro_exposes_daily_up_down_ratios_in_history() -> None:
     assert last["median_ret1"] == pytest.approx(0.0)
     assert data["breadth"]["ret1_up"] == 1
     assert data["breadth"]["ret1_down"] == 1
+
+
+def test_live_summary_omits_points(monkeypatch: pytest.MonkeyPatch) -> None:
+    """今日页温度只需当前汇总；轻量接口不能带今日 points。"""
+    monkeypatch.setattr(
+        router.macro_intraday,
+        "snapshot",
+        lambda conn: {"trade_date": "2026-11-26", "up": 1, "down": 2, "flat": 0, "points": [{"time": "09:30"}]},
+    )
+
+    data = router.live_summary()
+
+    assert data["up"] == 1
+    assert "points" not in data

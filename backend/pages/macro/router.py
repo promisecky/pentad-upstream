@@ -87,8 +87,15 @@ def _snapshot(conn: Any, macro: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/live")
 def live() -> dict[str, Any]:
-    """今日实时广度：盘中每 60 秒采样；返回当前值、涨跌家数和今日序列。"""
+    """今日实时广度：盘中每 15 秒采样；返回当前值、涨跌家数和今日序列。"""
     return macro_intraday.snapshot(get_conn())
+
+
+@router.get("/live/summary")
+def live_summary() -> dict[str, Any]:
+    """轻量盘中汇总：只返回当前值，不返回 points；今日页市场温度 15 秒轮询用。"""
+    snapshot = macro_intraday.snapshot(get_conn())
+    return {key: value for key, value in snapshot.items() if key != "points"}
 
 
 @router.get("/overview")

@@ -1,4 +1,4 @@
-"""今日实时广度：用物化快照的 ma59 阈值 + 全市场实时现价，按 60 秒采样。
+"""今日实时广度：用物化快照的 ma59 阈值 + 全市场实时现价，按 15 秒采样。
 
 口径：现价 > 前 59 个收盘均值，等价于“若今日按现价收盘，收盘价高于 MA60”。
 这只是盘中估算，不覆盖官方收盘 breadth60；points 落库用于画今日走势。
@@ -16,8 +16,8 @@ from data.store import analytics_repo
 from data.store.database import get_conn
 from domain.contracts import BREADTH_THRESHOLD
 
-SAMPLE_INTERVAL_SEC = 60
-_CACHE_SEC = 30
+SAMPLE_INTERVAL_SEC = 15
+_CACHE_SEC = 20
 _INDEX_CODE = "000300"
 
 _compute_lock = threading.Lock()

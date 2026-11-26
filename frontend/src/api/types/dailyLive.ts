@@ -70,9 +70,12 @@ export interface DailyLiveRanking {
   rows: DailyScreenRow[];
 }
 
-/** 手动全量拉取的结果: picks 是重建后的轻量预演, timing 在 picks 里。 */
+/** 手动全量拉取现在是后台任务；前端轮询这个状态。 */
 export interface DailyLiveRefresh {
-  refreshed_at: string;
-  picks: DailyLive;
+  state: 'idle' | 'running' | 'done' | 'failed';
+  started_at: string | null;
+  finished_at: string | null;
+  refreshed_at: string | null;
   ranking_rows: number;
+  error: string | null;
 }

@@ -19,6 +19,7 @@ import type {
   JobsResponse,
   KlinePeriod,
   MacroIntraday,
+  MacroLiveSummary,
   MacroOverview,
   KlineResponse,
   MacdStatesResponse,
@@ -91,6 +92,7 @@ export const fetchSchedules = () => getJson<SchedulesResponse>('/api/data/schedu
 
 export const fetchMacroOverview = () => getJson<MacroOverview>("/api/macro/overview", HEAVY_TIMEOUT_MS);
 export const fetchMacroIntraday = () => getJson<MacroIntraday>("/api/macro/live", 20000);
+export const fetchMacroLiveSummary = () => getJson<MacroLiveSummary>("/api/macro/live/summary", 10000);
 
 export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary', HEAVY_TIMEOUT_MS);
 
@@ -138,6 +140,9 @@ export const refreshDailyLive = () =>
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
   });
+
+export const fetchLiveRefreshStatus = () =>
+  getJson<DailyLiveRefresh>('/api/dailypick/live/refresh/status');
 
 export const fetchDailyScreen = (signalDate: string) =>
   getJson<DailyScreen>(`/api/dailypick/days/${signalDate}/screen`, HEAVY_TIMEOUT_MS);

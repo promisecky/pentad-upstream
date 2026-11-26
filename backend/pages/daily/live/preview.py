@@ -334,3 +334,60 @@ def refresh(conn: sqlite3.Connection, day: str | None = None) -> dict[str, Any]:
         "picks": picks,
         "ranking_rows": len(ranking.get("rows") or []),
     }
+
+
+_REFRESH_LOCK = threading.Lock()
+_REFRESH_STATE: dict[str, Any] = {
+    "state": "idle",
+    "started_at": None,
+    "finished_at": None,
+    "refreshed_at": None,
+    "ranking_rows": 0,
+    "error": None,
+}
+
+
+def refresh_status() -> dict[str, Any]:
+    with _REFRESH_LOCK:
+        return dict(_REFRESH_STATE)
+
+
+def _refresh_worker() -> None:
+    from data.store.database import get_conn
+
+    conn = get_conn()
+    try:
+        result = refresh(conn)
+    except Exception as e:  # noqa: BLE001 - 后台刷新失败写状态，不杀线程
+        with _REFRESH_LOCK:
+            _REFRESH_STATE.update(
+                state="failed",
+                finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                error=str(e),
+            )
+        return
+    with _REFRESH_LOCK:
+        _REFRESH_STATE.update(
+            state="done",
+            finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            refreshed_at=result.get("refreshed_at"),
+            ranking_rows=int(result.get("ranking_rows") or 0),
+            error=None,
+        )
+
+
+def refresh_async() -> dict[str, Any]:
+    """Kick a background full refresh and return immediately; status is polled."""
+    with _REFRESH_LOCK:
+        if _REFRESH_STATE["state"] == "running":
+            return dict(_REFRESH_STATE)
+        _REFRESH_STATE.update(
+            state="running",
+            started_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            finished_at=None,
+            refreshed_at=None,
+            ranking_rows=0,
+            error=None,
+        )
+        threading.Thread(target=_refresh_worker, name="live-refresh", daemon=True).start()
+        return dict(_REFRESH_STATE)

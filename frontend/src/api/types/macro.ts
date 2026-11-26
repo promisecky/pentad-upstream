@@ -97,6 +97,8 @@ export interface MacroIntradayPoint {
   hs300_pct: number | null;
 }
 
+export type MacroLiveSummary = Omit<MacroIntraday, 'points'>;
+
 export interface MacroIntraday {
   trade_date: string;
   /** 实时阈值对应的上一收盘日。 */

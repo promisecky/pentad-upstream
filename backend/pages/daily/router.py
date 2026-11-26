@@ -109,14 +109,28 @@ def live_ranking() -> dict[str, Any]:
 
 @router.post("/live/refresh")
 def live_refresh() -> dict[str, Any]:
-    """手动全量拉取: 清缓存立即重建, 返回实测行情拉取/评分耗时与排名行数。"""
+    """手动刷新改为后台任务: 立即返回 running, 前端轮询 status，不阻塞请求。"""
     conn = get_conn()
     store.ensure_schema(conn)
     core_store.ensure_schema(conn)
     closed = _closed_today(conn)
     if closed is not None:
-        return {"refreshed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "picks": closed, "ranking_rows": 0}
-    return preview.refresh(conn)
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return {
+            "state": "done",
+            "started_at": now,
+            "finished_at": now,
+            "refreshed_at": now,
+            "ranking_rows": 0,
+            "error": None,
+        }
+    return preview.refresh_async()
+
+
+@router.get("/live/refresh/status")
+def live_refresh_status() -> dict[str, Any]:
+    """后台全量刷新的状态: running/done/failed + refreshed_at。"""
+    return preview.refresh_status()
 
 
 @router.get("/defense")

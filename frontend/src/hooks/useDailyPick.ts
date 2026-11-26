@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import {
   fetchDailyAttribution,
   fetchStrategyNav,
@@ -17,12 +18,14 @@ import {
   fetchDailyDays,
   fetchDailyLive,
   fetchDailyLiveRanking,
+  fetchLiveRefreshStatus,
   fetchDailyNode,
   fetchDailyNodes,
   fetchDailyScreen,
   fetchDailyStatus,
   fetchDailyTimeline,
   fetchMacroIntraday,
+  fetchMacroLiveSummary,
   fetchMacroOverview,
   refreshDailyLive,
   startDailyCoreRebuild,
@@ -38,12 +41,23 @@ export function useMacroOverview() {
   });
 }
 
-export function useMacroIntraday() {
+export function useMacroIntraday(refetchInterval = 60000) {
   return useQuery({
     queryKey: ['macro', 'intraday'],
     queryFn: fetchMacroIntraday,
-    staleTime: 30000,
-    refetchInterval: 60000,
+    staleTime: 10000,
+    refetchInterval,
+  });
+}
+
+/** 今日页市场温度的轻量源：只拉当前汇总，不含今日 points。 */
+export function useMacroLiveSummary(refetchInterval = 15000, enabled = true) {
+  return useQuery({
+    queryKey: ['macro', 'live-summary'],
+    queryFn: fetchMacroLiveSummary,
+    staleTime: 10000,
+    refetchInterval,
+    enabled,
   });
 }
 
@@ -90,19 +104,45 @@ export function useDailyLiveRanking(enabled: boolean) {
   });
 }
 
-/** 手动全量拉取: 服务端清缓存立即重建; 成功后让预演与排名两个查询失效重取。 */
+/** 手动全量拉取: 服务端后台重建，立即返回；完成后由 status 轮询触发失效重取。 */
 export function useRefreshDailyLive() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: refreshDailyLive,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['daily', 'live'] });
-      queryClient.invalidateQueries({ queryKey: ['daily', 'live-ranking'] });
-      queryClient.invalidateQueries({ queryKey: ['daily', 'defense'] });
-      queryClient.invalidateQueries({ queryKey: ['strategy', 'overview'] });
-      queryClient.invalidateQueries({ queryKey: ['quotes'] });
+    onSuccess: (data) => {
+      queryClient.setQueryData(['daily', 'live-refresh-status'], data);
     },
   });
+}
+
+/** 后台刷新状态轮询：running 时 1.5 秒一次；done 后一次性失效实时查询。 */
+export function useLiveRefreshStatus(enabled = true) {
+  const queryClient = useQueryClient();
+  const lastDone = useRef<string | null>(null);
+  const query = useQuery({
+    queryKey: ['daily', 'live-refresh-status'],
+    queryFn: fetchLiveRefreshStatus,
+    enabled,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.state === 'running' ? 1500 : false),
+  });
+  useEffect(() => {
+    const data = query.data;
+    if (!data || data.state !== 'done' || !data.refreshed_at) return;
+    if (lastDone.current === data.refreshed_at) return;
+    lastDone.current = data.refreshed_at;
+    for (const key of [
+      ['daily', 'live'],
+      ['daily', 'live-ranking'],
+      ['daily', 'defense'],
+      ['strategy', 'overview'],
+      ['quotes'],
+      ['macro', 'intraday'],
+    ]) {
+      queryClient.invalidateQueries({ queryKey: key });
+    }
+  }, [query.data, queryClient]);
+  return query;
 }
 
 /** 防御篮子：今日页需要盘中更新时传 refetchInterval=60000；其他页面默认 5 分钟。 */

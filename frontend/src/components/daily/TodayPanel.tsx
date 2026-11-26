@@ -7,6 +7,8 @@ import {
   useDailyLive,
   useDailyLiveRanking,
   useDailyScreen,
+  useLiveRefreshStatus,
+  useMacroLiveSummary,
   useDefenseBasket,
   useRefreshDailyLive,
   useStrategyOverview,
@@ -80,10 +82,12 @@ export default function TodayPanel() {
   const closeDate = latestClose?.signal_date;
   const screen = useDailyScreen(liveOn ? undefined : closeDate);
   const liveRanking = useDailyLiveRanking(liveOn);
-  const liveRankingBusy = liveRanking.isLoading || liveRanking.isFetching;
   const coreNode = useDailyCore(liveOn ? undefined : closeDate);
+  const macroLive = useMacroLiveSummary(15000, liveOn);
   const defense = useDefenseBasket(liveOn ? 60_000 : undefined);
   const refresh = useRefreshDailyLive();
+  const refreshStatus = useLiveRefreshStatus();
+  const refreshing = refresh.isPending || refreshStatus.data?.state === 'running';
 
   const [drawer, setDrawer] = useState<StrategyIdKey | null>(null);
   const [selected, setSelected] = useState<SelectedHolding | null>(null);
@@ -312,8 +316,8 @@ export default function TodayPanel() {
         overview={data}
         live={live.data}
         quoteAsOf={quoteAsOf}
-        refreshedAt={refresh.data?.refreshed_at ?? null}
-        refreshing={refresh.isPending}
+        refreshedAt={refreshStatus.data?.refreshed_at ?? refresh.data?.refreshed_at ?? null}
+        refreshing={refreshing}
         onRefresh={() => refresh.mutate()}
       />
       <MacroBar overview={data} />
@@ -324,10 +328,10 @@ export default function TodayPanel() {
         onSelect={setDrawer}
       />
       <MarketTemperature
-        rows={liveOn && !liveRankingBusy ? liveRanking.data?.rows : undefined}
+        point={liveOn ? macroLive.data : undefined}
         settled={latestSettled}
         live={liveOn}
-        loading={liveOn ? liveRankingBusy : days.isLoading}
+        loading={liveOn ? macroLive.isLoading || macroLive.isFetching : days.isLoading}
       />
 
       <Row gutter={[16, 16]}>

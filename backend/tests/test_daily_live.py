@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from data.store.database import get_conn
@@ -48,6 +50,30 @@ def test_ranking_rows_attach_node_close_and_node_rank() -> None:
     assert built[0]["node_rank"] == 2
     assert built[1]["node_close"] is None
     assert built[1]["node_rank"] is None
+
+
+def test_async_live_refresh_returns_running_then_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    """手动刷新不能阻塞请求：POST 立即返回 running，后台完成后状态可轮询。"""
+    preview._REFRESH_STATE.update(  # noqa: SLF001
+        state="idle", started_at=None, finished_at=None, refreshed_at=None, ranking_rows=0, error=None
+    )
+    monkeypatch.setattr(
+        preview,
+        "refresh",
+        lambda conn: {"refreshed_at": "2026-11-26 19:00:00", "ranking_rows": 3, "picks": {}},
+    )
+
+    started = preview.refresh_async()
+
+    assert started["state"] == "running"
+    for _ in range(100):
+        if preview.refresh_status()["state"] != "running":
+            break
+        time.sleep(0.01)
+    finished = preview.refresh_status()
+    assert finished["state"] == "done"
+    assert finished["refreshed_at"] == "2026-11-26 19:00:00"
+    assert finished["ranking_rows"] == 3
 
 
 def test_non_trading_day_still_returns_clock_and_last_day(monkeypatch: pytest.MonkeyPatch) -> None:
