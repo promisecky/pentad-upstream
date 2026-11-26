@@ -80,6 +80,22 @@ def _seed(conn: sqlite3.Connection) -> None:
         )
 
 
+def test_build_ending_on_node_uses_next_calendar_day_for_effective_date() -> None:
+    """end 恰好是节点日时，不能因为截断日历把 effective_date 落回决策日。"""
+    conn = get_conn()
+    _seed(conn)
+
+    data = defense_live.build(
+        conn,
+        start="2024-01-02",
+        end="2024-01-16",
+        basket_fn=_basket,
+    )
+
+    decisions = {row["date"]: row for row in data["decisions"]}
+    assert decisions["2024-01-16"]["effective_date"] == "2024-01-17"
+
+
 def test_trade_rows_mark_unchanged_targets_as_hold() -> None:
     """调仓时权重不变的持仓要写成 hold，页面才不会把它误读成清仓。"""
     conn = get_conn()

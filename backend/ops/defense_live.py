@@ -226,13 +226,14 @@ def build(
     if not nodes:
         return _empty(end)
     node_set = set(nodes)
-    calendar = [
+    all_calendar = [
         str(row["date"])[:10]
         for row in conn.execute(
-            "SELECT date FROM trade_calendar WHERE date>=? AND date<=? ORDER BY date",
-            (nodes[0], end),
+            "SELECT date FROM trade_calendar WHERE date>=? ORDER BY date",
+            (nodes[0],),
         )
     ]
+    calendar = [day for day in all_calendar if day <= end]
     if not calendar:
         return _empty(end)
     risk = {
@@ -262,7 +263,7 @@ def build(
         decisions.append(
             {
                 "date": day,
-                "effective_date": _effective_day(calendar, day) or day,
+                "effective_date": _effective_day(all_calendar, day),
                 "state": state,
                 "reason": reason,
                 "target": dict(target),
@@ -390,7 +391,7 @@ def build(
             source="live",
         )
         for row in decisions
-        if row.get("effective_date") and row["effective_date"] >= row["date"]
+        if row.get("effective_date") and row["effective_date"] > row["date"]
     ]
     result = build_ledger(calendar, ledger_decisions, end_date=end)
     nav = _nav_from_ledger(conn, result, calendar, nodes[0], end)
