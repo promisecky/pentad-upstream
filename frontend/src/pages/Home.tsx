@@ -28,8 +28,13 @@ const STRATEGIES = [
 ];
 
 export default function Home() {
+  // antd Space 默认 inline-flex，margin:auto 对行内级元素不生效；显式改 flex 才能整体居中。
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%', maxWidth: 1240, margin: '0 auto' }}>
+    <Space
+      direction="vertical"
+      size={16}
+      style={{ display: 'flex', alignItems: 'stretch', width: '100%', maxWidth: 1240, margin: '0 auto' }}
+    >
       <Card>
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
           <Space wrap>
