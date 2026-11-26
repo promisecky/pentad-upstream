@@ -93,15 +93,24 @@ export default function MarketTemperature({
   const settledHit = settled?.universe_hit ?? null;
   const coreMean = settled?.core_mean ?? null;
   const coreHit = settled?.core_hit ?? null;
-  const score = live ? stats?.median ?? null : settledMean;
+  // 开盘前后实时温度可能还没产出（9:15 集合竞价切到实时，15 秒采样器 9:30 才开始）。
+  // 这时回退到最近结算，别让整张卡变成空状态。
+  const settledFallback = Boolean(live && !stats && settled);
+  const score = live && stats ? stats.median : settledMean;
   const temperature = score == null ? '—' : score > 0.005 ? '偏热' : score < -0.005 ? '偏冷' : '中性';
   const temperatureColor = score == null ? 'default' : score > 0.005 ? 'red' : score < -0.005 ? 'green' : 'default';
 
   const titleExtra = live ? (
     <Space size={8}>
-      <Tag color={stats ? temperatureColor : 'default'}>{stats ? temperature : '—'}</Tag>
+      <Tag color={stats || settledFallback ? temperatureColor : 'default'}>
+        {stats || settledFallback ? temperature : '—'}
+      </Tag>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {stats ? `${stats.n} 只股票型 ETF · 盘中` : '等待实时排名'}
+        {stats
+          ? `${stats.n} 只股票型 ETF · 盘中`
+          : settledFallback
+            ? `实时未就绪 · 最近结算 ${settled?.signal_date} → ${settled?.next_signal ?? '—'}`
+            : '等待实时排名'}
       </Typography.Text>
     </Space>
   ) : (
@@ -113,11 +122,10 @@ export default function MarketTemperature({
     </Space>
   );
 
-  const showSkeleton = Boolean(loading) && (live ? !stats : !settled);
+  const showSkeleton = Boolean(loading) && !stats && !settled;
   return (
     <Card size="small" loading={showSkeleton} title="市场温度" extra={titleExtra}>
-      {live ? (
-        stats ? (
+      {live && stats ? (
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Row gutter={8}>
             <Col span={6}>
@@ -162,9 +170,6 @@ export default function MarketTemperature({
             实时温度由后台每 15 秒采样全市场股票型 ETF；仅为盘中观察，收盘以正式结算为准。
           </Typography.Text>
         </Space>
-        ) : (
-          <EmptyTemperature message="暂未取得盘中涨跌数据，请稍后刷新。" />
-        )
       ) : settled ? (
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Row gutter={8}>
@@ -194,9 +199,13 @@ export default function MarketTemperature({
             <div style={{ width: `${(1 - (settledHit ?? 0)) * 100}%`, background: '#3f8600' }} />
           </div>
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            收盘温度用最近结算日的股票池次日收益；上涨占比 = 次日收益为正的标的占比。盘中打开页面后会切换到实时温度。
+            {live
+              ? '盘中实时温度尚未就绪，先展示最近结算；有数据后自动切换。'
+              : '收盘温度用最近结算日的股票池次日收益；上涨占比 = 次日收益为正的标的占比。盘中打开页面后会切换到实时温度。'}
           </Typography.Text>
         </Space>
+      ) : live ? (
+        <EmptyTemperature message="暂未取得盘中涨跌数据，请稍后刷新。" />
       ) : (
         <Typography.Text type="secondary">暂无温度数据</Typography.Text>
       )}
