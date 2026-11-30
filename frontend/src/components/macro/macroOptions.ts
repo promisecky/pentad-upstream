@@ -288,8 +288,11 @@ function mix(a: string, b: string, t: number): string {
   return `#${hex(ar + (br - ar) * k)}${hex(ag + (bg - ag) * k)}${hex(ab + (bb - ab) * k)}`;
 }
 
-export function waterColor(row: MacroBreadthEtf): string {
+export function waterColor(row: MacroBreadthEtf, dark = false): string {
   const strength = Math.min(1, Math.abs(row.deviation) / 0.12);
+  if (dark) {
+    return row.above ? mix('#2a1215', '#f5222d', strength) : mix('#162312', '#52c41a', strength);
+  }
   return row.above ? mix('#ffd6d6', UP, strength) : mix('#d9f7be', DOWN, strength);
 }
 

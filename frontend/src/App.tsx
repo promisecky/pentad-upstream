@@ -1,5 +1,5 @@
-import { DownOutlined, MenuOutlined } from '@ant-design/icons';
-import { Button, Divider, Drawer, Dropdown, Grid, Layout, Space, Typography } from 'antd';
+import { DownOutlined, MenuOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons';
+import { Button, Divider, Drawer, Dropdown, Grid, Layout, Space, Typography, theme as antdTheme } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import StrategyExecution, { type StrategyView } from './pages/StrategyExecution';
@@ -10,6 +10,7 @@ import MacroOverview from './pages/MacroOverview';
 import FactorGuide from './pages/FactorGuide';
 import Jobs from './pages/Jobs';
 import Schedules from './pages/Schedules';
+import { useTheme } from './theme/themeContext';
 
 const { Header, Content } = Layout;
 
@@ -26,16 +27,16 @@ const OPS_ITEMS = [
   { to: '/schedules', label: '定时任务', match: (path: string) => path === '/schedules' },
 ];
 
-const ACTIVE_STYLE = { color: '#1677ff', fontWeight: 600 };
-
 function HeaderNav() {
   const { pathname } = useLocation();
+  const { token } = antdTheme.useToken();
+  const activeStyle = { color: token.colorPrimary, fontWeight: 600 };
   const opsActive = OPS_ITEMS.some((item) => item.match(pathname));
   const currentOps = OPS_ITEMS.find((item) => item.match(pathname));
   return (
     <Space size={16}>
       {NAV_ITEMS.map((item) => (
-        <Link key={item.to} to={item.to} style={item.match(pathname) ? ACTIVE_STYLE : undefined}>
+        <Link key={item.to} to={item.to} style={item.match(pathname) ? activeStyle : undefined}>
           {item.label}
         </Link>
       ))}
@@ -50,7 +51,7 @@ function HeaderNav() {
           })),
         }}
       >
-        <span style={{ cursor: 'pointer', ...(opsActive ? ACTIVE_STYLE : {}) }}>
+        <span style={{ cursor: 'pointer', ...(opsActive ? activeStyle : {}) }}>
           运维 <DownOutlined style={{ fontSize: 10 }} />
         </span>
       </Dropdown>
@@ -60,13 +61,14 @@ function HeaderNav() {
 
 function MobileNav({ onNavigate }: { onNavigate: () => void }) {
   const { pathname } = useLocation();
+  const { token } = antdTheme.useToken();
   const linkStyle = (active: boolean) => ({
     display: 'block',
     padding: '12px 10px',
     borderRadius: 8,
     marginBottom: 2,
-    color: active ? '#1677ff' : 'rgba(0,0,0,0.88)',
-    background: active ? '#e6f4ff' : undefined,
+    color: active ? token.colorPrimary : token.colorText,
+    background: active ? token.colorPrimaryBg : undefined,
     fontWeight: active ? 600 : 400,
   });
   return (
@@ -118,6 +120,9 @@ export default function App() {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const [navOpen, setNavOpen] = useState(false);
+  const { token } = antdTheme.useToken();
+  const { mode, toggle } = useTheme();
+  const themeLabel = mode === 'dark' ? '切换到亮色模式' : '切换到暗色模式';
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Header
@@ -126,8 +131,8 @@ export default function App() {
           alignItems: 'center',
           gap: isMobile ? 8 : 24,
           padding: isMobile ? '0 12px' : '0 24px',
-          background: '#fff',
-          borderBottom: '1px solid #f0f0f0',
+          background: token.colorBgContainer,
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
           whiteSpace: 'nowrap',
         }}
       >
@@ -140,13 +145,21 @@ export default function App() {
             ETF 日度复盘 · 从零准备数据
           </Typography.Text>
         )}
+        <Button
+          type="text"
+          aria-label={themeLabel}
+          title={themeLabel}
+          icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+          onClick={toggle}
+          style={{ marginLeft: isMobile ? 'auto' : 0, fontSize: 16 }}
+        />
         {isMobile && (
           <Button
             type="text"
             aria-label="打开导航"
             icon={<MenuOutlined />}
             onClick={() => setNavOpen(true)}
-            style={{ marginLeft: 'auto', fontSize: 18 }}
+            style={{ fontSize: 18 }}
           />
         )}
       </Header>

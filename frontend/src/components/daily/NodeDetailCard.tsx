@@ -33,7 +33,7 @@ const holdingColumns: ColumnsType<DailyNodePick> = [
     render: (_, row) => (
       <div>
         <div>{fmtNum(row.entry_price ?? row.price, 3)}</div>
-        <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.entry_date ?? '—'}</div>
+        <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.entry_date ?? '—'}</div>
       </div>
     ),
   },
@@ -44,7 +44,7 @@ const holdingColumns: ColumnsType<DailyNodePick> = [
     render: (_, row) => (
       <div>
         <div>{fmtNum(row.next_price, 3)}</div>
-        <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.exit_date ?? '持有中'}</div>
+        <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.exit_date ?? '持有中'}</div>
       </div>
     ),
   },
@@ -55,7 +55,7 @@ const holdingColumns: ColumnsType<DailyNodePick> = [
     render: (_, row) => (
       <div>
         <div style={{ color: returnColor(row.return) }}>{fmtSignedPct(row.return)}</div>
-        {row.mark_date && <div style={{ fontSize: 10, color: '#8c8c8c' }}>至 {row.mark_date}</div>}
+        {row.mark_date && <div style={{ fontSize: 10, color: 'var(--pentad-muted)' }}>至 {row.mark_date}</div>}
       </div>
     ),
   },
@@ -163,7 +163,7 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
           dataSource={detail.ranked}
           pagination={{ defaultPageSize: 5, pageSizeOptions: [5, 10, 20], showSizeChanger: true, size: 'small' }}
           scroll={{ x: 720 }}
-          onRow={(row) => ({ style: { background: held.has(row.code) ? '#f0f7ff' : undefined } })}
+          onRow={(row) => ({ style: { background: held.has(row.code) ? 'var(--pentad-held-bg)' : undefined } })}
         />
       </Space>
     </Card>

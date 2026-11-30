@@ -1,6 +1,6 @@
 import type { DailyBuyFlow } from '../../api/types';
 
-const MUTED = '#8c8c8c';
+const MUTED = 'var(--pentad-muted)';
 
 function fmtYi(value: number | null): string {
   if (value == null) return '—';
@@ -14,7 +14,7 @@ function fmtPct(value: number | null): string {
 
 /** 历史走势 tooltip 的买入块: 当日新买入的 ETF 与份额增减; 非换仓日提示无新买入。 */
 export function buysHtml(buys: DailyBuyFlow[] | undefined): string {
-  const header = '<div style="margin-top:6px;border-top:1px solid #f0f0f0;padding-top:6px">';
+  const header = '<div style="margin-top:6px;border-top:1px solid var(--pentad-border);padding-top:6px">';
   if (!buys || buys.length === 0) {
     return `${header}<span style="color:${MUTED}">当日无新买入（持仓延续上一节点）</span></div>`;
   }

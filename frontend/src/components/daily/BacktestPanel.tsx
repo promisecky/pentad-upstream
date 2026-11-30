@@ -2,7 +2,7 @@ import { Alert, App as AntdApp, Button, Card, Col, DatePicker, Grid, Row, Segmen
 import type { ColumnsType } from 'antd/es/table';
 import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../common/ThemedECharts';
 import { useMemo, useState } from 'react';
 import type { StrategyCompareSeries } from '../../api/types';
 import { useStrategyCompare } from '../../hooks/useDailyPick';
@@ -198,7 +198,7 @@ export default function BacktestPanel() {
             >
               {option ? (
                 <>
-                  <ReactECharts
+                  <ThemedECharts
                     key={isMobile ? 'compare-mobile' : 'compare-desktop'}
                     option={option}
                     style={{ height: isMobile ? 560 : 720 }}

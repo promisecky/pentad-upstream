@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, Card, Col, Descriptions, Empty, Row, Segmented, Space, Spin, Statistic, Tag, Typography } from 'antd';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../components/common/ThemedECharts';
 import { Link, useParams } from 'react-router-dom';
 import MacdStatePanel from '../components/kline/MacdStatePanel';
 import { buildCandleOption } from '../components/kline/candleOption';
@@ -111,7 +111,7 @@ export default function EtfDetail() {
             <Statistic
               title="近60日涨跌"
               value={ret60 == null ? '—' : pct(ret60)}
-              valueStyle={{ color: (ret60 ?? 0) >= 0 ? '#f5222d' : '#52c41a' }}
+              valueStyle={{ color: (ret60 ?? 0) >= 0 ? 'var(--pentad-up)' : 'var(--pentad-down)' }}
             />
           </Card>
         </Col>
@@ -120,7 +120,7 @@ export default function EtfDetail() {
             <Statistic
               title="图表区间涨跌"
               value={retWindow == null ? '—' : pct(retWindow)}
-              valueStyle={{ color: (retWindow ?? 0) >= 0 ? '#f5222d' : '#52c41a' }}
+              valueStyle={{ color: (retWindow ?? 0) >= 0 ? 'var(--pentad-up)' : 'var(--pentad-down)' }}
             />
           </Card>
         </Col>
@@ -134,7 +134,7 @@ export default function EtfDetail() {
             <Statistic
               title="区间份额变化(亿)"
               value={sharesDiff == null ? '—' : `${sharesDiff >= 0 ? '+' : ''}${sharesDiff.toFixed(2)}`}
-              valueStyle={{ color: (sharesDiff ?? 0) >= 0 ? '#f5222d' : '#52c41a' }}
+              valueStyle={{ color: (sharesDiff ?? 0) >= 0 ? 'var(--pentad-up)' : 'var(--pentad-down)' }}
             />
           </Card>
         </Col>
@@ -164,7 +164,7 @@ export default function EtfDetail() {
           {kline.error ? (
             <Alert type="warning" showIcon message="该标的暂无K线数据" description={String(kline.error.message)} />
           ) : candleOption ? (
-            <ReactECharts option={candleOption} style={{ height: 560 }} notMerge />
+            <ThemedECharts option={candleOption} style={{ height: 560 }} notMerge />
           ) : (
             <Empty description="K线数据不足" />
           )}
@@ -176,7 +176,7 @@ export default function EtfDetail() {
           {shares.error ? (
             <Alert type="warning" showIcon message="该标的暂无份额数据" description={String(shares.error.message)} />
           ) : sharesOption ? (
-            <ReactECharts option={sharesOption} style={{ height: 260 }} notMerge />
+            <ThemedECharts option={sharesOption} style={{ height: 260 }} notMerge />
           ) : (
             <Empty description="份额数据不足" />
           )}

@@ -1,6 +1,6 @@
 import { Alert, Card, Col, Empty, Row, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../common/ThemedECharts';
 import { useMemo, useState } from 'react';
 import type { CoreFactor, DailyScreenRow, KlineBar, SharesPoint } from '../../api/types';
 import { useKline, useShares } from '../../hooks/useEtfs';
@@ -63,7 +63,7 @@ function CaseCharts({ meta, bars, shares, interactive = false, height }: CaseCha
     if (meta.key === 'zero_cross_age') return buildMacdOption(meta, bars);
     return buildPriceOption(meta, bars, interactive);
   }, [meta, bars, shares, interactive]);
-  return <ReactECharts option={option} style={{ height }} notMerge />;
+  return <ThemedECharts option={option} style={{ height }} notMerge />;
 }
 
 interface FactorRow {
@@ -249,7 +249,7 @@ export default function FactorPanel() {
               onRow={(r) => ({ onClick: () => setFactorKey(r.key) })}
               rowClassName={(r) => (r.key === factorKey ? 'factor-row-active' : '')}
             />
-            <style>{`.factor-row-active td { background: #e6f4ff !important; }`}</style>
+            <style>{`.factor-row-active td { background: var(--pentad-row-active) !important; }`}</style>
           </Card>
           </div>
         </Col>

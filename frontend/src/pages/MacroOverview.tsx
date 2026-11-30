@@ -2,10 +2,11 @@ import { Alert, Card, Col, Empty, Grid, Input, Progress, Row, Segmented, Space, 
 import type { ColumnsType } from 'antd/es/table';
 import * as echarts from 'echarts';
 import type { ECharts } from 'echarts';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../components/common/ThemedECharts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MacroBreadthEtf } from '../api/types';
 import { useMacroIntraday, useMacroOverview } from '../hooks/useDailyPick';
+import { useTheme } from '../theme/themeContext';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../components/common/format';
 import {
   buildBreadthOption,
@@ -51,6 +52,8 @@ function themeChipColor(theme: { above: number }): string {
 
 /** 宏观总览：只做关键因子显性化，不展示任何策略持仓/交易决策。 */
 export default function MacroOverview() {
+  const { mode } = useTheme();
+  const dark = mode === 'dark';
   const overview = useMacroOverview();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
@@ -300,7 +303,7 @@ export default function MacroOverview() {
                 value={live.breadth60 == null ? "—" : fmtPct(live.breadth60, 2)}
                 valueStyle={{
                   fontSize: 22,
-                  color: live.breadth60 != null && live.breadth60 < live.threshold ? "#cf1322" : undefined,
+                  color: live.breadth60 != null && live.breadth60 < live.threshold ? "var(--pentad-up)" : undefined,
                 }}
               />
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -336,12 +339,12 @@ export default function MacroOverview() {
           <Progress
             percent={Math.max(0, Math.min(100, (live.breadth60 ?? 0) * 100))}
             showInfo={false}
-            strokeColor={live.breadth60 != null && live.breadth60 < live.threshold ? "#cf1322" : "#13c2c2"}
-            trailColor="#f0f0f0"
+            strokeColor={live.breadth60 != null && live.breadth60 < live.threshold ? "var(--pentad-up)" : "var(--pentad-cyan)"}
+            trailColor="var(--pentad-border)"
             style={{ marginTop: 12 }}
           />
           {live.points.length > 1 ? (
-            <ReactECharts option={liveOption} style={{ height: 220, overflow: "hidden" }} notMerge />
+            <ThemedECharts option={liveOption} style={{ height: 220, overflow: "hidden" }} notMerge />
           ) : (
             <Empty description={live.is_trading ? "采样点不足，60 秒后自动更新" : "非交易时段暂无今日采样"} />
           )}
@@ -429,7 +432,7 @@ export default function MacroOverview() {
             <Statistic
               title="breadth60"
               value={breadth.value == null ? '—' : fmtPct(breadth.value, 2)}
-              valueStyle={{ fontSize: 22, color: risk ? '#cf1322' : undefined }}
+              valueStyle={{ fontSize: 22, color: risk ? 'var(--pentad-up)' : undefined }}
             />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               阈值 {fmtPct(breadth.threshold, 0)} · 水上 {breadth.above} · 水下 {breadth.below}
@@ -470,8 +473,8 @@ export default function MacroOverview() {
         <Progress
           percent={Math.max(0, Math.min(100, (breadth.value ?? 0) * 100))}
           showInfo={false}
-          strokeColor={risk ? '#cf1322' : '#13c2c2'}
-          trailColor="#f0f0f0"
+          strokeColor={risk ? 'var(--pentad-up)' : 'var(--pentad-cyan)'}
+          trailColor="var(--pentad-border)"
           style={{ marginTop: 12 }}
         />
       </Card>
@@ -486,7 +489,7 @@ export default function MacroOverview() {
         }
       >
         {history.length > 0 ? (
-          <ReactECharts
+          <ThemedECharts
             option={klineOption}
             style={{ height: isMobile ? 280 : 360, overflow: 'hidden' }}
             notMerge
@@ -507,7 +510,7 @@ export default function MacroOverview() {
         }
       >
         {history.length > 0 ? (
-          <ReactECharts
+          <ThemedECharts
             option={breadthOption}
             style={{ height: isMobile ? 200 : 240, overflow: 'hidden' }}
             notMerge
@@ -540,7 +543,7 @@ export default function MacroOverview() {
         }
       >
         {upDownHistory.length > 0 ? (
-          <ReactECharts
+          <ThemedECharts
             option={upDownOption}
             style={{ height: isMobile ? 200 : 240, overflow: 'hidden' }}
             notMerge
@@ -581,7 +584,7 @@ export default function MacroOverview() {
           </Typography.Text>
         </Space>
         {history.length > 0 ? (
-          <ReactECharts
+          <ThemedECharts
             option={regimeOption}
             style={{ height: isMobile ? 250 : 290, overflow: 'hidden' }}
             notMerge
@@ -669,8 +672,8 @@ export default function MacroOverview() {
                     >
                       {items.map((row) => {
                         const strength = Math.min(1, Math.abs(row.deviation) / 0.12);
-                        const color = waterColor(row);
-                        const textColor = strength > 0.55 ? '#fff' : row.above ? '#5c0011' : '#135200';
+                        const color = waterColor(row, dark);
+                        const textColor = dark || strength > 0.55 ? '#fff' : row.above ? '#5c0011' : '#135200';
                         return (
                           <Tooltip
                             key={row.code}

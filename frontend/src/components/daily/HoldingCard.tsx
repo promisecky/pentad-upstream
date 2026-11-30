@@ -96,7 +96,7 @@ export default function HoldingCard({ held, targetCodes, nodeLabel, quotes, rank
             <Tooltip
               title={`${period.count}/${held.length} 只有节点收盘与现价; 等权平均 = 节点日等额买入各持仓至今的组合收益`}
             >
-              <span style={{ fontSize: 12, color: 'rgba(0, 0, 0, 0.45)' }}>
+              <span style={{ fontSize: 12, color: 'var(--pentad-text-secondary)' }}>
                 本轮等权{' '}
                 <span style={{ fontSize: 15, fontWeight: 600, color: returnColor(period.ret) }}>
                   {fmtSignedPct(period.ret)}

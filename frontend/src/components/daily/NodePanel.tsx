@@ -261,7 +261,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
         return (
           <div>
             <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>
-            {end && <div style={{ color: '#8c8c8c', fontSize: 10 }}>至 {end}</div>}
+            {end && <div style={{ color: 'var(--pentad-muted)', fontSize: 10 }}>至 {end}</div>}
           </div>
         );
       },
@@ -369,7 +369,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
               rowClassName={(row) => (row.signal_date === expanded ? 'daily-row-active' : '')}
               onRow={(row) => ({
                 onClick: () => toggle(row.signal_date),
-                style: { cursor: 'pointer', background: row.kind === 'event' ? '#fff7e6' : undefined },
+                style: { cursor: 'pointer', background: row.kind === 'event' ? 'var(--pentad-warning-bg)' : undefined },
               })}
               expandable={{
                 expandedRowKeys: expanded ? [expanded] : [],

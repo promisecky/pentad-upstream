@@ -93,7 +93,7 @@ const defenseColumns: ColumnsType<StrategyEntityHolding> = [
     render: (_, row) => (
       <div>
         <div>{fmtNum(row.entry_price, 3)}</div>
-        <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.entry_date ?? '—'}</div>
+        <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.entry_date ?? '—'}</div>
       </div>
     ),
   },
@@ -104,7 +104,7 @@ const defenseColumns: ColumnsType<StrategyEntityHolding> = [
     render: (_, row) => (
       <div>
         <div>{fmtNum(row.exit_price, 3)}</div>
-        <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.exit_date ?? '持有中'}</div>
+        <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.exit_date ?? '持有中'}</div>
       </div>
     ),
   },
@@ -116,7 +116,7 @@ const defenseColumns: ColumnsType<StrategyEntityHolding> = [
     render: (v: number | null | undefined, row) => (
       <div>
         <div style={{ color: returnColor(v) }}>{v == null ? '—' : fmtSignedPct(v)}</div>
-        {row.mark_date && <div style={{ fontSize: 10, color: '#8c8c8c' }}>至 {row.mark_date}</div>}
+        {row.mark_date && <div style={{ fontSize: 10, color: 'var(--pentad-muted)' }}>至 {row.mark_date}</div>}
       </div>
     ),
   },
@@ -602,7 +602,7 @@ function TradesDetailPanel() {
       render: (_, row) => (
         <div>
           <span style={{ color: returnColor(row.value) }}>{fmtSignedPct(row.value)}</span>
-          {row.returnEnd && <div style={{ color: '#8c8c8c', fontSize: 10 }}>至 {row.returnEnd}</div>}
+          {row.returnEnd && <div style={{ color: 'var(--pentad-muted)', fontSize: 10 }}>至 {row.returnEnd}</div>}
         </div>
       ),
     },

@@ -30,11 +30,11 @@ function EmptyTemperature({ message }: { message: string }) {
       <Row gutter={8}>
         {['上涨', '下跌', '平盘', '中位数'].map((title) => (
           <Col span={6} key={title}>
-            <Statistic title={title} value="—" valueStyle={{ fontSize: 20, color: '#bfbfbf' }} />
+            <Statistic title={title} value="—" valueStyle={{ fontSize: 20, color: 'var(--pentad-faint)' }} />
           </Col>
         ))}
       </Row>
-      <div style={{ height: 10, borderRadius: 5, background: '#f0f0f0' }} />
+      <div style={{ height: 10, borderRadius: 5, background: 'var(--pentad-border)' }} />
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
         {message}
       </Typography.Text>
@@ -129,10 +129,10 @@ export default function MarketTemperature({
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Row gutter={8}>
             <Col span={6}>
-              <Statistic title="上涨" value={stats.up} suffix={`/ ${stats.n}`} valueStyle={{ color: '#cf1322', fontSize: 20 }} />
+              <Statistic title="上涨" value={stats.up} suffix={`/ ${stats.n}`} valueStyle={{ color: 'var(--pentad-up)', fontSize: 20 }} />
             </Col>
             <Col span={6}>
-              <Statistic title="下跌" value={stats.down} suffix={`/ ${stats.n}`} valueStyle={{ color: '#3f8600', fontSize: 20 }} />
+              <Statistic title="下跌" value={stats.down} suffix={`/ ${stats.n}`} valueStyle={{ color: 'var(--pentad-down)', fontSize: 20 }} />
             </Col>
             <Col span={6}>
               <Statistic title="平盘" value={stats.flat} suffix={`/ ${stats.n}`} valueStyle={{ fontSize: 20 }} />
@@ -145,10 +145,10 @@ export default function MarketTemperature({
               />
             </Col>
           </Row>
-          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: '#f0f0f0' }}>
-            <div style={{ width: `${(stats.up / stats.n) * 100}%`, background: '#cf1322' }} />
-            <div style={{ width: `${(stats.flat / stats.n) * 100}%`, background: '#d9d9d9' }} />
-            <div style={{ width: `${(stats.down / stats.n) * 100}%`, background: '#3f8600' }} />
+          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: 'var(--pentad-border)' }}>
+            <div style={{ width: `${(stats.up / stats.n) * 100}%`, background: 'var(--pentad-up)' }} />
+            <div style={{ width: `${(stats.flat / stats.n) * 100}%`, background: 'var(--pentad-flat)' }} />
+            <div style={{ width: `${(stats.down / stats.n) * 100}%`, background: 'var(--pentad-down)' }} />
           </div>
           {stats.top.length > 0 && (
           <Space size={[6, 4]} wrap>
@@ -194,9 +194,9 @@ export default function MarketTemperature({
               <Statistic title="核心上涨占比" value={fmtPct(coreHit, 1)} valueStyle={{ fontSize: 20 }} />
             </Col>
           </Row>
-          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: '#f0f0f0' }}>
-            <div style={{ width: `${(settledHit ?? 0) * 100}%`, background: '#cf1322' }} />
-            <div style={{ width: `${(1 - (settledHit ?? 0)) * 100}%`, background: '#3f8600' }} />
+          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: 'var(--pentad-border)' }}>
+            <div style={{ width: `${(settledHit ?? 0) * 100}%`, background: 'var(--pentad-up)' }} />
+            <div style={{ width: `${(1 - (settledHit ?? 0)) * 100}%`, background: 'var(--pentad-down)' }} />
           </div>
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
             {live

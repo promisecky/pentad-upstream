@@ -62,15 +62,15 @@ function rankDelta(holding: StrategyEntityHolding, currentRank: number | null | 
   const diff = currentRank - nodeRank;
   if (diff === 0) return { text: '持平', color: undefined };
   return diff < 0
-    ? { text: `↑${-diff}`, color: '#1677ff' }
-    : { text: `↓${diff}`, color: '#d46b08' };
+    ? { text: `↑${-diff}`, color: 'var(--pentad-blue)' }
+    : { text: `↓${diff}`, color: 'var(--pentad-orange)' };
 }
 
 function rankColor(holding: StrategyEntityHolding, currentRank: number | null | undefined, isDefense: boolean) {
-  if (holding.code === '511010') return '#8c8c8c';
-  if (currentRank == null) return '#cf1322';
-  if (isDefense) return currentRank <= 3 ? '#389e0d' : '#d46b08';
-  return currentRank <= 15 ? '#1677ff' : '#cf1322';
+  if (holding.code === '511010') return 'var(--pentad-muted)';
+  if (currentRank == null) return 'var(--pentad-up)';
+  if (isDefense) return currentRank <= 3 ? 'var(--pentad-down)' : 'var(--pentad-orange)';
+  return currentRank <= 15 ? 'var(--pentad-blue)' : 'var(--pentad-up)';
 }
 
 function rankTooltip(holding: StrategyEntityHolding, currentRank: number | null | undefined, isDefense: boolean) {
@@ -102,7 +102,7 @@ function HoldingRow({
   const delta = rankDelta(holding, currentRank);
   if (compact) {
     return (
-      <div style={{ padding: '7px 0', borderTop: '1px solid #f5f5f5' }}>
+      <div style={{ padding: '7px 0', borderTop: '1px solid var(--pentad-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           <Tag
             color={holding.code === '511010' ? 'orange' : color}
@@ -117,7 +117,7 @@ function HoldingRow({
             {fmtPct(holding.weight, 0)}
           </Typography.Text>
         </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 2, fontSize: 11, color: '#8c8c8c' }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 2, fontSize: 11, color: 'var(--pentad-muted)' }}>
           <span>
             今日{' '}
             <span style={{ color: returnColor(holding.day_return) }}>{fmtSignedPct(holding.day_return)}</span>
@@ -335,11 +335,11 @@ function StrategyCard({
         {rankTotal > 0 && (
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
             排名变动：
-            <span style={{ color: '#1677ff' }}>↑{rankUp}</span> ·{' '}
-            <span style={{ color: '#d46b08' }}>↓{rankDown}</span> · 持平{rankFlat}
+            <span style={{ color: 'var(--pentad-blue)' }}>↑{rankUp}</span> ·{' '}
+            <span style={{ color: 'var(--pentad-orange)' }}>↓{rankDown}</span> · 持平{rankFlat}
             {rankOut > 0 && (
               <>
-                {' '}· <span style={{ color: '#cf1322' }}>跌出{rankOut}</span>
+                {' '}· <span style={{ color: 'var(--pentad-up)' }}>跌出{rankOut}</span>
               </>
             )}
           </Typography.Text>

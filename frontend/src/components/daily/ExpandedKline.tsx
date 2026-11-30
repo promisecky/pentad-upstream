@@ -1,6 +1,6 @@
 import { Space, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../common/ThemedECharts';
 import { useMemo } from 'react';
 import type { KlineBar } from '../../api/types';
 import { useKline } from '../../hooks/useEtfs';
@@ -88,7 +88,7 @@ export default function ExpandedKline({ code, nodeDate, entryDate, exitDate }: P
   const period = moves.length > 0 ? moves[moves.length - 1].cumulative : null;
   return (
     <Space direction="vertical" size={8} style={{ width: '100%' }}>
-      <ReactECharts option={option} style={{ height: 360 }} notMerge />
+      <ThemedECharts option={option} style={{ height: 360 }} notMerge />
       {moves.length > 0 ? (
         <>
           <Space size={12} wrap>

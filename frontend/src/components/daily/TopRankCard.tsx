@@ -140,7 +140,7 @@ export default function TopRankCard({
             onClick: () => onSelect(row.code),
             style: {
               cursor: 'pointer',
-              background: heldByCode.has(row.code) ? '#f6ffed' : undefined,
+              background: heldByCode.has(row.code) ? 'var(--pentad-success-bg)' : undefined,
             },
           })}
         />

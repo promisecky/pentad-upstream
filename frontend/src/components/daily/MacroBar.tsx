@@ -23,7 +23,7 @@ export default function MacroBar({ overview }: { overview: StrategyOverview }) {
           <Statistic
             title="breadth60"
             value={macro?.breadth60 == null ? '—' : fmtPct(macro.breadth60, 1)}
-            valueStyle={{ color: risk ? '#cf1322' : '#3f8600', fontSize: 24 }}
+            valueStyle={{ color: risk ? 'var(--pentad-up)' : 'var(--pentad-down)', fontSize: 24 }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             阈值 {fmtPct(threshold, 1)}
@@ -33,7 +33,7 @@ export default function MacroBar({ overview }: { overview: StrategyOverview }) {
           <Statistic
             title="沪深300 / MA250"
             value={macro == null ? '—' : below ? '下方' : '上方'}
-            valueStyle={{ color: below ? '#cf1322' : '#3f8600', fontSize: 24 }}
+            valueStyle={{ color: below ? 'var(--pentad-up)' : 'var(--pentad-down)', fontSize: 24 }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {macro?.hs300_close == null ? '—' : `${fmtNum(macro.hs300_close, 2)} / ${fmtNum(macro.hs300_ma250, 2)}`}

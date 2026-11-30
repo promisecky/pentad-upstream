@@ -16,10 +16,10 @@ function fmtValue(value: number | null | undefined, digits: number): string {
   return value == null ? '—' : value.toFixed(digits);
 }
 
-function tooltipRow(label: string, value: string, color = '#262626'): string {
+function tooltipRow(label: string, value: string, color = 'var(--pentad-text)'): string {
   return (
     `<div style="display:flex;justify-content:space-between;gap:20px;line-height:20px">` +
-    `<span style="color:${MUTED_COLOR}">${label}</span><span style="color:${color}">${value}</span></div>`
+    `<span style="color:var(--pentad-muted)">${label}</span><span style="color:${color}">${value}</span></div>`
   );
 }
 
@@ -90,7 +90,7 @@ export function buildCandleOption(
         const bar = idx == null ? undefined : valid[idx];
         if (!bar || idx == null) return '';
         const chg = pct[idx];
-        const chgColor = chg == null ? MUTED_COLOR : chg >= 0 ? UP_COLOR : DOWN_COLOR;
+        const chgColor = chg == null ? 'var(--pentad-muted)' : chg >= 0 ? 'var(--pentad-up)' : 'var(--pentad-down)';
         return [
           `<div style="font-weight:600;margin-bottom:4px">${bar.date}</div>`,
           tooltipRow('涨跌幅', chg == null ? '—' : `${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(2)}%`, chgColor),

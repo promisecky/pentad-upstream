@@ -132,7 +132,7 @@ export default function DefenseRankingCard({
       render: (_, row) => (
         <div>
           <Link to={`/etf/${row.code}`}>{row.code}</Link>
-          <div style={{ fontSize: 11, color: '#8c8c8c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: 11, color: 'var(--pentad-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {row.name ?? row.code}
           </div>
         </div>
@@ -333,7 +333,7 @@ export default function DefenseRankingCard({
         locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无防御候选' }}
         onRow={(row) => ({
           onClick: () => onSelect(row.code),
-          style: { cursor: 'pointer', background: row.selected ? '#f6ffed' : undefined },
+          style: { cursor: 'pointer', background: row.selected ? 'var(--pentad-success-bg)' : undefined },
         })}
         expandable={{
           expandedRowRender: (row) => details(row, nameByCode),

@@ -61,7 +61,7 @@ function HoldingList({
                 {row.name ?? '—'}
               </span>
             </Tooltip>
-            <span style={{ color: '#8c8c8c', width: 32, textAlign: 'right' }}>{fmtPct(row.weight, 0)}</span>
+            <span style={{ color: 'var(--pentad-muted)', width: 32, textAlign: 'right' }}>{fmtPct(row.weight, 0)}</span>
             {pnl?.return != null && (
               <Tooltip
                 title={`ETF区间 ${fmtSignedPct(pnl.return)} · 日均权重 ${fmtPct(pnl.weight, 1)} · 贡献（日权重×日涨跌）${fmtSignedPct(pnl.contribution)}`}
@@ -134,7 +134,7 @@ function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
           gridTemplateColumns: 'minmax(0,1fr) 34px 56px 56px',
           gap: 4,
           fontSize: 10,
-          color: '#8c8c8c',
+          color: 'var(--pentad-muted)',
           padding: '2px 0',
         }}
       >
@@ -149,7 +149,7 @@ function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
         return (
           <div
             key={`${group.status}-${group.start}-${group.end}`}
-            style={{ borderTop: '1px solid #f0f0f0', paddingTop: 4 }}
+            style={{ borderTop: '1px solid var(--pentad-border)', paddingTop: 4 }}
           >
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', fontSize: 11 }}>
               <span style={{ fontFamily: 'monospace' }}>
@@ -172,7 +172,7 @@ function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
                 {GROUP_STATUS_LABEL[group.status]}
                 {endBought ? '（下周起计）' : ''}
               </Tag>
-              <span style={{ color: '#8c8c8c' }}>
+              <span style={{ color: 'var(--pentad-muted)' }}>
                 {group.rows.length} 只 · 合计贡献{' '}
                 <span style={{ color: returnColor(total) }}>{fmtSignedPct(total)}</span>
               </span>
@@ -197,7 +197,7 @@ function HoldingGroupList({ rows }: { rows: StrategyHoldingPnl[] }) {
                       {row.code} {row.name ?? '—'}
                     </span>
                   </Tooltip>
-                  <span style={{ textAlign: 'right', color: '#8c8c8c' }}>{fmtPct(row.weight, 0)}</span>
+                  <span style={{ textAlign: 'right', color: 'var(--pentad-muted)' }}>{fmtPct(row.weight, 0)}</span>
                   <span style={{ textAlign: 'right', color: returnColor(row.return) }}>{fmtSignedPct(row.return)}</span>
                   <span style={{ textAlign: 'right', color: returnColor(row.contribution) }}>
                     {fmtSignedPct(row.contribution)}
@@ -246,7 +246,7 @@ function TradesTable({ trades, compact = false }: { trades: StrategyLedgerTrade[
       render: (_, row) => (
         <div>
           <span>{row.code}</span>
-          <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.name ?? '—'}</div>
+          <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.name ?? '—'}</div>
         </div>
       ),
     },
@@ -312,7 +312,7 @@ function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
           changes.map((change, index) => (
             <Tooltip key={`${change.date}-${change.state}-${index}`} title={reasonLabel(change.reason)}>
               <div>
-                <span style={{ color: '#8c8c8c' }}>{change.date.slice(5)}</span>{' '}
+                <span style={{ color: 'var(--pentad-muted)' }}>{change.date.slice(5)}</span>{' '}
                 <span>{stateChangeText(change)}</span>
               </div>
             </Tooltip>
@@ -340,7 +340,7 @@ function PeriodCellView({ cell }: { cell?: StrategyPeriodCell }) {
         持仓贡献合计 {fmtSignedPct(cell.contribution_sum)} · 复利差异 {fmtSignedPct(cell.contribution_gap)}
       </Typography.Text>
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>期末持仓（下周期初）</Typography.Text>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 10, color: '#595959' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 10, color: 'var(--pentad-muted)' }}>
         {cell.holdings_end.map((holding) => (
           <span key={holding.code} title={holding.name ?? holding.code}>
             {holding.code} {fmtPct(holding.weight, 1)}
@@ -360,7 +360,7 @@ function TradeTimeline({ trades }: { trades: StrategyLedgerTrade[] }) {
       {trades.map((trade) => (
         <div
           key={`${trade.trade_date}-${trade.code}-${trade.action}`}
-          style={{ borderTop: '1px solid #f0f0f0', padding: '6px 0', width: '100%' }}
+          style={{ borderTop: '1px solid var(--pentad-border)', padding: '6px 0', width: '100%' }}
         >
           <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
             <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{trade.trade_date.slice(5)}</span>
@@ -377,7 +377,7 @@ function TradeTimeline({ trades }: { trades: StrategyLedgerTrade[] }) {
               {fmtSignedPct(trade.delta_weight)}
             </span>
           </div>
-          <div style={{ fontSize: 11, color: '#8c8c8c' }}>
+          <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>
             {trade.timing === 'close' ? '收盘' : '开盘'} · 成交价 {fmtNum(trade.price, 3)} · {reasonLabel(trade.reason)}
           </div>
         </div>
@@ -473,7 +473,7 @@ function MobilePeriods({
                 key={sid}
                 style={{
                   paddingTop: sid === 'core' ? 0 : 8,
-                  borderTop: sid === 'core' ? undefined : '1px solid #f0f0f0',
+                  borderTop: sid === 'core' ? undefined : '1px solid var(--pentad-border)',
                 }}
               >
                 <Tag color={STRATEGY_COLOR[sid]} style={{ marginBottom: 4 }}>

@@ -2,12 +2,67 @@
   box-sizing: border-box;
 }
 
+:root {
+  --pentad-bg: #f5f5f5;
+  --pentad-text: rgba(0, 0, 0, 0.88);
+  --pentad-text-secondary: rgba(0, 0, 0, 0.45);
+  --pentad-border: #f0f0f0;
+  --pentad-table-head: #fafafa;
+  --pentad-row-active: #e6f4ff;
+  --pentad-up: #cf1322;
+  --pentad-down: #3f8600;
+  --pentad-flat: #d9d9d9;
+  --pentad-muted: #8c8c8c;
+  --pentad-faint: #bfbfbf;
+  --pentad-blue: #1677ff;
+  --pentad-cyan: #13c2c2;
+  --pentad-orange: #d46b08;
+  --pentad-amber: #fa8c16;
+  --pentad-danger-bg: #fff2f0;
+  --pentad-danger-border: #ffccc7;
+  --pentad-success-bg: #f6ffed;
+  --pentad-success-border: #b7eb8f;
+  --pentad-warning-bg: #fff7e6;
+  --pentad-held-bg: #f0f7ff;
+}
+
+[data-theme='dark'] {
+  --pentad-bg: #000;
+  --pentad-text: rgba(255, 255, 255, 0.85);
+  --pentad-text-secondary: rgba(255, 255, 255, 0.45);
+  --pentad-border: #303030;
+  --pentad-table-head: #1f1f1f;
+  --pentad-row-active: #111d2c;
+  --pentad-up: #ff7875;
+  --pentad-down: #73d13d;
+  --pentad-flat: #595959;
+  --pentad-muted: #a6a6a6;
+  --pentad-faint: #8c8c8c;
+  --pentad-blue: #4096ff;
+  --pentad-cyan: #36cfc9;
+  --pentad-orange: #ffa940;
+  --pentad-amber: #ffa940;
+  --pentad-danger-bg: #2a1215;
+  --pentad-danger-border: #58181c;
+  --pentad-success-bg: #162312;
+  --pentad-success-border: #274916;
+  --pentad-warning-bg: #2b1d11;
+  --pentad-held-bg: #111d2c;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
     sans-serif;
-  background: #f5f5f5;
-  color: rgba(0, 0, 0, 0.88);
+  background: var(--pentad-bg);
+  color: var(--pentad-text);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 a {
@@ -16,7 +71,7 @@ a {
 }
 
 .daily-row-active > td {
-  background: #e6f4ff !important;
+  background: var(--pentad-row-active) !important;
 }
 
 .app-content {
@@ -69,6 +124,6 @@ a {
 
 .ledger-period-table .ant-table-thead > tr > th {
   white-space: nowrap;
-  background: #fafafa !important;
-  box-shadow: inset 0 -1px 0 #f0f0f0;
+  background: var(--pentad-table-head) !important;
+  box-shadow: inset 0 -1px 0 var(--pentad-border);
 }

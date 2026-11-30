@@ -188,7 +188,7 @@ function TasksTable({ tasks, serverNowMs }: { tasks: ScheduleTask[]; serverNowMs
           {task.next_run ? (
             <>
               <Typography.Text>{task.next_run}</Typography.Text>
-              <Typography.Text style={{ color: '#1677ff', fontWeight: 600 }}>
+              <Typography.Text style={{ color: 'var(--pentad-blue)', fontWeight: 600 }}>
                 {countdown(task.next_run, serverNowMs)}
               </Typography.Text>
             </>
@@ -348,7 +348,7 @@ export default function Schedules() {
             <Statistic
               title="距下一次后台任务"
               value={nextTask ? countdown(nextTask.next_run, serverNowMs) : '—'}
-              valueStyle={{ color: '#1677ff', fontSize: 24 }}
+              valueStyle={{ color: 'var(--pentad-blue)', fontSize: 24 }}
             />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {nextTask ? `${nextTask.name} · ${nextTask.next_run}` : '等待任务定义'}

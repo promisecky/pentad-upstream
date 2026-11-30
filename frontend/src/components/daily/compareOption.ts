@@ -75,11 +75,11 @@ function regimeOf(macro: StrategyCompareMacro | null): Regime | null {
 }
 
 function stateBadge(strategyId: StrategyIdKey, state: StrategyCompareDay['state'] | null | undefined): string {
-  if (strategyId === 'core') return '<span style="color:#3f8600">正常</span>';
+  if (strategyId === 'core') return '<span style="color:var(--pentad-down)">正常</span>';
   if (strategyId === 'gated') {
-    return state === 'cash' ? '<span style="color:#cf1322">空仓</span>' : '<span style="color:#3f8600">执行</span>';
+    return state === 'cash' ? '<span style="color:var(--pentad-up)">空仓</span>' : '<span style="color:var(--pentad-down)">执行</span>';
   }
-  return state === 'defense' ? '<span style="color:#fa8c16">防御中</span>' : '<span style="color:#3f8600">正常</span>';
+  return state === 'defense' ? '<span style="color:var(--pentad-amber)">防御中</span>' : '<span style="color:var(--pentad-down)">正常</span>';
 }
 
 function triggerDate(reason: string | null | undefined): string {
@@ -151,8 +151,8 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
   const lines: string[] = [
     `<div style="font-size:13px;font-weight:600;line-height:20px">${date}</div>`,
     macro
-      ? `<div style="color:#8c8c8c;font-size:11px;line-height:17px">沪深300 ${macro.hs300_below_ma250 ? '下方' : '上方'} ${num(macro.hs300_close)} / MA250 ${num(macro.hs300_ma250)}（偏离 ${signedPct(gap)}） · breadth60 ${plainPct(macro.breadth60)} / 阈值 ${plainPct(macro.breadth_threshold)} · ${macro.risk_condition ? '风险条件成立' : '风险条件不成立'}</div>`
-      : '<div style="color:#8c8c8c;font-size:11px">宏观数据 —</div>',
+      ? `<div style="color:var(--pentad-muted);font-size:11px;line-height:17px">沪深300 ${macro.hs300_below_ma250 ? '下方' : '上方'} ${num(macro.hs300_close)} / MA250 ${num(macro.hs300_ma250)}（偏离 ${signedPct(gap)}） · breadth60 ${plainPct(macro.breadth60)} / 阈值 ${plainPct(macro.breadth_threshold)} · ${macro.risk_condition ? '风险条件成立' : '风险条件不成立'}</div>`
+      : '<div style="color:var(--pentad-muted);font-size:11px">宏观数据 —</div>',
   ];
 
   for (const strategy of data.strategies) {
@@ -165,18 +165,18 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
       `<div style="margin-top:7px;line-height:20px"><span style="color:${meta.color}">●</span> <b>${meta.label}</b> ` +
         `<span style="font-size:11px">${stateBadge(strategy.strategy_id, state)}</span> ` +
         `累计 <b>${pctText(navPct(cumulative))}</b> · 回撤 <b>${signedPct(drawdown)}</b> · ` +
-        `今日 <b>${signedPct(day?.nav_day_return)}</b> <span style="color:#8c8c8c">（持仓加权 ${signedPct(day?.day_return)}）</span></div>`,
+        `今日 <b>${signedPct(day?.nav_day_return)}</b> <span style="color:var(--pentad-muted)">（持仓加权 ${signedPct(day?.day_return)}）</span></div>`,
     );
     const holdings = day?.holdings ?? [];
     if (state === 'cash') {
-      lines.push('<div style="margin-left:14px;color:#8c8c8c;font-size:11px">现金 100%（MA250 下方，不持有 ETF）</div>');
+      lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">现金 100%（MA250 下方，不持有 ETF）</div>');
     } else if (holdings.length === 0) {
-      lines.push('<div style="margin-left:14px;color:#8c8c8c;font-size:11px">空仓 / 无持仓</div>');
+      lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">空仓 / 无持仓</div>');
     } else {
       if (strategy.strategy_id === 'gated') {
-        lines.push('<div style="margin-left:14px;color:#8c8c8c;font-size:11px">MA250 上方，沿用原始策略持仓</div>');
+        lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">MA250 上方，沿用原始策略持仓</div>');
       } else if (strategy.strategy_id === 'defense' && state !== 'defense') {
-        lines.push('<div style="margin-left:14px;color:#8c8c8c;font-size:11px">未触发防御，沿用原始策略持仓</div>');
+        lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">未触发防御，沿用原始策略持仓</div>');
       }
       const items = holdings
         .map(
@@ -184,7 +184,7 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
             `<span style="white-space:nowrap">${holding.code} ${names[holding.code] ?? ''} ${plainPct(holding.weight)} ${signedPct(holding.pct)}</span>`,
         )
         .join(' · ');
-      lines.push(`<div style="margin-left:14px;color:#595959;font-size:11px;line-height:17px">持仓：${items}</div>`);
+      lines.push(`<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">持仓：${items}</div>`);
       if (strategy.strategy_id === 'defense' && state === 'defense') {
         const scores = holdings
           .filter((holding) => holding.score != null)
@@ -192,15 +192,15 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
           .map((holding) => `${holding.code} ${num(holding.score)}`)
           .join(' · ');
         lines.push(
-          `<div style="margin-left:14px;color:#8c8c8c;font-size:11px;line-height:17px">` +
+          `<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">` +
             `防御触发 ${triggerDate(day?.state_reason)} · 条件 breadth60 &lt; 30% 且沪深300 &lt; MA250</div>`,
         );
         lines.push(
-          `<div style="margin-left:14px;color:#8c8c8c;font-size:11px;line-height:17px">` +
+          `<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">` +
             `选择：硬底线 → 防御分 → 相关性≤0.8 → top3${scores ? ` · 防御分 ${scores}` : ''}</div>`,
         );
         lines.push(
-          `<div style="margin-left:14px;color:#8c8c8c;font-size:11px;line-height:17px">` +
+          `<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">` +
             `配置：40% 权益（权重 ∝ 1/60日波动）+ 60% 国债</div>`,
         );
       }
@@ -214,7 +214,7 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
       `${BENCHMARK.label} 累计 <b>${pctText(navPct(benchmarkNav))}</b> · 回撤 <b>${pctText(benchmarkDrawdown)}</b></div>`,
   );
   lines.push(
-    '<div style="margin-top:5px;color:#8c8c8c;font-size:10px;line-height:15px">' +
+    '<div style="margin-top:5px;color:var(--pentad-muted);font-size:10px;line-height:15px">' +
       '组合今日按策略净值；持仓加权按 etf_daily 收盘价重算；防御历史为迁移快照，二者可能有日级差异。</div>',
   );
   return `<div style="font-size:12px;line-height:18px">${lines.join('')}</div>`;

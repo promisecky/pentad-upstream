@@ -25,14 +25,14 @@ function Snapshot({ data, loading, error }: { data?: DefenseBasket; loading: boo
           <Statistic title="沪深300 / MA250" value={data.hs300_below_ma250 ? '年线下方' : '年线上方'} />
         </Col>
         <Col xs={12} md={6}>
-          <Statistic title="防御条件" value={data.risk ? '成立' : '不成立'} valueStyle={{ color: data.risk ? '#cf1322' : '#389e0d' }} />
+          <Statistic title="防御条件" value={data.risk ? '成立' : '不成立'} valueStyle={{ color: data.risk ? 'var(--pentad-up)' : 'var(--pentad-down)' }} />
         </Col>
       </Row>
       <Progress
         percent={breadth == null ? 0 : Math.max(0, Math.min(100, breadth * 100))}
         showInfo={false}
-        strokeColor={below ? '#cf1322' : '#52c41a'}
-        trailColor="#f0f0f0"
+        strokeColor={below ? 'var(--pentad-up)' : 'var(--pentad-down)'}
+        trailColor="var(--pentad-border)"
       />
       <Space size={6} wrap>
         <Tag color={below ? 'red' : 'green'}>{below ? '低于 30% 阈值' : '高于 30% 阈值'}</Tag>

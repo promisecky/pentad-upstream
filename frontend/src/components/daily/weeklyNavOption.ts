@@ -225,7 +225,7 @@ function latestStrategyNode(nodes: StrategyNodePoint[], date: string): StrategyN
 
 function strategyHoldingRows(title: string, holdings: StrategyHoldingPoint[], empty: string): string {
   if (holdings.length === 0) {
-    return `<div style="margin-top:5px;color:#8c8c8c">${title}：${empty}</div>`;
+    return `<div style="margin-top:5px;color:var(--pentad-muted)">${title}：${empty}</div>`;
   }
   const rows = holdings
     .slice()
@@ -444,21 +444,21 @@ export function buildWeeklyNavOption(
           );
         }).join('') + (
           defenseCurve.length > 0 && defenseValues[index] != null
-            ? `<div style="line-height:19px"><span style="color:#fa8c16">●</span> 策略+防御（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b> · 回撤 <b>${pctText(defenseDd[index])}</b></div>`
+            ? `<div style="line-height:19px"><span style="color:var(--pentad-amber)">●</span> 策略+防御（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b> · 回撤 <b>${pctText(defenseDd[index])}</b></div>`
             : ''
         );
         const strategyNode = strategyNodes.length > 0 ? latestStrategyNode(strategyNodes, point?.signal_date ?? first.axisValue) : undefined;
         const selectedTitle = selectedStrategy === 'core' ? '原始策略持仓' : selectedStrategy === 'gated' ? '年线限制' : '策略+防御持仓';
         const selectedBlock = strategyNode
           ? selectedStrategy === 'gated'
-            ? `<div style="margin-top:5px;color:#8c8c8c">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
+            ? `<div style="margin-top:5px;color:var(--pentad-muted)">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
             : selectedStrategy === 'defense'
               ? strategyNode.defense_active ?? strategyNode.risk
                 ? strategyHoldingRows(selectedTitle, strategyNode.defense, '空仓')
-                : '<div style="margin-top:5px;color:#8c8c8c">防御策略：正常（沿用原始策略）</div>'
+                : '<div style="margin-top:5px;color:var(--pentad-muted)">防御策略：正常（沿用原始策略）</div>'
               : strategyHoldingRows(selectedTitle, strategyNode.core, '空仓')
           : '';
-        return `<b>日期：${first.axisValue}</b> <span style="color:#8c8c8c">${gateText}</span>${rows}${selectedBlock}`;
+        return `<b>日期：${first.axisValue}</b> <span style="color:var(--pentad-muted)">${gateText}</span>${rows}${selectedBlock}`;
       },
     },
     legend: { top: 0, data: legendNames },

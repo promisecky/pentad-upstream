@@ -76,8 +76,8 @@ export function DefenseStrip() {
         marginBottom: 10,
         padding: '7px 10px',
         borderRadius: 6,
-        background: data.risk ? '#fff2f0' : '#f6ffed',
-        border: `1px solid ${data.risk ? '#ffccc7' : '#b7eb8f'}`,
+        background: data.risk ? 'var(--pentad-danger-bg)' : 'var(--pentad-success-bg)',
+        border: `1px solid ${data.risk ? 'var(--pentad-danger-border)' : 'var(--pentad-success-border)'}`,
       }}
     >
       <Space size={8} wrap>
@@ -136,7 +136,7 @@ export default function DefensePanel() {
               <Statistic
                 title="风险状态"
                 value={d.risk ? '防御中' : '正常'}
-                valueStyle={{ color: d.risk ? '#cf1322' : '#3f8600' }}
+                valueStyle={{ color: d.risk ? 'var(--pentad-up)' : 'var(--pentad-down)' }}
               />
             </Col>
             <Col xs={12} sm={6}>

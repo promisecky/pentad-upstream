@@ -32,7 +32,7 @@ function CurrentExample({ data, loading, error }: { data?: DefenseBasket; loadin
       render: (_, row) => (
         <div>
           <span>{row.code}</span>
-          <div style={{ fontSize: 11, color: '#8c8c8c' }}>{row.name ?? '—'}</div>
+          <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.name ?? '—'}</div>
         </div>
       ),
     },

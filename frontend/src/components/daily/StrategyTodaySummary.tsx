@@ -9,7 +9,7 @@ function pct(v: number | null | undefined): string {
 }
 
 function color(v: number | null | undefined): string | undefined {
-  return v == null ? undefined : v >= 0 ? '#cf1322' : '#3f8600';
+  return v == null ? undefined : v >= 0 ? 'var(--pentad-up)' : 'var(--pentad-down)';
 }
 
 const columns: ColumnsType<StrategyEntityToday['holdings'][number]> = [

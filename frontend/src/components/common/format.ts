@@ -33,5 +33,5 @@ export function todayStr(): string {
 /** A 股习惯: 红涨绿跌。 */
 export function returnColor(value: number | null | undefined): string | undefined {
   if (value == null || !Number.isFinite(value) || value === 0) return undefined;
-  return value > 0 ? '#cf1322' : '#3f8600';
+  return value > 0 ? 'var(--pentad-up)' : 'var(--pentad-down)';
 }

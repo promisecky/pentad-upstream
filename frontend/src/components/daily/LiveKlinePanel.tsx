@@ -1,5 +1,5 @@
 import { Card, Space, Typography } from 'antd';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../common/ThemedECharts';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useKline } from '../../hooks/useEtfs';
@@ -62,7 +62,7 @@ export default function LiveKlinePanel({
       }
     >
       {option ? (
-        <ReactECharts option={option} style={{ height: 360 }} notMerge />
+        <ThemedECharts option={option} style={{ height: 360 }} notMerge />
       ) : (
         <Typography.Text type="secondary">{kline.isLoading ? 'K 线加载中…' : 'K 线数据不足'}</Typography.Text>
       )}

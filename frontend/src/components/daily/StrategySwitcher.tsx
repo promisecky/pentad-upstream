@@ -43,7 +43,7 @@ export default function StrategySwitcher({ value, onChange }: { value: StrategyK
             title="breadth60"
             value={breadth == null ? '—' : (breadth * 100).toFixed(1)}
             suffix="%"
-            valueStyle={{ color: risk ? '#cf1322' : '#3f8600', fontSize: 26 }}
+            valueStyle={{ color: risk ? 'var(--pentad-up)' : 'var(--pentad-down)', fontSize: 26 }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>阈值 30.0%</Typography.Text>
         </Col>
@@ -51,7 +51,7 @@ export default function StrategySwitcher({ value, onChange }: { value: StrategyK
           <Statistic
             title="沪深300 / MA250"
             value={below == null ? '—' : below ? '下方' : '上方'}
-            valueStyle={{ color: below ? '#cf1322' : '#3f8600', fontSize: 26 }}
+            valueStyle={{ color: below ? 'var(--pentad-up)' : 'var(--pentad-down)', fontSize: 26 }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>趋势门控</Typography.Text>
         </Col>

@@ -1,6 +1,6 @@
 import { Card, Col, DatePicker, Row, Segmented, Space, Statistic, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
-import ReactECharts from 'echarts-for-react';
+import ThemedECharts from '../common/ThemedECharts';
 import { useMemo, useState } from 'react';
 import type { DailyAttribution } from '../../api/types';
 import { buildDailyBarsOption } from './attributionOption';
@@ -315,7 +315,7 @@ export default function AttributionPanel({ data, strategy = 'core' }: Props) {
           该区间还没有已结算的日度记录
         </Typography.Paragraph>
       ) : (
-        <ReactECharts option={option} style={{ height: view === 'cumulative' ? 580 : 360 }} notMerge />
+        <ThemedECharts option={option} style={{ height: view === 'cumulative' ? 580 : 360 }} notMerge />
       )}
     </Card>
   );
