@@ -7,3 +7,4 @@ export type * from './types/dailyLive';
 
 export type * from './types/macro';
 export type * from './types/calendar';
+export type * from './types/architecture';

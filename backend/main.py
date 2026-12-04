@@ -9,6 +9,7 @@ from data.store import analytics_repo, event_calendar_repo
 from data.store.database import get_conn
 from ops import calendar_sync
 from ops import scheduler as refresh_scheduler
+from pages.architecture import router as architecture_api
 from pages.calendar import router as calendar_api
 from pages.daily import router as dailypick_api
 from pages.daily.review import defense as defense_service
@@ -61,3 +62,4 @@ app.include_router(macro_api.router)
 app.include_router(dailypick_api.router)
 app.include_router(strategy_api.router)
 app.include_router(calendar_api.router)
+app.include_router(architecture_api.router)

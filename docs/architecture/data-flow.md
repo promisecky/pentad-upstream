@@ -138,6 +138,11 @@ dataZoom/准星联动。只读展示，不含持仓/交易。
 回传；API 进程不参与 pandas 计算与账本重建，避免共用 GIL 导致接口变慢。子进程 60 秒内
 未完成导入并报到时，调度器回退到进程内执行。
 
+页面 `/architecture`（运维 → 数据架构）读取 `/api/architecture`，展示「页面 → API → 表 →
+定时器/外部来源」的交互式血缘。canonical spec 在 `backend/services/architecture.py`；
+`backend/tests/test_architecture.py` 会校验 SQLite 实际表、页面路由、API 引用和链路读写表
+是否全部覆盖。新增表/API/页面/链步骤时必须同步更新该 spec。
+
 ## 6. 迁移原则
 
 1. **新表先写、旧表双读**：不直接删旧字段。

@@ -3,6 +3,7 @@ import { Button, Divider, Drawer, Dropdown, Grid, Layout, Space, Typography, the
 import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import StrategyExecution, { type StrategyView } from './pages/StrategyExecution';
+import ArchitecturePage from './pages/Architecture';
 import EtfDetail from './pages/EtfDetail';
 import EtfList from './pages/EtfList';
 import Home from './pages/Home';
@@ -27,6 +28,7 @@ const OPS_ITEMS = [
   { to: '/etfs', label: '标的清单', match: (path: string) => path === '/etfs' || path.startsWith('/etf/') },
   { to: '/jobs', label: '数据任务', match: (path: string) => path === '/jobs' },
   { to: '/schedules', label: '定时任务', match: (path: string) => path === '/schedules' },
+  { to: '/architecture', label: '数据架构', match: (path: string) => path === '/architecture' },
 ];
 
 function HeaderNav() {
@@ -181,6 +183,7 @@ export default function App() {
           <Route path="/daily" element={<LegacyDailyRedirect />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/schedules" element={<Schedules />} />
+          <Route path="/architecture" element={<ArchitecturePage />} />
           <Route path="/factors" element={<FactorGuide />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
