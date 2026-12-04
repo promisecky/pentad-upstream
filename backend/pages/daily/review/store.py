@@ -177,6 +177,35 @@ def list_days(
     return [_decode_row(r) for r in conn.execute(sql, params)]
 
 
+def list_day_headers(
+    conn: sqlite3.Connection,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[dict[str, Any]]:
+    """只取日度列表需要的列，不解析 eval_json/index_returns_json。
+
+    /api/dailypick/days 只返回 10 个轻量字段；历史上 SELECT * 会把 2900+ 天的
+    大 JSON 全部反序列化，生产上会卡到 40 秒。
+    """
+    sql = (
+        "SELECT signal_date, next_signal, scored, universe_mean, universe_hit, "
+        "baseline_mean, baseline_hit, core_mean, core_hit, rank_ic "
+        "FROM fitted_daily_summary"
+    )
+    where: list[str] = []
+    params: list[Any] = []
+    if start:
+        where.append("signal_date >= ?")
+        params.append(start)
+    if end:
+        where.append("signal_date <= ?")
+        params.append(end)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY signal_date"
+    return [dict(row) for row in conn.execute(sql, params)]
+
+
 def get_day(conn: sqlite3.Connection, signal_date: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM fitted_daily_summary WHERE signal_date = ?", (signal_date,)).fetchone()
     if row is None:

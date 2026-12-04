@@ -314,3 +314,33 @@ def test_node_day_buy_uses_decision_close_not_next_open() -> None:
     }
     expected = closes[days[-2]] / closes[days[-3]] - 1
     assert settled["core_mean"] == pytest.approx(expected)
+
+
+def test_day_headers_do_not_parse_eval_json() -> None:
+    """今日页只需要轻量日列表；坏/大的 eval_json 不应拖慢或打断 /days。"""
+    from data.store.database import get_conn
+    from pages.daily.review import store
+
+    conn = get_conn()
+    with conn:
+        conn.execute(
+            "INSERT INTO fitted_daily_summary "
+            "(signal_date, next_signal, generated_at, scored, universe_mean, eval_json, index_returns_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("2026-12-03", None, "x", 10, 0.01, "not-json", "{}"),
+        )
+    rows = store.list_day_headers(conn)
+    assert rows == [
+        {
+            "signal_date": "2026-12-03",
+            "next_signal": None,
+            "scored": 10,
+            "universe_mean": 0.01,
+            "universe_hit": None,
+            "baseline_mean": None,
+            "baseline_hit": None,
+            "core_mean": None,
+            "core_hit": None,
+            "rank_ic": None,
+        }
+    ]

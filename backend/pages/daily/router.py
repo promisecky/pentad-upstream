@@ -30,26 +30,11 @@ class RebuildRequest(BaseModel):
     end_date: Optional[str] = None  # noqa: UP045
 
 
-def _lite(day: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "signal_date": day["signal_date"],
-        "next_signal": day["next_signal"],
-        "scored": day["scored"],
-        "universe_mean": day["universe_mean"],
-        "universe_hit": day["universe_hit"],
-        "baseline_mean": day["baseline_mean"],
-        "baseline_hit": day["baseline_hit"],
-        "core_mean": day["core_mean"],
-        "core_hit": day["core_hit"],
-        "rank_ic": day["rank_ic"],
-    }
-
-
 @router.get("/days")
 def days(start: Optional[str] = None, end: Optional[str] = None) -> list[dict[str, Any]]:  # noqa: UP045
     conn = get_conn()
     store.ensure_schema(conn)
-    return [_lite(d) for d in store.list_days(conn, start, end)]
+    return store.list_day_headers(conn, start, end)
 
 
 @router.get("/days/{signal_date}")
