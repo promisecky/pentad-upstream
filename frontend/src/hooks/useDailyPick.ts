@@ -314,10 +314,12 @@ export function useStrategyLedgerSummary(
   start?: string,
   end?: string,
   enabled = true,
+  page?: number,
+  pageSize?: number,
 ) {
   return useQuery({
-    queryKey: ['strategy', 'ledger', 'summary', group, start ?? null, end ?? null],
-    queryFn: () => fetchStrategyLedgerSummary(group, start, end),
+    queryKey: ['strategy', 'ledger', 'summary', group, start ?? null, end ?? null, page ?? null, pageSize ?? null],
+    queryFn: () => fetchStrategyLedgerSummary(group, start, end, page, pageSize),
     staleTime: 120000,
     refetchOnMount: 'always',
     enabled,

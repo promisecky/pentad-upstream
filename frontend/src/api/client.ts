@@ -196,10 +196,18 @@ export const fetchStrategyNav = (strategy: string, start?: string, end?: string)
 export const fetchStrategyLedger = (strategy: string, start?: string, end?: string) =>
   getJson<StrategyLedger>(`/api/strategies/${strategy}/ledger${rangeQuery(start, end)}`);
 
-export const fetchStrategyLedgerSummary = (group: 'week' | 'month', start?: string, end?: string) => {
+export const fetchStrategyLedgerSummary = (
+  group: 'week' | 'month',
+  start?: string,
+  end?: string,
+  page?: number,
+  pageSize?: number,
+) => {
   const params = new URLSearchParams({ group });
   if (start) params.set('start', start);
   if (end) params.set('end', end);
+  if (page) params.set('page', String(page));
+  if (pageSize) params.set('page_size', String(pageSize));
   return getJson<StrategyLedgerSummary>(`/api/strategies/ledger?${params.toString()}`);
 };
 

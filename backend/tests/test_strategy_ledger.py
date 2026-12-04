@@ -545,6 +545,31 @@ def test_ledger_summary_materialized_matches_live_and_invalidates() -> None:
     assert strategy_ledger.summary(conn, "week", start=start) == strategy_ledger._load_materialized(conn, "week", start)
 
 
+def test_ledger_summary_paginates_newest_first_and_returns_total() -> None:
+    conn = get_conn()
+    _seed(conn)
+    strategy_sync.sync_all(conn)
+
+    full = router.ledger_summary("week")
+    total = len(full["periods"])
+    assert total == 4
+
+    first = router.ledger_summary("week", page=1, page_size=2)
+    second = router.ledger_summary("week", page=2, page_size=2)
+
+    assert first["total"] == total
+    assert second["total"] == total
+    assert [period["key"] for period in first["periods"]] == [period["key"] for period in full["periods"][-2:]]
+    assert [period["key"] for period in second["periods"]] == [period["key"] for period in full["periods"][:2]]
+    assert not {period["key"] for period in first["periods"]} & {period["key"] for period in second["periods"]}
+
+    beyond = router.ledger_summary("week", page=9, page_size=2)
+    assert beyond["periods"] == []
+    assert beyond["total"] == total
+    # 不传 page_size 时保持原行为：返回区间内全部周期。
+    assert router.ledger_summary("week")["periods"] == full["periods"]
+
+
 def test_ledger_summary_start_filters_periods_without_truncating_them() -> None:
     conn = get_conn()
     _seed(conn)

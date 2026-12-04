@@ -595,6 +595,8 @@ export interface StrategyPeriodCell {
 export interface StrategyLedgerSummary {
   group: 'week' | 'month';
   as_of: string | null;
+  /** 区间内的周期总数；periods 是当前页。 */
+  total: number;
   periods: Array<{
     key: string;
     label: string;

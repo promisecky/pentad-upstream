@@ -434,13 +434,19 @@ function PeriodExpanded({
 
 function MobilePeriods({
   periods,
+  total,
+  page,
+  pageSize,
+  onPageChange,
 }: {
   periods: Array<{ key: string; label: string; start: string; end: string; strategies: Partial<Record<StrategyIdKey, StrategyPeriodCell>> }>;
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number, pageSize: number) => void;
 }) {
-  const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const pageSize = 5;
-  const rows = periods.slice((page - 1) * pageSize, page * pageSize);
+  const rows = periods;
   return (
     <Space direction="vertical" size={10} style={{ width: '100%' }}>
       {rows.map((row) => (
@@ -491,19 +497,39 @@ function MobilePeriods({
         size="small"
         current={page}
         pageSize={pageSize}
-        total={periods.length}
-        onChange={setPage}
+        total={total}
+        onChange={onPageChange}
       />
     </Space>
   );
 }
 
-function AllStrategiesTable({ periods }: { periods: Array<{ key: string; label: string; start: string; end: string; strategies: Partial<Record<StrategyIdKey, StrategyPeriodCell>> }> }) {
+function AllStrategiesTable({
+  periods,
+  total,
+  page,
+  pageSize,
+  onPageChange,
+}: {
+  periods: Array<{ key: string; label: string; start: string; end: string; strategies: Partial<Record<StrategyIdKey, StrategyPeriodCell>> }>;
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number, pageSize: number) => void;
+}) {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const rows = useMemo(() => [...periods].reverse(), [periods]);
   if (isMobile) {
-    return <MobilePeriods periods={rows} />;
+    return (
+      <MobilePeriods
+        periods={rows}
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        onPageChange={onPageChange}
+      />
+    );
   }
   const columns: ColumnsType<(typeof rows)[number]> = [
     {
@@ -532,7 +558,15 @@ function AllStrategiesTable({ periods }: { periods: Array<{ key: string; label: 
       columns={columns}
       dataSource={rows}
       scroll={{ x: 1000 }}
-      pagination={{ defaultPageSize: 10, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'], showTotal: (total) => `共 ${total} 个周期` }}
+      pagination={{
+        current: page,
+        pageSize,
+        total,
+        showSizeChanger: true,
+        pageSizeOptions: ['10', '20', '50'],
+        onChange: onPageChange,
+        showTotal: (count) => `共 ${count} 个周期`,
+      }}
       expandable={{
         expandedRowRender: (row) => <PeriodExpanded strategies={row.strategies} />,
       }}
@@ -708,7 +742,25 @@ export default function LedgerTradesPanel() {
     start.setFullYear(start.getFullYear() - (range === '5y' ? 5 : 3));
     return start.toISOString().slice(0, 10);
   }, [range]);
-  const summary = useStrategyLedgerSummary(group, summaryStart, undefined, filter === 'all');
+  const screens = Grid.useBreakpoint();
+  const [periodPage, setPeriodPage] = useState(1);
+  const [periodPageSize, setPeriodPageSize] = useState(10);
+  const effectivePageSize = screens.md === false ? 5 : periodPageSize;
+  const summary = useStrategyLedgerSummary(
+    group,
+    summaryStart,
+    undefined,
+    filter === 'all',
+    periodPage,
+    effectivePageSize,
+  );
+  const onPeriodPageChange = (nextPage: number, nextPageSize: number) => {
+    setPeriodPage(nextPage);
+    if (nextPageSize !== periodPageSize) {
+      setPeriodPageSize(nextPageSize);
+      setPeriodPage(1);
+    }
+  };
   const single = useStrategyLedger(
     filter === 'all' ? 'core' : filter,
     ledgerStart,
@@ -721,17 +773,20 @@ export default function LedgerTradesPanel() {
     if (next === 'all') nextParams.delete('strategy');
     else nextParams.set('strategy', next);
     setParams(nextParams, { replace: true });
+    setPeriodPage(1);
   };
   const setGroup = (next: 'week' | 'month') => {
     const nextParams = new URLSearchParams(params);
     nextParams.set('group', next);
     setParams(nextParams, { replace: true });
+    setPeriodPage(1);
   };
   const setRange = (next: Range) => {
     const nextParams = new URLSearchParams(params);
     if (next === '3y') nextParams.delete('range');
     else nextParams.set('range', next);
     setParams(nextParams, { replace: true });
+    setPeriodPage(1);
   };
 
   const { refetch: refetchSummary, isFetching: summaryFetching } = summary;
@@ -821,7 +876,15 @@ export default function LedgerTradesPanel() {
           style={{ marginBottom: 8 }}
         />
       )}
-      {!loading && filter === 'all' && <AllStrategiesTable periods={summary.data?.periods ?? []} />}
+      {!loading && filter === 'all' && (
+        <AllStrategiesTable
+          periods={summary.data?.periods ?? []}
+          total={summary.data?.total ?? 0}
+          page={periodPage}
+          pageSize={effectivePageSize}
+          onPageChange={onPeriodPageChange}
+        />
+      )}
       {!loading && filter !== 'all' && (
         <SegmentTable segments={single.data?.segments ?? []} days={single.data?.days ?? []} />
       )}

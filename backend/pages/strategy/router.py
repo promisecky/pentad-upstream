@@ -967,20 +967,35 @@ def compare(
     }
 
 
+def _paginate_periods(data: dict[str, Any], page: int | None, page_size: int | None) -> dict[str, Any]:
+    """按展示顺序分页：第 1 页是最新一页；后端仍按时间升序返回，前端反转展示。"""
+    periods = data["periods"]
+    total = len(periods)
+    if not page_size:
+        return {**data, "total": total}
+    size = min(200, max(1, page_size))
+    current = max(1, page or 1)
+    end = total - (current - 1) * size
+    start = max(0, end - size)
+    return {**data, "periods": periods[start:end] if end > 0 else [], "total": total}
+
+
 @router.get("/ledger")
 def ledger_summary(
     group: str = "week",
     start: Optional[str] = None,  # noqa: UP045
     end: Optional[str] = None,  # noqa: UP045
+    page: Optional[int] = None,  # noqa: UP045
+    page_size: Optional[int] = None,  # noqa: UP045
 ) -> dict[str, Any]:
-    """周/月汇总：从日度账本聚合，三策略按同一周/月键对齐。"""
+    """周/月汇总：从日度账本聚合，三策略按同一周/月键对齐；可按最新优先分页。"""
     conn = get_conn()
     strategy_store.ensure_schema(conn)
     try:
         data = strategy_ledger.summary(conn, group=group, start=start, end=end)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    return data
+    return _paginate_periods(data, page, page_size)
 
 
 @router.get("/{strategy_id}/ledger")
