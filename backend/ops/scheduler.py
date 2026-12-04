@@ -41,6 +41,8 @@ CHAIN_STARTUP_TIMEOUT_SEC = 60
 
 class ChainStartupError(RuntimeError):
     """刷新链子进程未完成启动（导入失败/超时），调用方应回退进程内执行。"""
+
+
 _CATCHUP_UNTIL = 0.0
 
 # 定时任务页的静态说明：调度时刻/执行逻辑/影响数据以这里为唯一事实源。

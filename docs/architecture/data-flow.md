@@ -134,6 +134,10 @@ dataZoom/准星联动。只读展示，不含持仓/交易。
 `ops/scheduler.SCHEDULE_SPECS`，`next_run` 由 `scheduler.next_run_for` 按交易日历计算；
 每 5 个交易日节点是策略节奏，由收盘链/份额链检测，不是独立定时器。
 
+刷新链由 `ops/scheduler._chain_subprocess` 在 `spawn` 子进程中执行，阶段与结果通过队列
+回传；API 进程不参与 pandas 计算与账本重建，避免共用 GIL 导致接口变慢。子进程 60 秒内
+未完成导入并报到时，调度器回退到进程内执行。
+
 ## 6. 迁移原则
 
 1. **新表先写、旧表双读**：不直接删旧字段。
