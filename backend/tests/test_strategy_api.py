@@ -445,3 +445,35 @@ def test_overview_does_not_trigger_slow_defense_build(monkeypatch: pytest.Monkey
 
     assert data["defense_preview"] is None
     assert calls == []
+
+
+def test_overview_defense_preview_excludes_full_ranking(monkeypatch: pytest.MonkeyPatch) -> None:
+    """/overview 只带抽屉摘要；61 行候选排名留给 /api/dailypick/defense。"""
+    _seed_live_overview()
+    full = {
+        "as_of": "2026-12-04",
+        "risk": False,
+        "breadth60": 0.41,
+        "threshold": 0.3,
+        "entry": "x",
+        "exit": "y",
+        "hs300_below_ma250": False,
+        "corr_cap": 0.8,
+        "equity_weight": 0.4,
+        "treasury": {"code": "511010", "name": "国债ETF", "weight": 0.6},
+        "picks": [{"code": "510300", "name": "沪深300ETF", "weight": 0.4}],
+        "candidate_count": 1,
+        "ma60_filter": True,
+        "ma60_above": 1,
+        "ranking": [{"rank": 1, "code": "510300", "score": 1.0}],
+        "note": "测试",
+    }
+    monkeypatch.setattr(router.defense_service, "cached_preview", lambda conn: full)
+
+    preview = router.overview()["defense_preview"]
+
+    assert preview is not None
+    assert "ranking" not in preview
+    assert preview["picks"] == full["picks"]
+    assert preview["risk"] is False
+    assert preview["candidate_count"] == 1

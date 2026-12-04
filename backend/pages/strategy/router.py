@@ -523,9 +523,35 @@ def _strategy_action(
     }
 
 
+_DEFENSE_PREVIEW_KEYS = (
+    "as_of",
+    "risk",
+    "breadth60",
+    "threshold",
+    "entry",
+    "exit",
+    "hs300_below_ma250",
+    "corr_cap",
+    "equity_weight",
+    "treasury",
+    "picks",
+    "candidate_count",
+    "ma60_filter",
+    "ma60_above",
+    "note",
+)
+
+
+def _defense_preview_summary(preview: dict[str, Any] | None) -> dict[str, Any] | None:
+    """总览只带抽屉需要的摘要；全量候选排名由 /api/dailypick/defense 提供。"""
+    if preview is None:
+        return None
+    return {key: preview.get(key) for key in _DEFENSE_PREVIEW_KEYS}
+
+
 @router.get("/overview")
 def overview() -> dict[str, Any]:
-    """三策略今日总览：一次返回宏观、三套状态/持仓、下一动作与防御预览。"""
+    """三策略今日总览：一次返回宏观、三套状态/持仓、下一动作与防御预览摘要。"""
     conn = get_conn()
     strategy_store.ensure_schema(conn)
     analytics_repo.ensure_schema(conn)
@@ -564,7 +590,7 @@ def overview() -> dict[str, Any]:
         )
     # 防御预览是辅助信息；/overview 不能被一次 10 秒的防御全量计算拖住。
     # 已有缓存就顺带返回，没有就留给 /api/dailypick/defense 自己算。
-    preview = defense_service.cached_preview(conn)
+    preview = _defense_preview_summary(defense_service.cached_preview(conn))
     return {
         "as_of": as_of,
         "macro": macro,

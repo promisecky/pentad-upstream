@@ -285,6 +285,10 @@ export interface DefenseBasket {
 }
 
 
+/** 今日总览里的防御摘要：不含全量 ranking，完整排名走 /api/dailypick/defense。 */
+export type DefensePreview = Omit<DefenseBasket, 'ranking'>;
+
+
 export interface DefenseHistoryPoint {
   date: string;
   breadth60: number;
@@ -620,7 +624,7 @@ export interface StrategyOverview {
   latest_node: string | null;
   next_node: string | null;
   strategies: Record<StrategyIdKey, StrategyEntityToday>;
-  defense_preview: DefenseBasket | null;
+  defense_preview: DefensePreview | null;
   /** 任一策略使用当日现价估算收益时为 true；官方 as_of 不变。 */
   live?: boolean;
   /** 行情是否仍在交易时段；live 为 true 时用于区分盘中估算/收盘待结算。 */
