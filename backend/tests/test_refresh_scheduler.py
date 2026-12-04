@@ -309,6 +309,15 @@ def test_chain_subprocess_reports_startup_failure() -> None:
         scheduler._chain_subprocess("shares", worker=dying_chain)
 
 
+def test_chain_warms_defense_preview_after_subprocess(monkeypatch) -> None:
+    warmed: list[bool] = []
+    monkeypatch.setattr(scheduler, "_chain_subprocess", lambda slot: {"slot": slot})
+    monkeypatch.setattr(scheduler, "_warm_api_defense_preview", lambda: warmed.append(True))
+
+    assert scheduler._chain("shares") == {"slot": "shares"}
+    assert warmed == [True]
+
+
 def test_chain_falls_back_to_inprocess_when_spawn_unavailable(monkeypatch) -> None:
     scheduler._STOP.clear()  # noqa: SLF001
     monkeypatch.setattr(

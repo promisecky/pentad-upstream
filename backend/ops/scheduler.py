@@ -340,13 +340,25 @@ def _chain_inprocess(slot: str) -> dict[str, Any]:
     return refresh_chain.shares_chain(_report) if slot == "shares" else refresh_chain.close_chain(_report)
 
 
+def _warm_api_defense_preview() -> None:
+    """子进程里的 warm_async 只暖子进程; 链结束后在 API 进程再预热一次。"""
+    try:
+        from pages.daily.review import defense
+
+        defense.warm_async()
+    except Exception as exc:  # noqa: BLE001 - 预热失败不影响链结果, 请求会按需计算
+        print(f"[SCHEDULER] 防御篮子预热失败: {exc}", flush=True)
+
+
 def _chain(slot: str) -> dict[str, Any]:
     try:
-        return _chain_subprocess(slot)
+        result = _chain_subprocess(slot)
     except (OSError, ImportError, NotImplementedError, ChainStartupError) as exc:
         # spawn 被环境禁用/子进程导入失败时退回原路径; 链本身失败仍照常上抛并进入冷却重试。
         print(f"[SCHEDULER] 子进程启动失败, 回退进程内执行: {exc}", flush=True)
         return _chain_inprocess(slot)
+    _warm_api_defense_preview()
+    return result
 
 
 def run_chain(slot: str = "manual") -> dict[str, Any]:
