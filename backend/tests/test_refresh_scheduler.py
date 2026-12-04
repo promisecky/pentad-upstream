@@ -269,3 +269,53 @@ def test_needs_node_catchup_until_latest_daily_summary_exists() -> None:
             ("2026-11-17", "x"),
         )
     assert scheduler._needs_node_catchup(now) is False
+
+
+def test_chain_subprocess_relays_progress_and_result() -> None:
+    from tests.chain_stub import fake_chain
+
+    scheduler._STOP.clear()  # noqa: SLF001 - 测试直接准备模块状态
+    scheduler._set(state="running", stage=None, detail=None)
+
+    result = scheduler._chain_subprocess("shares", worker=fake_chain)
+
+    assert result == {"slot": "shares", "ok": True}
+    assert scheduler.status()["stage"] == "unit"
+    assert scheduler.status()["detail"] == "slot=shares"
+
+
+def test_chain_subprocess_propagates_chain_error() -> None:
+    from tests.chain_stub import failing_chain
+
+    scheduler._STOP.clear()  # noqa: SLF001
+    with pytest.raises(RuntimeError, match="boom"):
+        scheduler._chain_subprocess("close", worker=failing_chain)
+
+
+def test_chain_subprocess_can_import_real_chain_modules() -> None:
+    from tests.chain_stub import scheduler_import_probe
+
+    scheduler._STOP.clear()  # noqa: SLF001
+    result = scheduler._chain_subprocess("shares", worker=scheduler_import_probe)
+
+    assert result == {"slot": "shares", "imported": True}
+
+
+def test_chain_subprocess_reports_startup_failure() -> None:
+    from tests.chain_stub import dying_chain
+
+    scheduler._STOP.clear()  # noqa: SLF001
+    with pytest.raises(scheduler.ChainStartupError):
+        scheduler._chain_subprocess("shares", worker=dying_chain)
+
+
+def test_chain_falls_back_to_inprocess_when_spawn_unavailable(monkeypatch) -> None:
+    scheduler._STOP.clear()  # noqa: SLF001
+    monkeypatch.setattr(
+        scheduler.multiprocessing,
+        "get_context",
+        lambda method: (_ for _ in ()).throw(OSError(f"spawn disabled: {method}")),
+    )
+    monkeypatch.setattr(scheduler, "_chain_inprocess", lambda slot: {"fallback": slot})
+
+    assert scheduler._chain("shares") == {"fallback": "shares"}

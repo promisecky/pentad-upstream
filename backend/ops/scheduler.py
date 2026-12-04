@@ -14,11 +14,13 @@ ops/refresh_chain 里:
 
 from __future__ import annotations
 
+import multiprocessing
 import threading
 import time
 from datetime import datetime, timedelta
 from datetime import time as clock
-from typing import Any
+from queue import Empty
+from typing import Any, Callable
 
 from ops import refresh_chain
 
@@ -33,6 +35,12 @@ MAX_ATTEMPTS_PER_SLOT = 3
 MAX_CATCHUP_AGE = timedelta(hours=6)
 # 上一个交易日节点缺失时，白天/启动时补算；10 分钟内只尝试一次，避免链失败时刷屏。
 NODE_CATCHUP_COOLDOWN_SEC = 10 * 60
+# 子进程必须在这段时间内完成模块导入并报到，否则回退到进程内执行。
+CHAIN_STARTUP_TIMEOUT_SEC = 60
+
+
+class ChainStartupError(RuntimeError):
+    """刷新链子进程未完成启动（导入失败/超时），调用方应回退进程内执行。"""
 _CATCHUP_UNTIL = 0.0
 
 # 定时任务页的静态说明：调度时刻/执行逻辑/影响数据以这里为唯一事实源。
@@ -203,6 +211,8 @@ def specs() -> list[dict[str, Any]]:
 
 _STATE_LOCK = threading.Lock()
 _CHAIN_LOCK = threading.Lock()
+_CHILD_LOCK = threading.Lock()
+_CHILD: multiprocessing.process.BaseProcess | None = None
 _STOP = threading.Event()
 _STARTED = False
 _DONE: dict[str, str] = {}
@@ -242,8 +252,99 @@ def _report(stage: str | None, detail: str | None = None) -> None:
     _set(stage=stage, detail=detail)
 
 
-def _chain(slot: str) -> dict[str, Any]:
+def _chain_worker(slot: str, messages: Any) -> None:
+    """刷新链子进程入口: 独立解释器与 GIL, 通过队列把阶段和结果回传父进程。"""
+    messages.put(("ready",))
+
+    def report(stage: str | None, detail: str | None = None) -> None:
+        messages.put(("stage", stage, detail))
+
+    try:
+        result = refresh_chain.shares_chain(report) if slot == "shares" else refresh_chain.close_chain(report)
+        messages.put(("result", result))
+    except Exception as exc:  # noqa: BLE001 - 子进程边界必须把异常带回父进程
+        import traceback
+
+        messages.put(("error", str(exc), traceback.format_exc()))
+    finally:
+        messages.put(("end",))
+        messages.close()
+        messages.join_thread()
+
+
+def _await_chain(proc: Any, messages: Any) -> dict[str, Any]:
+    """等待子进程结束并转发阶段状态; 链异常在父进程重新抛出, 由重试机制兜底。"""
+    global _CHILD
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    error_tb: str | None = None
+    ready = False
+    started = time.monotonic()
+    try:
+        while True:
+            if _STOP.is_set():
+                proc.terminate()
+                raise RuntimeError("调度器已停止, 刷新链子进程被终止")
+            try:
+                kind, *payload = messages.get(timeout=0.5)
+            except (Empty, EOFError):
+                if not proc.is_alive():
+                    break
+                if not ready and time.monotonic() - started > CHAIN_STARTUP_TIMEOUT_SEC:
+                    proc.terminate()
+                    raise ChainStartupError("刷新链子进程启动超时") from None
+                continue
+            if kind == "ready":
+                ready = True
+            elif kind == "stage":
+                _report(payload[0], payload[1])
+            elif kind == "result":
+                result = payload[0]
+            elif kind == "error":
+                error, error_tb = payload[0], payload[1]
+            elif kind == "end":
+                break
+    finally:
+        proc.join(timeout=5)
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=5)
+        with _CHILD_LOCK:
+            _CHILD = None
+        messages.close()
+    if error:
+        print(error_tb, flush=True)
+        raise RuntimeError(error)
+    if result is None:
+        if not ready:
+            raise ChainStartupError(f"刷新链子进程启动失败 (exitcode={proc.exitcode})")
+        raise RuntimeError(f"刷新链子进程异常退出 (exitcode={proc.exitcode})")
+    return result
+
+
+def _chain_subprocess(slot: str, worker: Callable[[str, Any], None] = _chain_worker) -> dict[str, Any]:
+    """在独立进程跑刷新链: API 不再和 pandas/账本重建争同一个 GIL。"""
+    global _CHILD
+    ctx = multiprocessing.get_context("spawn")
+    messages = ctx.Queue()
+    proc = ctx.Process(target=worker, args=(slot, messages), daemon=True)
+    proc.start()
+    with _CHILD_LOCK:
+        _CHILD = proc
+    return _await_chain(proc, messages)
+
+
+def _chain_inprocess(slot: str) -> dict[str, Any]:
     return refresh_chain.shares_chain(_report) if slot == "shares" else refresh_chain.close_chain(_report)
+
+
+def _chain(slot: str) -> dict[str, Any]:
+    try:
+        return _chain_subprocess(slot)
+    except (OSError, ImportError, NotImplementedError, ChainStartupError) as exc:
+        # spawn 被环境禁用/子进程导入失败时退回原路径; 链本身失败仍照常上抛并进入冷却重试。
+        print(f"[SCHEDULER] 子进程启动失败, 回退进程内执行: {exc}", flush=True)
+        return _chain_inprocess(slot)
 
 
 def run_chain(slot: str = "manual") -> dict[str, Any]:
@@ -466,4 +567,8 @@ def start() -> None:
 def stop() -> None:
     global _STARTED
     _STOP.set()
+    with _CHILD_LOCK:
+        child = _CHILD
+    if child is not None and child.is_alive():
+        child.terminate()
     _STARTED = False
