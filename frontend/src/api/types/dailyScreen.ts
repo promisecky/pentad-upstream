@@ -1,4 +1,4 @@
-import type { CoreFactor, PickReason } from './daily';
+import type { CoreFactor } from './daily';
 
 /** 漏斗一级: count 为该级剩余标的数, 相邻两级之差即被剔除数。 */
 export interface DailyScreenStage {
@@ -7,13 +7,6 @@ export interface DailyScreenStage {
   criteria: string;
   count: number;
 }
-
-/** 评分明细: 未进入评分池的行没有分数与截面字段。 */
-export type DailyScreenReason = Omit<PickReason, 'baseline_score' | 'trend_score' | 'core_score'> & {
-  baseline_score?: number | null;
-  trend_score?: number | null;
-  core_score?: number | null;
-};
 
 /** 行内携带的实时行情快照(现价/涨跌幅/行情时间)。 */
 export interface LiveQuote {
@@ -46,7 +39,6 @@ export interface DailyScreenRow {
   node_rank?: number | null;
   /** 策略分 6 因子拆解(仅在评分池内)。 */
   core_factors: CoreFactor[] | null;
-  reason: DailyScreenReason | null;
   reason_text: string | null;
   /** 实时行情(仅实时排名): 时间戳非当日则为 null, 避免把昨日收盘当现价。 */
   quote?: LiveQuote | null;

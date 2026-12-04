@@ -13,7 +13,7 @@ from pages.daily.screen import rank as screen_rank
 from services.scoring import features
 from services.scoring.descriptors import themes
 from services.scoring.reason import core8 as core_reason
-from services.scoring.reason.ranking import reason_json, reason_text
+from services.scoring.reason.ranking import reason_text
 
 
 def _quote(quote: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -94,14 +94,11 @@ def _row(
         "core8_rank": core8["core_rank"] if core8 else None,
         "core8_score": core8["core_score"] if core8 else None,
         "core_factors": core8.get("core_factors") if core8 else None,
-        "reason": None,
         "reason_text": None,
         "quote": _quote(quote) if str((quote or {}).get("time") or "").startswith(today) else None,
     }
     if row is None or stage in {"non_equity", "hk", "no_bar", "short_history", "bad_data"}:
         return item
-    flags = ["shrink_pullback"] if row.get("shrink_pullback") else []
-    item["reason"] = reason_json({**row, "baseline_score": row.get("baseline_score")}, flags)
     if stage == "core_hold" and core8:
         held_row = {**row, "core_rank": core8["core_rank"], "core_score": core8["core_score"]}
         item["reason_text"] = core_reason.reason_text(held_row, core8["core_rank"], True)

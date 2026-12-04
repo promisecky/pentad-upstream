@@ -26,12 +26,12 @@ from services.scoring.core import score as core
 from services.scoring.core import store as core_store
 from services.scoring.descriptors import cross_section, slices, themes
 from services.scoring.reason import core8 as core_reason
-from services.scoring.reason.ranking import reason_json, reason_text
+from services.scoring.reason.ranking import reason_text
 
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 3  # 行结构变更时递增: 旧落盘快照缺字段, 自动失效重算
+PAYLOAD_VERSION = 6  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -174,13 +174,10 @@ def _row(
         "core8_score": core8["core_score"] if core8 else None,
         "core_factors": core8.get("core_factors") if core8 else None,
         "node_close": node_close,
-        "reason": None,
         "reason_text": None,
     }
     if row is None or stage in {"non_equity", "hk", "no_bar", "short_history", "bad_data"}:
         return item
-    flags = ["shrink_pullback"] if row.get("shrink_pullback") else []
-    item["reason"] = reason_json({**row, "baseline_score": row.get("baseline_score")}, flags)
     if stage == "core_hold" and core8:
         held_row = {**row, "core_rank": core8["core_rank"], "core_score": core8["core_score"]}
         item["reason_text"] = core_reason.reason_text(held_row, core8["core_rank"], True)

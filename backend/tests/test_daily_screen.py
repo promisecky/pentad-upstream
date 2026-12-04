@@ -146,7 +146,7 @@ def test_rows_attribute_each_drop_stage() -> None:
     assert rows["513888"]["stage"] == "short_history"
     assert rows["513999"]["stage"] == "no_shares"
     assert rows["512999"]["stage"] == "small_aum"
-    assert 0 < rows["512999"]["reason"]["aum_yi"] < 2
+    assert "reason" not in rows["512999"]
     assert rows["510500"]["stage"] == "core_pool"
     assert rows["510500"]["core8_rank"] is not None
     assert rows["510300"]["stage"] == "core_hold"
@@ -167,7 +167,7 @@ def test_ranking_and_codes_match_picks() -> None:
     assert rows["510500"]["rank"] == 2
     assert data["core_codes"] == ["510300"]
     assert data["baseline_codes"] == ["510300", "510500"]
-    assert rows["510300"]["reason"]["baseline_score"] >= rows["510500"]["reason"]["baseline_score"]
+    assert "reason" not in rows["510300"]
     assert rows["510300"]["reason_text"].startswith("策略")
     assert rows["510500"]["reason_text"].startswith("综合分")
 

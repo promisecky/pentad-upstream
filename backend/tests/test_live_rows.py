@@ -40,8 +40,7 @@ def _scored(code: str, rank: int) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def _stub_reason(monkeypatch: pytest.MonkeyPatch) -> None:
-    """reason 组装由 weekly.reasons 单测覆盖, 这里只验证行结构语义。"""
-    monkeypatch.setattr(rows, "reason_json", lambda row, flags: {"stub": True})
+    """reason_text 组装由 scoring.reason 单测覆盖, 这里只验证行结构语义。"""
     monkeypatch.setattr(rows, "reason_text", lambda row, rank: "stub")
     monkeypatch.setattr(rows.core_reason, "reason_text", lambda row, rank, held: "stub")
 
