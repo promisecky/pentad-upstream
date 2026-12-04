@@ -44,6 +44,8 @@ def test_schedule_api_lists_all_tasks_with_logic(monkeypatch: pytest.MonkeyPatch
     assert tasks["shares"]["next_run"] == "2026-11-24 00:20:00"
     assert tasks["core_cycle"]["scheduled"] is False
     assert tasks["core_cycle"]["next_run"] is None
+    assert "不固定周几" in tasks["core_cycle"]["schedule"]
+    assert any("周四" in note for note in tasks["core_cycle"]["notes"])
     for task in tasks.values():
         assert task["purpose"]
         assert task["affects"]

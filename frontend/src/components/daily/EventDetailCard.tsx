@@ -61,6 +61,7 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
         expandable={{
           expandedRowKeys: expanded ? [expanded] : [],
           onExpand: (open, row) => setExpanded(open ? row.code : null),
+          expandRowByClick: true,
           expandedRowRender: (row) => (
             <ExpandedKline code={row.code} nodeDate={event.event_date} entryDate={event.event_date} exitDate={exitDate ?? undefined} />
           ),

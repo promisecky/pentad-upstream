@@ -3,7 +3,6 @@ import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import type { CoreFactor } from '../../api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
-import { codeColumn, nameColumn } from './linkColumns';
 
 export interface CoreRankRow {
   rank: number | null;
@@ -113,7 +112,6 @@ export default function CoreRankingCard({
   bufferRank,
   loading,
   error,
-  onSelect,
 }: {
   rows: CoreRankRow[];
   held: CoreHeldRank[];
@@ -126,7 +124,6 @@ export default function CoreRankingCard({
   bufferRank: number;
   loading: boolean;
   error: unknown;
-  onSelect: (code: string) => void;
 }) {
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -151,8 +148,13 @@ export default function CoreRankingCard({
       width: 64,
       render: (_, row) => rankTag(row.rank, holdTop, bufferRank, row.status !== 'none'),
     },
-    codeColumn<CoreRankRow>(78),
-    nameColumn<CoreRankRow>(130),
+    { title: '代码', dataIndex: 'code', width: 78 },
+    {
+      title: '名称',
+      dataIndex: 'name',
+      width: 130,
+      render: (name: string | null | undefined, row: CoreRankRow) => name ?? row.code,
+    },
     { title: '策略分', dataIndex: 'score', width: 76, align: 'right', render: (v: number | null) => fmtNum(v, 3) },
     {
       title: '今日涨跌',
@@ -325,10 +327,11 @@ export default function CoreRankingCard({
         }}
         locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无排名数据' }}
         rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
-        onRow={(row) => ({ onClick: () => onSelect(row.code), style: { cursor: 'pointer' } })}
+        onRow={() => ({ style: { cursor: 'pointer' } })}
         expandable={{
           expandedRowRender: (row) => <FactorDetail row={row} />,
           rowExpandable: (row) => Boolean(row.factors?.length || row.reasonText),
+          expandRowByClick: true,
         }}
       />
       <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>

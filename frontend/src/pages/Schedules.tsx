@@ -262,6 +262,7 @@ function TasksTable({ tasks, serverNowMs }: { tasks: ScheduleTask[]; serverNowMs
       pagination={false}
       scroll={{ x: 1350 }}
       expandable={{
+        expandRowByClick: true,
         expandedRowRender: (task) => (
           <Row gutter={[24, 12]}>
             <Col xs={24} lg={14}>

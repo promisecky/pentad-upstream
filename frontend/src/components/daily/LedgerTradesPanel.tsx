@@ -569,6 +569,7 @@ function AllStrategiesTable({
       }}
       expandable={{
         expandedRowRender: (row) => <PeriodExpanded strategies={row.strategies} />,
+        expandRowByClick: true,
       }}
     />
   );
@@ -632,6 +633,7 @@ function SegmentTable({ segments, days }: { segments: StrategyLedgerSegment[]; d
       scroll={{ x: 820 }}
       pagination={{ defaultPageSize: 10, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'], showTotal: (total) => `共 ${total} 段` }}
       expandable={{
+        expandRowByClick: true,
         expandedRowRender: (row) => {
           const segmentDays = days.filter((day) => day.date >= row.start && day.date <= row.end);
           return (

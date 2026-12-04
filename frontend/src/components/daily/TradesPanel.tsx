@@ -680,6 +680,7 @@ function TradesDetailPanel() {
             rowClassName={(row) => (row.kind === 'event' ? 'daily-row-active' : '')}
             expandable={{
               rowExpandable: () => true,
+              expandRowByClick: true,
               expandedRowRender: (row) => (
                 <Tabs
                   size="small"
@@ -722,6 +723,7 @@ function TradesDetailPanel() {
           locale={{ emptyText: '该筛选下暂无交易记录' }}
           expandable={{
             rowExpandable: () => true,
+            expandRowByClick: true,
             expandedRowRender: (row) => {
               if (row.kind === 'event' && row.event) {
                 return <EventDetailCard event={row.event} holdings={row.holdings} />;

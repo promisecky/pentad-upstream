@@ -1,7 +1,6 @@
 import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import type { DefenseBasket, DefenseCandidate, RealtimeQuote } from '../../api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
 
@@ -79,7 +78,6 @@ export default function DefenseRankingCard({
   currentState,
   loading,
   error,
-  onSelect,
 }: {
   data?: DefenseBasket;
   quotes?: Record<string, RealtimeQuote>;
@@ -87,7 +85,6 @@ export default function DefenseRankingCard({
   currentState?: 'normal' | 'cash' | 'defense' | null;
   loading: boolean;
   error: unknown;
-  onSelect: (code: string) => void;
 }) {
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -131,7 +128,7 @@ export default function DefenseRankingCard({
       width: 138,
       render: (_, row) => (
         <div>
-          <Link to={`/etf/${row.code}`}>{row.code}</Link>
+          <span>{row.code}</span>
           <div style={{ fontSize: 11, color: 'var(--pentad-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {row.name ?? row.code}
           </div>
@@ -332,12 +329,12 @@ export default function DefenseRankingCard({
         }}
         locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无防御候选' }}
         onRow={(row) => ({
-          onClick: () => onSelect(row.code),
           style: { cursor: 'pointer', background: row.selected ? 'var(--pentad-success-bg)' : undefined },
         })}
         expandable={{
           expandedRowRender: (row) => details(row, nameByCode),
           rowExpandable: () => true,
+          expandRowByClick: true,
         }}
       />
       <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>

@@ -179,7 +179,7 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
         "id": "core_cycle",
         "group": "weekly",
         "name": "策略换仓节点",
-        "schedule": "每 5 个交易日（通常周五）",
+        "schedule": "每 5 个交易日（不固定周几）",
         "short_schedule": "每 5 个交易日",
         "schedule_note": "不是独立定时器；由收盘链/份额链按交易日历检测",
         "scheduled": False,
@@ -200,6 +200,7 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
         ],
         "notes": [
             "每 5 个交易日不等于固定周几；遇到节假日会顺延。",
+            "锚点从 2015-01-05 起算；当前节点多落在周四，不能按周五预设。",
             "节点不是承诺持有到下一节点：周中防御触发会截断当前段并另起新段。",
             "缓冲带规则：已持有排名 ≤15 继续持有，否则下一节点调出。",
         ],

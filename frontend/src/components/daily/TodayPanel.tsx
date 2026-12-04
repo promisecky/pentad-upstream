@@ -182,14 +182,6 @@ export default function TodayPanel() {
     return new Set((coreNode.data?.holdings ?? []).map((holding) => holding.code));
   }, [liveOn, live.data, coreNode.data]);
 
-  const coreEntry = useMemo(
-    () => new Map((overview.data?.strategies.core.holdings ?? []).map((holding) => [holding.code, holding.entry_date])),
-    [overview.data],
-  );
-  const defenseEntry = useMemo(
-    () => new Map((overview.data?.strategies.defense.holdings ?? []).map((holding) => [holding.code, holding.entry_date])),
-    [overview.data],
-  );
   const defenseRows = useMemo(() => defense.data?.ranking ?? [], [defense.data]);
 
   const quoteCodes = useMemo(() => {
@@ -351,15 +343,6 @@ export default function TodayPanel() {
             bufferRank={live.data?.buffer_rank ?? 15}
             loading={liveOn ? liveRanking.isLoading : screen.isLoading}
             error={liveOn ? liveRanking.error : screen.error}
-            onSelect={(code) =>
-              setSelected({
-                code,
-                strategy: 'core',
-                entryDate: coreEntry.get(code) ?? nodeDate,
-                source: '原始排名',
-                held: heldMap.has(code),
-              })
-            }
           />
         </Col>
         <Col xs={24} xl={11}>
@@ -370,15 +353,6 @@ export default function TodayPanel() {
             currentState={data.strategies.defense.state.state}
             loading={defense.isLoading}
             error={defense.error}
-            onSelect={(code) =>
-              setSelected({
-                code,
-                strategy: 'defense',
-                entryDate: defenseEntry.get(code) ?? defense.data?.as_of ?? null,
-                source: '防御排名',
-                held: defenseEntry.has(code),
-              })
-            }
           />
         </Col>
       </Row>
