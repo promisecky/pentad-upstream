@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Row, Space, Tag, Typography } from 'antd';
+import { Alert, Card, Col, Row, Space } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { CoreFactor, DailyRow, RealtimeQuote, StrategyIdKey } from '../../api/types';
 import {
@@ -17,7 +17,6 @@ import { useQuotes } from '../../hooks/useQuotes';
 import { todayStr } from '../common/format';
 import CoreRankingCard, { type CoreHeldRank, type CoreRankRow } from './CoreRankingCard';
 import DefenseRankingCard from './DefenseRankingCard';
-import ExpandedKline from './ExpandedKline';
 import HoldingsMatrix from './HoldingsMatrix';
 import LiveStatusBar from './LiveStatusBar';
 import MacroBar from './MacroBar';
@@ -25,14 +24,6 @@ import MarketTemperature from './MarketTemperature';
 import StrategyCards from './StrategyCards';
 import StrategyDetailDrawer from './StrategyDetailDrawer';
 import TodayActions from './TodayActions';
-
-interface SelectedHolding {
-  code: string;
-  strategy: StrategyIdKey;
-  entryDate: string | null;
-  source: '持仓对照' | '原始排名' | '防御排名';
-  held: boolean;
-}
 
 interface HeldRef {
   coreRank: number | null;
@@ -55,12 +46,6 @@ interface CoreBase {
   reasonText: string | null;
   factors: CoreFactor[] | null;
 }
-
-const STRATEGY_LABEL: Record<StrategyIdKey, string> = {
-  core: '原始策略',
-  gated: '年线限制',
-  defense: '策略+防御',
-};
 
 /**
  * 今日实时看板：时钟/交易状态 + 宏观 + 原始/防御两套策略 + 市场温度 + 原始/防御排名 + 持仓对照 + K 线。
@@ -91,7 +76,6 @@ export default function TodayPanel() {
   const refreshing = refresh.isPending || refreshStatus.data?.state === 'running';
 
   const [drawer, setDrawer] = useState<StrategyIdKey | null>(null);
-  const [selected, setSelected] = useState<SelectedHolding | null>(null);
 
   const coreBase = useMemo<CoreBase[]>(() => {
     const liveRows = liveRanking.data?.rows ?? [];
@@ -297,12 +281,9 @@ export default function TodayPanel() {
   }
 
   const data = overview.data;
+  const coreEntry = new Map((data.strategies.core.holdings ?? []).map((holding) => [holding.code, holding.entry_date]));
+  const defenseEntry = new Map((data.strategies.defense.holdings ?? []).map((holding) => [holding.code, holding.entry_date]));
   const nodeDate = liveOn ? (live.data?.last_node ?? data.latest_node) : (coreNode.data?.signal_date ?? data.latest_node);
-  const selectedNodeDate = selected
-    ? selected.strategy === 'defense' && !selected.held
-      ? defense.data?.as_of ?? data.strategies.defense.state.date
-      : data.strategies[selected.strategy].state.date
-    : null;
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -343,6 +324,7 @@ export default function TodayPanel() {
             bufferRank={live.data?.buffer_rank ?? 15}
             loading={liveOn ? liveRanking.isLoading : screen.isLoading}
             error={liveOn ? liveRanking.error : screen.error}
+            entryDateByCode={coreEntry}
           />
         </Col>
         <Col xs={24} xl={11}>
@@ -353,41 +335,13 @@ export default function TodayPanel() {
             currentState={data.strategies.defense.state.state}
             loading={defense.isLoading}
             error={defense.error}
+            nodeDate={data.strategies.defense.state.date}
+            entryDateByCode={defenseEntry}
           />
         </Col>
       </Row>
 
-      <HoldingsMatrix
-        overview={data}
-        onSelect={(code, strategy, entryDate) =>
-          setSelected({ code, strategy, entryDate, source: '持仓对照', held: true })
-        }
-      />
-
-      {selected && (
-        <Card
-          size="small"
-          title={
-            <Space size={8} wrap>
-              持有期 K 线 · {selected.code}
-              <Tag>{STRATEGY_LABEL[selected.strategy]}</Tag>
-              <Tag color={selected.held ? 'green' : 'default'}>{selected.held ? '持有中' : '候选/未持有'}</Tag>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {selected.source}
-                {selected.entryDate ? ` · 起点 ${selected.entryDate}` : ''}
-              </Typography.Text>
-            </Space>
-          }
-          extra={<Button size="small" type="text" onClick={() => setSelected(null)}>收起</Button>}
-        >
-          <ExpandedKline
-            code={selected.code}
-            nodeDate={selectedNodeDate}
-            entryDate={selected.entryDate ?? selectedNodeDate}
-            exitDate={undefined}
-          />
-        </Card>
-      )}
+      <HoldingsMatrix overview={data} />
 
       <StrategyDetailDrawer id={drawer} overview={data} onClose={() => setDrawer(null)} />
     </Space>

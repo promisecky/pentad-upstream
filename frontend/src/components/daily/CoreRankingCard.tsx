@@ -3,6 +3,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import type { CoreFactor } from '../../api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import ExpandedKline from './ExpandedKline';
 
 export interface CoreRankRow {
   rank: number | null;
@@ -112,6 +113,7 @@ export default function CoreRankingCard({
   bufferRank,
   loading,
   error,
+  entryDateByCode,
 }: {
   rows: CoreRankRow[];
   held: CoreHeldRank[];
@@ -124,6 +126,7 @@ export default function CoreRankingCard({
   bufferRank: number;
   loading: boolean;
   error: unknown;
+  entryDateByCode: Map<string, string | null>;
 }) {
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -329,8 +332,17 @@ export default function CoreRankingCard({
         rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
         onRow={() => ({ style: { cursor: 'pointer' } })}
         expandable={{
-          expandedRowRender: (row) => <FactorDetail row={row} />,
-          rowExpandable: (row) => Boolean(row.factors?.length || row.reasonText),
+          expandedRowRender: (row) => (
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <FactorDetail row={row} />
+              <ExpandedKline
+                code={row.code}
+                nodeDate={nodeDate}
+                entryDate={entryDateByCode.get(row.code) ?? nodeDate}
+              />
+            </Space>
+          ),
+          rowExpandable: () => true,
           expandRowByClick: true,
         }}
       />

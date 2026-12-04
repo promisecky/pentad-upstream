@@ -3,6 +3,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import type { DefenseBasket, DefenseCandidate, RealtimeQuote } from '../../api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import ExpandedKline from './ExpandedKline';
 
 function shortName(name?: string | null, max = 10) {
   if (!name) return '';
@@ -78,6 +79,8 @@ export default function DefenseRankingCard({
   currentState,
   loading,
   error,
+  nodeDate,
+  entryDateByCode,
 }: {
   data?: DefenseBasket;
   quotes?: Record<string, RealtimeQuote>;
@@ -85,6 +88,8 @@ export default function DefenseRankingCard({
   currentState?: 'normal' | 'cash' | 'defense' | null;
   loading: boolean;
   error: unknown;
+  nodeDate?: string | null;
+  entryDateByCode: Map<string, string | null>;
 }) {
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -332,7 +337,19 @@ export default function DefenseRankingCard({
           style: { cursor: 'pointer', background: row.selected ? 'var(--pentad-success-bg)' : undefined },
         })}
         expandable={{
-          expandedRowRender: (row) => details(row, nameByCode),
+          expandedRowRender: (row) => {
+            const held = entryDateByCode.has(row.code);
+            return (
+              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                {details(row, nameByCode)}
+                <ExpandedKline
+                  code={row.code}
+                  nodeDate={held ? nodeDate : (data?.as_of ?? nodeDate)}
+                  entryDate={entryDateByCode.get(row.code) ?? data?.as_of ?? nodeDate}
+                />
+              </Space>
+            );
+          },
           rowExpandable: () => true,
           expandRowByClick: true,
         }}

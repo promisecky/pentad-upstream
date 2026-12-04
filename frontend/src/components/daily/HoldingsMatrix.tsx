@@ -2,6 +2,7 @@ import { Card, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { StrategyEntityHolding, StrategyEntityToday, StrategyIdKey, StrategyOverview } from '../../api/types';
 import { fmtSignedPct, returnColor } from '../common/format';
+import ExpandedKline from './ExpandedKline';
 import { codeColumn, nameColumn } from './linkColumns';
 
 interface MatrixRow {
@@ -37,13 +38,7 @@ function weightCell(holding: StrategyEntityHolding | undefined) {
 }
 
 /** 两策略持仓对照：同一行展示原始与防御权重，差异一眼可见。 */
-export default function HoldingsMatrix({
-  overview,
-  onSelect,
-}: {
-  overview: StrategyOverview;
-  onSelect: (code: string, strategy: StrategyIdKey, entryDate: string | null) => void;
-}) {
+export default function HoldingsMatrix({ overview }: { overview: StrategyOverview }) {
   const core = toMap(overview.strategies.core);
   const defense = toMap(overview.strategies.defense);
   const codes = new Set([...core.keys(), ...defense.keys()]);
@@ -134,7 +129,7 @@ export default function HoldingsMatrix({
     <Card
       size="small"
       title="两策略持仓对照"
-      extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>点击行查看持有期 K 线</Typography.Text>}
+      extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>点击行展开持有期 K 线</Typography.Text>}
     >
       <Table<MatrixRow>
         size="small"
@@ -144,10 +139,18 @@ export default function HoldingsMatrix({
         pagination={false}
         scroll={{ x: 780 }}
         locale={{ emptyText: '当前无持仓' }}
-        onRow={(row) => ({
-          onClick: () => onSelect(row.code, row.representativeStrategy, row.representative.entry_date),
-          style: { cursor: 'pointer' },
-        })}
+        onRow={() => ({ style: { cursor: 'pointer' } })}
+        expandable={{
+          expandedRowRender: (row) => (
+            <ExpandedKline
+              code={row.code}
+              nodeDate={overview.strategies[row.representativeStrategy].state.date}
+              entryDate={row.representative.entry_date ?? pickEntry(row)}
+            />
+          ),
+          rowExpandable: () => true,
+          expandRowByClick: true,
+        }}
       />
       <Space size={12} wrap style={{ marginTop: 8 }}>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
