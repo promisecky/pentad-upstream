@@ -17,7 +17,6 @@ import { useQuotes } from '../../hooks/useQuotes';
 import { todayStr } from '../common/format';
 import CoreRankingCard, { type CoreHeldRank, type CoreRankRow } from './CoreRankingCard';
 import DefenseRankingCard from './DefenseRankingCard';
-import HoldingsMatrix from './HoldingsMatrix';
 import LiveStatusBar from './LiveStatusBar';
 import MacroBar from './MacroBar';
 import MarketTemperature from './MarketTemperature';
@@ -340,8 +339,6 @@ export default function TodayPanel() {
           />
         </Col>
       </Row>
-
-      <HoldingsMatrix overview={data} />
 
       <StrategyDetailDrawer id={drawer} overview={data} onClose={() => setDrawer(null)} />
     </Space>
