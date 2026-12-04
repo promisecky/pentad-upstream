@@ -7,6 +7,7 @@ import EtfDetail from './pages/EtfDetail';
 import EtfList from './pages/EtfList';
 import Home from './pages/Home';
 import MacroOverview from './pages/MacroOverview';
+import CalendarPage from './pages/Calendar';
 import FactorGuide from './pages/FactorGuide';
 import Jobs from './pages/Jobs';
 import Schedules from './pages/Schedules';
@@ -18,6 +19,7 @@ const NAV_ITEMS = [
   { to: '/', label: '首页', match: (path: string) => path === '/' },
   { to: '/macro', label: '宏观', match: (path: string) => path === '/macro' },
   { to: '/strategy/today', label: '策略', match: (path: string) => path.startsWith('/strategy') || path === '/daily' },
+  { to: '/calendar', label: '日历', match: (path: string) => path === '/calendar' },
   { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
 ];
 
@@ -175,6 +177,7 @@ export default function App() {
           <Route path="/strategy" element={<Navigate to="/strategy/today" replace />} />
           <Route path="/strategy/live" element={<LegacyLiveRedirect />} />
           <Route path="/strategy/:view" element={<StrategyRoute />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/daily" element={<LegacyDailyRedirect />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/schedules" element={<Schedules />} />

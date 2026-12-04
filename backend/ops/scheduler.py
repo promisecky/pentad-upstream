@@ -31,6 +31,9 @@ MAX_ATTEMPTS_PER_SLOT = 3
 # 半小时的全量重建，页面在重建窗口里只剩部分策略。超过 6 小时的槽位直接
 # 记完成，后续收盘链的增量抓取会补上缺失数据。
 MAX_CATCHUP_AGE = timedelta(hours=6)
+# 上一个交易日节点缺失时，白天/启动时补算；10 分钟内只尝试一次，避免链失败时刷屏。
+NODE_CATCHUP_COOLDOWN_SEC = 10 * 60
+_CATCHUP_UNTIL = 0.0
 
 # 定时任务页的静态说明：调度时刻/执行逻辑/影响数据以这里为唯一事实源。
 # 运行时状态(下次执行、当前阶段、上次完成)由 status() 与页面适配器补齐。
@@ -359,10 +362,60 @@ def _manual_bootstrap_running() -> bool:
     return bool(bootstrap.status()["state"] == "running")
 
 
+
+def _catchup_target(now: datetime, calendar: list[str]) -> str | None:
+    """当前时点应该已经完成的最后一个交易日。
+
+    18:30 收盘链之前，目标只能到前一个交易日；18:30 之后才把当天算作
+    应该已完成的交易日。周末/节假日取最后一个交易日。
+    """
+    today = now.strftime("%Y-%m-%d")
+    close_hour, close_minute = dict(RUN_SLOTS)["close"]
+    if today in calendar and (now.hour, now.minute) >= (close_hour, close_minute):
+        return today
+    prior = [day for day in calendar if day < today]
+    return prior[-1] if prior else None
+
+
+def _needs_node_catchup(now: datetime) -> bool:
+    """最后一个已收盘交易日缺日度记录/核心节点时返回 True。"""
+    from data.store import calendar_repo
+    from data.store.database import get_conn
+    from services.scoring.core import rebalance
+
+    calendar = calendar_repo.all_dates()
+    target = _catchup_target(now, calendar)
+    if not target:
+        return False
+    conn = get_conn()
+    summary = conn.execute("SELECT 1 FROM fitted_daily_summary WHERE signal_date=?", (target,)).fetchone()
+    if summary is None:
+        return True
+    if target in set(rebalance.rebalance_nodes(calendar, end=target)):
+        pick = conn.execute("SELECT 1 FROM fitted_core_pick WHERE signal_date=? LIMIT 1", (target,)).fetchone()
+        if pick is None:
+            return True
+    return False
+
+
 def _tick(now: datetime) -> None:
+    global _CATCHUP_UNTIL
     _set(next_run=_next_run(now), last_tick_at=_stamp(now))
     if _manual_bootstrap_running():
         return
+    # 进程在周四收盘后没跑/链失败时，不要在周五开盘一直显示旧持仓；
+    # 白天发现上一个交易日缺记录就补一条收盘链，而不是等到下一个 18:30。
+    before_close = now.weekday() >= 5 or (now.hour, now.minute) < dict(RUN_SLOTS)["close"]
+    if _STARTED and now.hour >= 8 and before_close and time.time() >= _CATCHUP_UNTIL:
+        try:
+            if _needs_node_catchup(now):
+                _CATCHUP_UNTIL = time.time() + NODE_CATCHUP_COOLDOWN_SEC
+                run_chain("close")
+                return
+        except Exception as e:  # noqa: BLE001 - 补算失败由下一轮/晚间链继续兜底
+            _CATCHUP_UNTIL = time.time() + NODE_CATCHUP_COOLDOWN_SEC
+            _set(state="failed", detail=f"节点补算失败: {e}")
+            return
     slot = _due_slot(now)
     if slot is None:
         return

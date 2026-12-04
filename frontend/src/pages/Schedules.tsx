@@ -1,6 +1,7 @@
 import { Alert, Card, Col, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import type { ScheduleTask } from '../api/types';
 import { useSchedules } from '../hooks/useJobs';
 import { useNow } from '../hooks/useNow';
@@ -378,8 +379,14 @@ export default function Schedules() {
       <Alert
         type="info"
         showIcon
-        message={`后台只有 1 个${tickTask ? `（${tickTask.short_schedule}）` : ''}心跳 + ${dailyTasks.length} 个固定槽位`}
-        description={`${slotSummary}；没有独立的每周 cron。核心策略每 5 个交易日换仓，由每晚链按交易日历检测并重算。页面轮询只在浏览器打开时生效，不写数据库。`}
+        message={`行情后台只有 1 个${tickTask ? `（${tickTask.short_schedule}）` : ''}心跳 + ${dailyTasks.length} 个固定槽位`}
+        description={
+          <>
+            {slotSummary}；没有独立的每周行情 cron。核心策略每 5 个交易日换仓，由每晚链按交易日历检测并重算。
+            页面轮询只在浏览器打开时生效，不写数据库。系统日历由独立线程每 7 天刷新，见{' '}
+            <Link to="/calendar">日历</Link>。
+          </>
+        }
       />
 
       <Card

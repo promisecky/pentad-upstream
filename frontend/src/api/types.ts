@@ -6,3 +6,4 @@ export type * from './types/dailyScreen';
 export type * from './types/dailyLive';
 
 export type * from './types/macro';
+export type * from './types/calendar';

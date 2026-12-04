@@ -8,6 +8,7 @@ import tempfile
 import pytest
 
 os.environ["DAILYSCOPE_HOME"] = tempfile.mkdtemp(prefix="dailyscope-test-")
+os.environ["DAILYSCOPE_CALENDAR_AUTOSYNC"] = "0"
 
 _TABLES = (
     "etfs",
@@ -36,12 +37,14 @@ _TABLES = (
     "strategy_state_daily",
     "strategy_position_daily",
     "strategy_trade_ledger",
+    "calendar_events",
+    "calendar_meta",
 )
 
 
 @pytest.fixture(autouse=True)
 def _fresh_db() -> None:
-    from data.store import analytics_repo
+    from data.store import analytics_repo, event_calendar_repo
     from data.store.database import get_conn
     from pages.daily.review.store import ensure_schema as ensure_daily_schema
     from pages.daily.screen.store import ensure_schema as ensure_screen_schema
@@ -53,6 +56,7 @@ def _fresh_db() -> None:
     ensure_core_schema(conn)
     ensure_screen_schema(conn)
     analytics_repo.ensure_schema(conn)
+    event_calendar_repo.ensure_schema(conn)
     strategy_store.ensure_schema(conn)
     with conn:
         for table in _TABLES:

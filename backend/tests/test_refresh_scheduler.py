@@ -246,3 +246,26 @@ def test_tick_skips_close_chain_when_today_data_is_already_settled(monkeypatch: 
 
     assert calls == []
     assert scheduler._DONE["close"] == today
+
+
+def test_catchup_target_uses_previous_day_before_close() -> None:
+    days = ["2026-11-16", "2026-11-17", "2026-11-18"]
+    assert scheduler._catchup_target(datetime(2026, 11, 18, 9, 30), days) == "2026-11-17"  # noqa: DTZ001
+    assert scheduler._catchup_target(datetime(2026, 11, 18, 18, 30), days) == "2026-11-18"  # noqa: DTZ001
+    # 周末没有新交易日，目标仍是上一个交易日。
+    assert scheduler._catchup_target(datetime(2026, 11, 21, 10, 0), days) == "2026-11-18"  # noqa: DTZ001
+
+
+def test_needs_node_catchup_until_latest_daily_summary_exists() -> None:
+    from data.store.database import get_conn
+
+    days = ["2026-11-16", "2026-11-17", "2026-11-18"]
+    calendar_repo.replace_all(days)
+    now = datetime(2026, 11, 18, 9, 30)  # noqa: DTZ001
+    assert scheduler._needs_node_catchup(now) is True
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO fitted_daily_summary (signal_date, generated_at) VALUES (?, ?)",
+            ("2026-11-17", "x"),
+        )
+    assert scheduler._needs_node_catchup(now) is False
