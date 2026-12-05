@@ -1,6 +1,6 @@
 import { Alert, Card, Col, Row, Space } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
-import type { CoreFactor, DailyRow, RealtimeQuote, StrategyIdKey } from '../../api/types';
+import { useEffect, useMemo } from 'react';
+import type { CoreFactor, DailyRow, RealtimeQuote } from '../../api/types';
 import {
   useDailyCore,
   useDailyDays,
@@ -21,7 +21,6 @@ import LiveStatusBar from './LiveStatusBar';
 import MacroBar from './MacroBar';
 import MarketTemperature from './MarketTemperature';
 import StrategyCards from './StrategyCards';
-import StrategyDetailDrawer from './StrategyDetailDrawer';
 import TodayActions from './TodayActions';
 
 interface HeldRef {
@@ -74,7 +73,6 @@ export default function TodayPanel() {
   const refreshStatus = useLiveRefreshStatus();
   const refreshing = refresh.isPending || refreshStatus.data?.state === 'running';
 
-  const [drawer, setDrawer] = useState<StrategyIdKey | null>(null);
 
   const defenseExcluded = useMemo(() => {
     const codes = new Set<string>();
@@ -309,7 +307,6 @@ export default function TodayPanel() {
         overview={data}
         ranks={rankByCode}
         defenseRanks={new Map((defense.data?.ranking ?? []).map((row) => [row.code, row.rank]))}
-        onSelect={setDrawer}
       />
       <MarketTemperature
         point={liveOn ? macroLive.data : undefined}
@@ -349,7 +346,6 @@ export default function TodayPanel() {
         </Col>
       </Row>
 
-      <StrategyDetailDrawer id={drawer} overview={data} onClose={() => setDrawer(null)} />
     </Space>
   );
 }

@@ -191,7 +191,6 @@ function StrategyCard({
   nextNode,
   ranks,
   liveInfo,
-  onSelect,
   compact,
 }: {
   id: StrategyIdKey;
@@ -199,7 +198,6 @@ function StrategyCard({
   nextNode: string | null;
   ranks: Map<string, number | null>;
   liveInfo: LiveInfo;
-  onSelect: (id: StrategyIdKey) => void;
   compact: boolean;
 }) {
   const meta = META[id];
@@ -247,8 +245,6 @@ function StrategyCard({
   return (
     <Card
       size="small"
-      hoverable
-      onClick={() => onSelect(id)}
       title={
         <Space size={8}>
           <Tag color={meta.color}>{meta.label}</Tag>
@@ -348,9 +344,6 @@ function StrategyCard({
           {reasonText(strategy, nextNode)}
         </Typography.Text>
         {action && <Tag color={actionColor}>{action.label}</Tag>}
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          点击查看持仓明细与触发原因
-        </Typography.Text>
       </Space>
     </Card>
   );
@@ -361,12 +354,10 @@ export default function StrategyCards({
   overview,
   ranks,
   defenseRanks,
-  onSelect,
 }: {
   overview: StrategyOverview;
   ranks?: Map<string, number | null>;
   defenseRanks?: Map<string, number | null>;
-  onSelect: (id: StrategyIdKey) => void;
 }) {
   // 今日页只保留两套可执行策略；年线限制仍保留在交易记录/对比页做历史基准。
   const order: StrategyIdKey[] = ['core', 'defense'];
@@ -388,7 +379,6 @@ export default function StrategyCards({
             nextNode={overview.next_node}
             ranks={id === 'defense' && defenseActive ? (defenseRanks ?? ranks ?? new Map()) : (ranks ?? new Map())}
             liveInfo={liveInfo}
-            onSelect={onSelect}
             compact={compact}
           />
         </Col>
