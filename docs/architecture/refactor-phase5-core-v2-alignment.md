@@ -21,7 +21,7 @@ v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily
 - `ops/defense_plan.py`：防御状态机纯决策链，`candidate_codes` 提供全量防御排名排除集。
 - `services/scoring/core/rebalance.py`：`rebalance_excluding`、`forced_exchange`。
 - `ops/strategy_sync.py`：core/gated 按合并决策写状态/持仓/交易，含 `decision_kind`。
-- `ops/ledger_nav.py` + `ops/strategy_ledger.py`：三策略官方 NAV 改为日度账本持仓复利。
+- `ops/ledger_nav.py` + `ops/strategy_ledger.py`：三策略官方 NAV 改为日度账本持仓复利；账本决策改用 `core_decisions` 合并节点/override，防御触发日强换写 sell/buy（`reason=defense_exclusion`）。
 - `services/strategy_store.py`：`decision_kind` 列兼容迁移。
 
 ## 3. 验收
