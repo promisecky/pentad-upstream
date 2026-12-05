@@ -97,6 +97,7 @@ print({remote_tmp!r})
     local_tmp = home / "dailyscope.db"
     _run(["scp", f"{args.host}:{remote_tmp}", str(local_tmp)])
     _run(["ssh", args.host, f"rm -f {remote_tmp}"])
+    (workdir / "rebuild.json").unlink(missing_ok=True)
     print(f"shadow snapshot: {local_tmp}")
     (workdir / "workdir.txt").write_text(str(workdir), encoding="utf-8")
 
@@ -121,6 +122,19 @@ print("core", core_backfill.rebuild(conn, full=True), flush=True)
 print("sync", strategy_sync.sync_all(conn), flush=True)
 """
     _run([sys.executable, "-c", code], env=env, cwd=str(backend))
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
+    from ops import core_backfill
+
+    (workdir / "rebuild.json").write_text(
+        json.dumps(
+            {
+                "rule_version": core_backfill.RULE_VERSION,
+                "rebuilt_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        ),
+        encoding="utf-8",
+    )
     print(f"shadow rebuild complete: {db}")
 
 
@@ -133,6 +147,35 @@ def export(args: argparse.Namespace) -> None:
     if out.exists():
         out.unlink()
     import sqlite3
+
+    # 防止把生产快照里的旧方法派生表直接回传；必须先在 shadow 上 rebuild。
+    backend = Path(__file__).resolve().parents[1]
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
+    from ops import core_backfill
+
+    marker = workdir / "rebuild.json"
+    if not marker.exists():
+        raise SystemExit("shadow has not been rebuilt; run `rebuild` before `export`")
+    marker_data = json.loads(marker.read_text(encoding="utf-8"))
+    if marker_data.get("rule_version") != core_backfill.RULE_VERSION:
+        raise SystemExit(
+            f"shadow was rebuilt with {marker_data.get('rule_version')}, "
+            f"local is {core_backfill.RULE_VERSION}; run `rebuild` again"
+        )
+
+    shadow = sqlite3.connect(str(src))
+    versions = {
+        str(row[0])
+        for row in shadow.execute("SELECT DISTINCT rule_version FROM fitted_core_summary")
+        if row[0] is not None
+    }
+    shadow.close()
+    if versions != {core_backfill.RULE_VERSION}:
+        raise SystemExit(
+            f"shadow derived version {sorted(versions)} != local {core_backfill.RULE_VERSION}; "
+            "run `rebuild` first"
+        )
 
     conn = sqlite3.connect(str(out))
     conn.execute("ATTACH DATABASE ? AS shadow", (str(src),))

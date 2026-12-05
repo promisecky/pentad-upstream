@@ -12,12 +12,14 @@ strategy_sync.sync_all(conn)   # 全量
 ## 标准流程
 
 ```text
-生产 SQLite 快照
-  → 本地 shadow 目录全量计算
-  → 只导出派生表
+生产 SQLite 快照（只取原始数据）
+  → 本地 shadow 目录用当前代码全量计算
+  → 只导出本地计算出的派生表
   → 生产事务内替换派生表
   → 清空 API 读模型缓存
 ```
+
+方向必须固定：**原始数据生产 → 本地，计算方法和派生数据本地 → 生产**。不要把生产快照里的派生表直接当成本地结果；`export` 会检查 `rebuild.json` 标记和本地 `RULE_VERSION`，没有先跑 `rebuild` 会拒绝导出。
 
 脚本：`backend/scripts/prod_shadow.py`
 
