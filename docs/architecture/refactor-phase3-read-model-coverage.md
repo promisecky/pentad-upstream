@@ -33,6 +33,7 @@
 - 本地实测：core ledger **0.56s → 0.11s**（7.46MB）；core nodes **0.14s → 0.010s**（0.71MB）；冷热逐字节一致。
 - 结构测试：后端 **281 passed**；前端 `lint`/`build` 通过。
 - 构建拆分为 `ThemedECharts`、`BacktestPanel`、`TradesPanel`、各页面等 chunk；入口 JS 从约 2.58MB 降到约 0.69MB（未压缩）。
+- 生产（2026-12-05）：后端外科式补丁备份 `/root/pentad-backup-20261205-151208`；静态入口 `index-BH278yfR.js`。gzip 实测：core ledger 3.6s → 0.96s（504KB），core nodes 0.52s → 0.077s（83KB）；overview 0.068s；architecture 0.034s。
 
 ## 5. 已知边界
 
