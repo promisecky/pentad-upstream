@@ -63,7 +63,7 @@
 - 三策略：`core` / `gated` / `defense`。
 - 防御触发：`breadth60 < 30%` 且沪深300 < MA250。
 - 防御配置：40% 动态权益 + 60% 国债；相关性 cap 0.80。
-- 防御活跃时 core 不得持有当日防御排名的全部 ETF（不只是 3 只实际持仓）；节点先剔除再走 buffer15。
+- 防御活跃时 core 不得持有当日防御排名的全部 ETF（不只是 3 只实际持仓）；先用防御排名确定排除集，再在剩余候选池重算核心分/排名并走 buffer15。
 - 执行：收盘确认；是否次日执行必须显式配置，不能隐含。
 - 新实体：`fact_macro_daily`、`factor_core_daily`、`factor_defense_daily`、
   `strategy_ranking/state/holding/trade/event/nav`。

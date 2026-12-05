@@ -242,9 +242,12 @@ def build(
     candidates = features.select_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
-    core8 = {r["code"]: r for r in core.score_rows(candidates, daily, shares, ctx["provider"], signal)}
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
     node, held_codes, node_closes, defense_excluded = _node_context(conn, signal)
+    banned = set(defense_excluded)
+    core_candidates = [r for r in candidates if r["code"] not in banned]
+    scored_core = core.score_rows(core_candidates, daily, shares, ctx["provider"], signal)
+    core8 = {r["code"]: r for r in scored_core}
 
     counts = {
         "etfs": len(meta),

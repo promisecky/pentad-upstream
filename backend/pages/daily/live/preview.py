@@ -166,17 +166,19 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
     candidates = features.select_candidates(rows)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
+    held_codes, held = context.held_positions(conn, ctx["last_day"])
+    last_decision = core_decisions.decision_at(conn, ctx["last_day"])
+    # 防御活跃时 core 不得持有防御候选池：先算防御排名，再在剩余候选上评分/排名。
+    defense_excluded = _defense_excluded(conn, day, last_decision)
+    core_candidates = [r for r in candidates if r["code"] not in defense_excluded]
     shares = slices.slice_shares(ctx["shares_all"], ctx["shares_dates"], day)
-    scored = core.score_rows(candidates, daily_all, shares, provider, day)
+    scored = core.score_rows(core_candidates, daily_all, shares, provider, day)
+    for rank, row in enumerate(scored, 1):
+        row["core_rank"] = rank
     scoring_sec = time.time() - t1
 
-    held_codes, held = context.held_positions(conn, ctx["last_day"])
     on_rebalance = rebalance.should_rebalance(calendar, day)
     ranked = [r["code"] for r in scored]
-    last_decision = core_decisions.decision_at(conn, ctx["last_day"])
-    # 防御活跃时 core 不得持有防御候选池：节点先剔除再走缓冲带；
-    # 周中触发日（上一交易日无风险）收盘强换池内持仓，与正式回填同一规则。
-    defense_excluded = _defense_excluded(conn, day, last_decision)
     risk_prev = conn.execute(
         "SELECT risk_condition FROM fact_macro_daily WHERE signal_date=?", (ctx["last_day"],)
     ).fetchone()

@@ -105,9 +105,11 @@ def _pool_basket(codes: set[str], pool: set[str]):
     return fn
 
 
-def _ranked(conn, day: str, end: str) -> list[dict]:
+def _ranked(conn, day: str, end: str, exclude: set[str] | None = None) -> list[dict]:
     ctx = core_data.load_context(conn, day, load_end=end)
-    return core_data.score_signal(ctx, day, features.DEFAULT_MIN_AUM_YI, shares_before=True)
+    return core_data.score_signal(
+        ctx, day, features.DEFAULT_MIN_AUM_YI, shares_before=True, exclude=exclude
+    )
 
 
 def _first_scored_index(conn, days: list[str]) -> int:
@@ -155,8 +157,10 @@ def test_trigger_day_sells_overlap_and_fills_next_ranked() -> None:
     assert len(target) == core.HOLD_TOP
     assert victim not in target
 
-    ranked_trigger = [row["code"] for row in _ranked(conn, trigger, days[-1])]
-    replacement = next(code for code in ranked_trigger if code not in held and code != victim)
+    ranked_trigger = [
+        row["code"] for row in _ranked(conn, trigger, days[-1], exclude={victim})
+    ]
+    replacement = next(code for code in ranked_trigger if code not in held)
     assert replacement in target
     assert target == set(held) - {victim} | {replacement}
     assert detail["counts"] == {"hold": core.HOLD_TOP - 1, "buy": 1, "sell": 1}
@@ -352,6 +356,24 @@ def test_node_excludes_whole_pool_not_just_basket() -> None:
     assert data["excluded"] == sorted(pool)
     assert not ({pick["code"] for pick in data["holdings"]} & pool)
     assert len(data["holdings"]) == core.HOLD_TOP
+    by_code = {
+        pick["code"]: pick
+        for pick in data["holdings"] + data["ranked"]
+        if pick["action"] != "sell"
+    }
+    ranks = sorted(pick["core_rank"] for pick in by_code.values())
+    assert ranks == list(range(1, len(ranks) + 1))
+
+
+def test_rank_after_exclusion_is_contiguous() -> None:
+    rows = [
+        {"code": "A", "core_rank": 1, "core_score": 0.9},
+        {"code": "B", "core_rank": 2, "core_score": 0.8},
+        {"code": "C", "core_rank": 3, "core_score": 0.7},
+    ]
+    filtered = core_backfill._rank_after_exclusion(rows, {"B"})
+    assert [row["code"] for row in filtered] == ["A", "C"]
+    assert [row["core_rank"] for row in filtered] == [1, 2]
 
 
 def test_trigger_day_excludes_pool_outside_basket() -> None:

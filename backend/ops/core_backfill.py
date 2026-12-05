@@ -28,7 +28,7 @@ from services.scoring.core import rebalance
 from services.scoring.core import score as core
 from services.scoring.core import store as core_store
 
-RULE_VERSION = "core8-t1-excl-v2"
+RULE_VERSION = "core8-t1-excl-v3"
 KEEP_TOP = 20  # 页面展示前 20; 持仓即使排名掉队也强制保留
 
 ProgressFn = Callable[[int, int, str], None]
@@ -55,6 +55,17 @@ def _row(
     }
 
 
+def _rank_after_exclusion(
+    scored: list[dict[str, Any]],
+    banned: set[str],
+) -> list[dict[str, Any]]:
+    """防御活跃时先剔除防御排名，再对剩余候选重新编号；分数保持同一套六因子口径。"""
+    rows = [{**row} for row in scored if row["code"] not in banned]
+    for rank, row in enumerate(rows, 1):
+        row["core_rank"] = rank
+    return rows
+
+
 def _picks(
     scored: list[dict[str, Any]],
     target: list[str],
@@ -62,25 +73,34 @@ def _picks(
     pre_rank: dict[str, int] | None = None,
     rebought: set[str] | None = None,
     excluded: set[str] | None = None,
+    details: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """持仓(hold/buy) + 本次卖出(sell) + 评分前 20(rank, 已列的跳过)。
 
+    `scored` 是剔除防御排名后的连续排名；`details` 可传全量评分，用于给被剔除的
+    旧持仓补 sell 行（否则它们不在 ranked 里，卖出记录会丢）。
     `excluded` 是防御候选池：卖出/排名行打标，页面据此提示“不可买入”。
     """
-    details = {r["code"]: r for r in scored}
+    ranked_details = {r["code"]: r for r in scored}
+    all_details = ranked_details | {r["code"]: r for r in (details or [])}
     pre = pre_rank or {}
     back = rebought or set()
     banned = excluded or set()
     target_set, prev_set = set(target), set(held_prev)
     picks = [
-        _row(details[c], True, "hold" if c in prev_set and c not in back else "buy", pre.get(c))
+        _row(
+            ranked_details.get(c) or all_details[c],
+            True,
+            "hold" if c in prev_set and c not in back else "buy",
+            pre.get(c),
+        )
         for c in target
-        if c in details
+        if c in ranked_details or c in all_details
     ]
     picks += [
-        _row(details[c], False, "sell", pre.get(c), excluded=c in banned)
+        _row(all_details[c], False, "sell", pre.get(c), excluded=c in banned)
         for c in held_prev
-        if c not in target_set and c in details
+        if c not in target_set and c in all_details
     ]
     listed = target_set | prev_set
     picks += [
@@ -151,6 +171,7 @@ def _write_node(
     target: list[str],
     excluded: list[str],
     min_aum: float,
+    details: list[dict[str, Any]] | None = None,
 ) -> None:
     pre = {r["code"]: r["core_rank"] for r in scored}
     core_store.replace_node(
@@ -167,7 +188,7 @@ def _write_node(
             "excluded": excluded,
             "exclusion_basis": "defense_candidates" if excluded else None,
         },
-        _picks(scored, target, held, pre, excluded=set(excluded)),
+        _picks(scored, target, held, pre, excluded=set(excluded), details=details),
     )
 
 
@@ -183,6 +204,7 @@ def _write_override(
     candidates: list[str],
     excluded: list[str],
     min_aum: float,
+    details: list[dict[str, Any]] | None = None,
 ) -> bool:
     effective = _next_day(calendar, trigger)
     if not effective:
@@ -204,7 +226,7 @@ def _write_override(
             "rule_version": RULE_VERSION,
             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         },
-        _picks(scored, target, held, pre, excluded=set(candidates)),
+        _picks(scored, target, held, pre, excluded=set(candidates), details=details),
     )
     return True
 
@@ -257,7 +279,10 @@ def rebuild(
         is_node = decision_day in node_set
         record = records.get(decision_day)
         defense_codes = defense_plan.exclusion_codes(record) if record else set()
-        scored = core_data.score_signal(ctx, decision_day, min_aum, shares_before=True)
+        full_scored = core_data.score_signal(ctx, decision_day, min_aum, shares_before=True)
+        scored = core_data.score_signal(
+            ctx, decision_day, min_aum, shares_before=True, exclude=defense_codes
+        )
         if not scored:
             # 交易日历含未来日期, 尾部还没有行情: 不落空决策, 持仓延续。
             continue
@@ -266,7 +291,10 @@ def rebuild(
         if is_node:
             target, excluded = _node_target(held, ranked, defense_codes)
             if decision_day >= start:
-                _write_node(conn, decision_day, next_node, scored, held, target, excluded, min_aum)
+                _write_node(
+                    conn, decision_day, next_node, scored, held, target, excluded, min_aum,
+                    details=full_scored,
+                )
                 written.append(decision_day)
                 if on_progress:
                     on_progress(
@@ -289,6 +317,7 @@ def rebuild(
                 sorted(defense_codes),
                 overlap,
                 min_aum,
+                details=full_scored,
             ):
                 overrides.append(decision_day)
                 if on_progress:
@@ -383,14 +412,20 @@ def rebuild_node(
     core_store.ensure_schema(conn)
     calendar = features.trading_days(conn)
     ctx = core_data.load_context(conn, signal)
-    scored = core_data.score_signal(ctx, signal, min_aum, shares_before=True)
-    if not scored:
-        return {"signal_date": signal, "written": False, "reason": "节点日无评分"}
     held_prev = [p["code"] for p in core_decisions.holdings_before(conn, signal)]
     basket, result = defense_plan.basket_at(conn, signal, basket_fn)
     defense_codes = defense_plan.candidate_codes(result) or defense_plan.equity_codes(basket)
+    full_scored = core_data.score_signal(ctx, signal, min_aum, shares_before=True)
+    scored = core_data.score_signal(
+        ctx, signal, min_aum, shares_before=True, exclude=defense_codes
+    )
+    if not scored:
+        return {"signal_date": signal, "written": False, "reason": "节点日无评分"}
     target, excluded = _node_target(held_prev, [r["code"] for r in scored], defense_codes)
-    _write_node(conn, signal, _next_node(calendar, signal), scored, held_prev, target, excluded, min_aum)
+    _write_node(
+        conn, signal, _next_node(calendar, signal), scored, held_prev, target, excluded, min_aum,
+        details=full_scored,
+    )
     return {
         "signal_date": signal,
         "written": True,

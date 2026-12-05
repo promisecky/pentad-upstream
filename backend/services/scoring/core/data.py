@@ -50,6 +50,7 @@ def score_signal(
     signal: str,
     min_aum: float = features.DEFAULT_MIN_AUM_YI,
     shares_before: bool = False,
+    exclude: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """切片 → 特征 → 候选池 → core8 评分, 返回按分降序的行(含 core_rank)。
 
@@ -70,6 +71,8 @@ def score_signal(
     bench_map = {b["date"]: b["close"] for b in bench[max(0, b_idx - features.HISTORY_DAYS) : b_idx]}
     rows = features.build_features(signal, ctx["meta"], daily, shares, bench_map)
     candidates = features.select_candidates(rows, min_aum)
+    if exclude:
+        candidates = [row for row in candidates if row["code"] not in exclude]
     return core.score_rows(candidates, daily, shares, ctx["provider"], signal)
 
 
