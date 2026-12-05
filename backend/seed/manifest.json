@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-24 19:32:40",
-  "cutoff": "2026-11-24",
-  "derived_cutoff": "2026-11-24",
+  "generated_at": "2026-12-06 01:14:09",
+  "cutoff": "2026-12-04",
+  "derived_cutoff": "2026-12-04",
   "tables": {
     "etfs": {
       "rows": 1886,
@@ -23,7 +23,7 @@
       "file": "trade_calendar.csv.gz"
     },
     "etf_daily": {
-      "rows": 1549808,
+      "rows": 1563529,
       "columns": [
         "date",
         "code",
@@ -36,7 +36,7 @@
       "file": "etf_daily.csv.gz"
     },
     "etf_shares": {
-      "rows": 1516577,
+      "rows": 1531824,
       "columns": [
         "date",
         "code",
@@ -65,7 +65,7 @@
       "file": "indices.csv.gz"
     },
     "index_daily": {
-      "rows": 54682,
+      "rows": 54772,
       "columns": [
         "date",
         "code",
@@ -81,7 +81,7 @@
       "file": "index_daily.csv.gz"
     },
     "fitted_core_summary": {
-      "rows": 577,
+      "rows": 579,
       "columns": [
         "signal_date",
         "next_rebalance",
@@ -89,12 +89,14 @@
         "rule_version",
         "scored",
         "min_aum_yi",
-        "complete"
+        "complete",
+        "excluded_json",
+        "exclusion_basis"
       ],
       "file": "fitted_core_summary.csv.gz"
     },
     "fitted_core_pick": {
-      "rows": 11978,
+      "rows": 11045,
       "columns": [
         "signal_date",
         "code",
@@ -104,12 +106,13 @@
         "held",
         "action",
         "factors_json",
-        "pre_rank"
+        "pre_rank",
+        "excluded"
       ],
       "file": "fitted_core_pick.csv.gz"
     },
     "fitted_daily_summary": {
-      "rows": 2889,
+      "rows": 2897,
       "columns": [
         "signal_date",
         "next_signal",
@@ -136,7 +139,7 @@
       "file": "fitted_daily_summary.csv.gz"
     },
     "fitted_daily_pick": {
-      "rows": 42877,
+      "rows": 41494,
       "columns": [
         "signal_date",
         "bucket",
