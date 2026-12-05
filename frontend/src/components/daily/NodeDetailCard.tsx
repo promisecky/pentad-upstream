@@ -131,32 +131,57 @@ const holdingColumns: ColumnsType<DailyNodePick> = [
   { title: '动作', width: 104, render: (_, row) => <ActionTag action={row.action} /> },
 ];
 
-const rankedColumns: ColumnsType<DailyNodePick> = [
-  {
-    title: '节点排名',
-    width: 88,
-    render: (_, row) => <Tag color={row.core_rank <= 5 ? 'gold' : 'default'}>{row.core_rank}</Tag>,
-  },
-  { title: '期末排名', width: 96, render: (_, row) => rankEndTag(row) },
-  { title: '变化', width: 82, render: (_, row) => rankDelta(row) },
-  codeColumn<DailyNodePick>(90),
-  nameColumn<DailyNodePick>(),
-  { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
-  { title: '策略分', width: 92, align: 'right', render: (_, row) => fmtNum(row.core_score) },
-  {
-    title: '区间收益',
-    width: 100,
-    align: 'right',
-    render: (_, row) => (
-      <span style={{ color: returnColor(row.period_return) }}>{fmtSignedPct(row.period_return)}</span>
-    ),
-  },
-  { title: '动作', width: 104, render: (_, row) => (row.action === 'rank' ? '—' : <ActionTag action={row.action} />) },
-];
+function rankedColumns(signalDate: string): ColumnsType<DailyNodePick> {
+  return [
+    codeColumn<DailyNodePick>(90),
+    nameColumn<DailyNodePick>(),
+    { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
+    {
+      title: '节点排名',
+      width: 88,
+      render: (_, row) => <Tag color={row.core_rank <= 5 ? 'gold' : 'default'}>{row.core_rank}</Tag>,
+    },
+    { title: '期末排名', width: 96, render: (_, row) => rankEndTag(row) },
+    { title: '变化', width: 82, render: (_, row) => rankDelta(row) },
+    { title: '策略分', width: 92, align: 'right', render: (_, row) => fmtNum(row.core_score) },
+    {
+      title: '节点收盘',
+      width: 112,
+      align: 'right',
+      render: (_, row) => (
+        <div>
+          <div>{fmtNum(row.price, 3)}</div>
+          <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{signalDate}</div>
+        </div>
+      ),
+    },
+    {
+      title: '期末收盘',
+      width: 112,
+      align: 'right',
+      render: (_, row) => (
+        <div>
+          <div>{fmtNum(row.end_price, 3)}</div>
+          <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.end_date ?? '—'}</div>
+        </div>
+      ),
+    },
+    {
+      title: '区间收益',
+      width: 100,
+      align: 'right',
+      render: (_, row) => (
+        <span style={{ color: returnColor(row.period_return) }}>{fmtSignedPct(row.period_return)}</span>
+      ),
+    },
+    { title: '动作', width: 104, render: (_, row) => (row.action === 'rank' ? '—' : <ActionTag action={row.action} />) },
+  ];
+}
 
 export default function NodeDetailCard({ detail, loading, error, segmentEnd }: Props) {
   // 同一时间只展开一个标的; 行点击与行首箭头共用这一份状态。
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [rankedExpanded, setRankedExpanded] = useState<string | null>(null);
   if (error) {
     return <Alert type="error" showIcon message="节点明细加载失败" description={String(error)} />;
   }
@@ -240,11 +265,35 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
         <Table<DailyNodePick>
           size="small"
           rowKey="code"
-          columns={rankedColumns}
+          columns={rankedColumns(detail.signal_date)}
           dataSource={detail.ranked}
           pagination={{ defaultPageSize: 5, pageSizeOptions: [5, 10, 20], showSizeChanger: true, size: 'small' }}
-          scroll={{ x: 1000 }}
-          onRow={(row) => ({ style: { background: held.has(row.code) ? 'var(--pentad-held-bg)' : undefined } })}
+          scroll={{ x: 1120 }}
+          rowClassName={(row) => (row.code === rankedExpanded ? 'daily-row-active' : '')}
+          onRow={(row) => ({
+            onClick: () => setRankedExpanded((cur) => (cur === row.code ? null : row.code)),
+            style: { cursor: 'pointer', background: held.has(row.code) ? 'var(--pentad-held-bg)' : undefined },
+          })}
+          expandable={{
+            expandedRowKeys: rankedExpanded ? [rankedExpanded] : [],
+            onExpand: (isOpen, row) => setRankedExpanded(isOpen ? row.code : null),
+            expandedRowRender: (row) => (
+              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                <ExpandedKline
+                  code={row.code}
+                  nodeDate={detail.signal_date}
+                  entryDate={row.action === 'rank' ? null : row.entry_date}
+                  exitDate={row.action === 'rank' ? null : (segmentEnd ?? row.exit_date)}
+                />
+                <FactorBreakdown
+                  factors={row.factors}
+                  total={row.core_score}
+                  date={detail.signal_date}
+                  scored={detail.scored}
+                />
+              </Space>
+            ),
+          }}
         />
       </Space>
     </Card>

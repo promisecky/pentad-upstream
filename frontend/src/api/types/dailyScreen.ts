@@ -129,6 +129,9 @@ export interface DailyNodePick extends DailyCorePick {
   mark_date: string | null;
   /** 节点收盘→下一节点收盘的标的自身收益；未持仓的上榜标的也计算，供轮动分析。 */
   period_return: number | null;
+  /** 节点收盘价 / 区间终点收盘价；卖出补行按决策日收盘记，区间收益为 0。 */
+  end_price: number | null;
+  end_date: string | null;
   /** 节点日同口径排名（卖出补行可能为空：已不在防御剔除后的评分池）。 */
   rank_start: number | null;
   /** 下一节点排名；不在下一节点前 20/持仓/卖出名单时为空。 */

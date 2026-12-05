@@ -262,3 +262,5 @@ def test_detail_adds_nav_and_next_node_rank() -> None:
     assert by_code["159915"]["rank_end"] == 2
     assert by_code["159915"]["rank_delta"] == 1
     assert by_code["159915"]["period_return"] == pytest.approx(3.00 / 3.00 - 1)
+    assert by_code["159915"]["end_price"] == pytest.approx(3.00)
+    assert by_code["159915"]["end_date"] == DAYS[1]

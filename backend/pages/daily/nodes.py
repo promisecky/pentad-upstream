@@ -282,6 +282,8 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
         row["price"] = entry
         row["entry_price"] = entry if pick.get("held") else None
         row["next_price"] = exit_ if pick.get("held") and not ongoing else None
+        row["end_price"] = entry if sell_at else period_exit
+        row["end_date"] = signal if sell_at else mark
         row["entry_date"] = entry_date
         row["exit_date"] = exit_date
         row["return"] = ret
