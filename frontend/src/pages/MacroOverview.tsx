@@ -69,14 +69,28 @@ export default function MacroOverview() {
 
   const data = overview.data;
   const live = intraday.data;
+  const provisionalLabel = live?.provisional
+    ? `今日估算${live.quote_as_of ? ` ${live.quote_as_of.slice(11, 16)}` : ''}`
+    : null;
   const liveOption = useMemo(
     () => buildIntradayBreadthOption(live?.points ?? [], live?.threshold ?? 0.3),
     [live?.points, live?.threshold],
   );
   const start = range === 'all' ? undefined : yearsAgo(RANGE_YEARS[range]);
+  const allHistory = useMemo(() => {
+    const rows = [...(data?.history ?? [])];
+    const provisional = live?.provisional;
+    if (provisional) {
+      const index = rows.findIndex((row) => row.date === provisional.date);
+      if (index >= 0) rows[index] = provisional;
+      else rows.push(provisional);
+      rows.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    return rows;
+  }, [data?.history, live?.provisional]);
   const history = useMemo(
-    () => (data?.history ?? []).filter((row) => !start || row.date >= start),
-    [data?.history, start],
+    () => allHistory.filter((row) => !start || row.date >= start),
+    [allHistory, start],
   );
   const klineOption = useMemo(() => buildKlineOption(history), [history]);
   const breadthOption = useMemo(() => buildBreadthOption(history), [history]);
@@ -86,7 +100,7 @@ export default function MacroOverview() {
   );
   const upDownOption = useMemo(() => buildUpDownOption(upDownHistory), [upDownHistory]);
   const regimeOption = useMemo(() => buildRegimeOption(history, isMobile), [history, isMobile]);
-  const latestRow = data?.history?.length ? data.history[data.history.length - 1] : null;
+  const latestRow = allHistory.length ? allHistory[allHistory.length - 1] : null;
   const currentRegime = macroRegime(latestRow);
   const currentRegimeMeta = currentRegime ? MACRO_REGIMES[currentRegime] : null;
   const chartRefs = useRef<Record<ChartKey, ECharts | null>>({ kline: null, breadth: null, regime: null });
@@ -483,9 +497,12 @@ export default function MacroOverview() {
         size="small"
         title="沪深300 · K线 / MA250"
         extra={
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            红涨绿跌 · 背景淡绿=MA250 上方（安全） / 淡红=下方（危险）
-          </Typography.Text>
+          <Space size={8} wrap>
+            {provisionalLabel && <Tag color="processing">{provisionalLabel}</Tag>}
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              红涨绿跌 · 背景淡绿=MA250 上方（安全） / 淡红=下方（危险）
+            </Typography.Text>
+          </Space>
         }
       >
         {history.length > 0 ? (
@@ -504,9 +521,12 @@ export default function MacroOverview() {
         size="small"
         title="breadth60 · 市场宽度"
         extra={
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            收盘价高于自身 MA60 的权益 ETF 占比 · 虚线 30%
-          </Typography.Text>
+          <Space size={8} wrap>
+            {provisionalLabel && <Tag color="processing">{provisionalLabel}</Tag>}
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              收盘价高于自身 MA60 的权益 ETF 占比 · 虚线 30%
+            </Typography.Text>
+          </Space>
         }
       >
         {history.length > 0 ? (
@@ -537,6 +557,7 @@ export default function MacroOverview() {
               ]}
               onChange={(value) => setUpDownRange(value as '20' | '60' | '120' | 'all')}
             />
+            {provisionalLabel && <Tag color="processing">{provisionalLabel}</Tag>}
             <Tag color="red">上涨 {fmtPct(breadth.ret1_up_ratio, 1)}</Tag>
             <Tag color="green">下跌 {fmtPct(breadth.ret1_down_ratio, 1)}</Tag>
           </Space>
@@ -564,6 +585,7 @@ export default function MacroOverview() {
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               MA250 偏离（左轴）× breadth60（右轴）
             </Typography.Text>
+            {provisionalLabel && <Tag color="processing">{provisionalLabel}</Tag>}
             {currentRegimeMeta && <Tag color={currentRegimeMeta.color}>{currentRegimeMeta.label}</Tag>}
           </Space>
         }

@@ -121,3 +121,45 @@ def test_live_summary_omits_points(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert data["up"] == 1
     assert "points" not in data
+
+
+def test_provisional_row_merges_intraday_points_without_writing_facts() -> None:
+    history = [
+        {"date": f"2025-01-{i:02d}", "close": 4000.0, "ma250": 4000.0}
+        for i in range(1, 2)
+    ] * 249
+    # 上面的日期会重复；这里只需要最近 249 个 close，日期不参与计算。
+    history = [{"date": f"2025-{(i // 28) + 1:02d}-{(i % 28) + 1:02d}", "close": 4000.0} for i in range(249)]
+    live = {
+        "trade_date": "2026-12-05",
+        "points": [
+            {"hs300_price": 4010.0},
+            {"hs300_price": 4030.0},
+            {"hs300_price": 3990.0},
+        ],
+        "hs300": {"price": 3990.0},
+        "breadth60": 0.28,
+        "threshold": 0.30,
+        "valid": 10,
+        "up": 4,
+        "down": 5,
+        "flat": 1,
+        "median_pct": -0.001,
+    }
+
+    row = router._provisional_row(history, live)
+
+    assert row is not None
+    assert row["intraday"] is True
+    assert row["open"] == 4010.0
+    assert row["high"] == 4030.0
+    assert row["low"] == 3990.0
+    assert row["close"] == 3990.0
+    assert row["ma250"] == pytest.approx((249 * 4000 + 3990) / 250, abs=0.001)
+    assert row["breadth60"] == 0.28
+    assert row["risk"] is True
+    assert row["ret1_valid"] == 10
+    assert row["ret1_up_ratio"] == 0.4
+    assert row["ret1_down_ratio"] == 0.5
+    assert row["ret1_flat_ratio"] == 0.1
+    assert router._provisional_row(history, {**live, "points": []}) is None

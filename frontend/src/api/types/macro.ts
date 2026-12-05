@@ -19,6 +19,8 @@ export interface MacroHistoryPoint {
   ret1_down_ratio: number | null;
   ret1_flat_ratio: number | null;
   median_ret1: number | null;
+  /** 盘中临时日线：仅用于把今日最新值画进历史图，不是收盘事实。 */
+  intraday?: boolean;
 }
 
 export interface MacroBreadthEtf {
@@ -117,5 +119,7 @@ export interface MacroIntraday {
   flat: number;
   median_pct: number | null;
   hs300: { price: number | null; pct: number | null } | null;
+  /** 今日盘中合成的临时日线；非交易/无采样时为 null。 */
+  provisional?: MacroHistoryPoint | null;
   points: MacroIntradayPoint[];
 }

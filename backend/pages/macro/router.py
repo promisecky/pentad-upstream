@@ -72,6 +72,60 @@ def _history(conn: Any) -> list[dict[str, Any]]:
     return out
 
 
+
+
+def _provisional_row(history: list[dict[str, Any]], live: dict[str, Any]) -> dict[str, Any] | None:
+    """把今日盘中估算合成为历史序列的最后一行（仅用于图表，不写事实表）。"""
+    trade_date = live.get("trade_date")
+    points = live.get("points") or []
+    hs = live.get("hs300") or {}
+    current = hs.get("price")
+    if not trade_date or not points or current is None:
+        return None
+    prices = [float(point["hs300_price"]) for point in points if point.get("hs300_price") is not None]
+    if not prices:
+        prices = [float(current)]
+    prior = [row for row in history if str(row.get("date")) < str(trade_date)]
+    closes = [float(row["close"]) for row in prior if row.get("close") is not None]
+    ma250 = (
+        round((sum(closes[-249:]) + float(current)) / 250, 4)
+        if len(closes) >= 249
+        else (prior[-1].get("ma250") if prior else None)
+    )
+    breadth = live.get("breadth60")
+    threshold = float(live.get("threshold") or 0.3)
+    risk = bool(
+        breadth is not None
+        and ma250 is not None
+        and float(breadth) < threshold
+        and float(current) < float(ma250)
+    )
+    valid = int(live.get("valid") or 0)
+    up = int(live.get("up") or 0)
+    down = int(live.get("down") or 0)
+    flat = int(live.get("flat") or 0)
+    return {
+        "date": str(trade_date),
+        "open": round(prices[0], 4),
+        "high": round(max(prices), 4),
+        "low": round(min(prices), 4),
+        "close": round(float(current), 4),
+        "ma250": ma250,
+        "breadth60": breadth,
+        "threshold": threshold,
+        "risk": risk,
+        "ret1_valid": valid,
+        "ret1_up": up,
+        "ret1_down": down,
+        "ret1_flat": flat,
+        "ret1_up_ratio": round(up / valid, 6) if valid else None,
+        "ret1_down_ratio": round(down / valid, 6) if valid else None,
+        "ret1_flat_ratio": round(flat / valid, 6) if valid else None,
+        "median_ret1": live.get("median_pct"),
+        "intraday": True,
+    }
+
+
 def _snapshot(conn: Any, macro: dict[str, Any]) -> dict[str, Any]:
     as_of = str(macro["signal_date"])[:10]
     snapshot = macro_snapshot.load_snapshot(conn, as_of, macro)
@@ -87,8 +141,11 @@ def _snapshot(conn: Any, macro: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/live")
 def live() -> dict[str, Any]:
-    """今日实时广度：盘中每 15 秒采样；返回当前值、涨跌家数和今日序列。"""
-    return macro_intraday.snapshot(get_conn())
+    """今日实时广度：盘中每 15 秒采样；返回当前值、今日序列和图表用的临时日线。"""
+    conn = get_conn()
+    snapshot = macro_intraday.snapshot(conn)
+    snapshot["provisional"] = _provisional_row(_history(conn), snapshot)
+    return snapshot
 
 
 @router.get("/live/summary")

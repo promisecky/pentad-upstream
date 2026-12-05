@@ -102,7 +102,7 @@ def test_snapshot_returns_last_point_outside_sampling_window(monkeypatch) -> Non
 
 def test_live_endpoint_delegates_to_service(monkeypatch) -> None:
     monkeypatch.setattr(router.macro_intraday, "snapshot", lambda conn: {"trade_date": "2026-11-23"})
-    assert router.live() == {"trade_date": "2026-11-23"}
+    assert router.live() == {"trade_date": "2026-11-23", "provisional": None}
 
 
 def test_materialize_then_load_snapshot() -> None:
