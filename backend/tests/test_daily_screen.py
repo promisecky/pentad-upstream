@@ -123,6 +123,7 @@ def test_funnel_counts_each_stage() -> None:
         "history": 4,
         "shares": 3,
         "aum": 2,
+        "liquidity": 2,
         "core_pool": 2,
         "core_hold": 1,
     }
@@ -197,3 +198,16 @@ def test_non_trading_day_raises() -> None:
 
     with pytest.raises(ValueError):
         rank.build(conn, "2024-01-06")
+
+
+def test_core_candidate_requires_latest_liquidity() -> None:
+    """core 与防御共用 0.5 亿最低成交额；516130 这类低流动性标的不再进 core 池。"""
+    base = {
+        "fund_type": features.DOMESTIC_EQUITY,
+        "aum_yi": 11.0,
+        "name": "消费龙头ETF华宝",
+        "amount_yi": 0.095,
+    }
+    assert features.is_candidate(base) is False
+    assert features.is_candidate({**base, "amount_yi": 0.901}) is True
+    assert features.is_candidate(base, min_amount_yi=0.0) is True

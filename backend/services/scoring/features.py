@@ -55,17 +55,32 @@ def equity_a_share_codes(meta: dict[str, dict[str, Any]]) -> set[str]:
     }
 
 
-def is_candidate(row: dict[str, Any], min_aum: float = DEFAULT_MIN_AUM_YI) -> bool:
-    """是否进入评分池: 指数型-股票、A 股底层、规模达标; 三条缺一不可。"""
-    return row["fund_type"] == DOMESTIC_EQUITY and (row["aum_yi"] or 0) >= min_aum and is_a_share(row.get("name"))
+def is_candidate(
+    row: dict[str, Any],
+    min_aum: float = DEFAULT_MIN_AUM_YI,
+    min_amount_yi: float | None = profile.LIQUIDITY_MIN_AMOUNT_YI,
+) -> bool:
+    """是否进入 core 评分池: 指数型-股票、A 股底层、规模/成交额达标；缺一不可。
+
+    min_amount_yi=None 关闭流动性检查, 仅用于回填已持有标的的卖出明细。
+    """
+    amount = row.get("amount_yi")
+    liquid = min_amount_yi is None or (amount is not None and float(amount) >= min_amount_yi)
+    return (
+        row["fund_type"] == DOMESTIC_EQUITY
+        and (row["aum_yi"] or 0) >= min_aum
+        and liquid
+        and is_a_share(row.get("name"))
+    )
 
 
 def select_candidates(
     rows: list[dict[str, Any]],
     min_aum: float = DEFAULT_MIN_AUM_YI,
+    min_amount_yi: float | None = profile.LIQUIDITY_MIN_AMOUNT_YI,
 ) -> list[dict[str, Any]]:
     """从特征行里挑出评分池; records/screen/live/core 四处必须同口径。"""
-    return [row for row in rows if is_candidate(row, min_aum)]
+    return [row for row in rows if is_candidate(row, min_aum, min_amount_yi)]
 
 
 def _load_by_code(conn: sqlite3.Connection, sql: str, start: str, end: str) -> dict[str, list[dict[str, Any]]]:

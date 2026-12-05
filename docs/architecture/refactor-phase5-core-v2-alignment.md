@@ -43,3 +43,15 @@ v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily
 - 生产此前已经在用 v2 全排名排除；本次把 v3「剔除后重算排名」同步到生产并重建。
 - 三策略 NAV 现在都来自账本；Backtest/Compare 的旧 attribution 曲线不再作为官方输出，仅保留历史审计。
 - 生产仍有大量未合并 WIP（calendar、defense_live 等）；本次只合入 core v3 排名/排除 + 账本 NAV，不做全量 WIP 覆盖。
+
+## 5. v4：core 流动性门槛
+
+用户决定：防御已经用最新成交额 0.5 亿硬门槛剔除弱流动性标的，core 没有理由再把同类标的纳入候选。因此 core 候选池与防御共用同一门槛（`profile.LIQUIDITY_MIN_AMOUNT_YI = 0.5`，按信号日最新一根 `amount_yi`）：
+
+- `features.is_candidate/select_candidates` 增加 `min_amount_yi`，默认 0.5 亿；`None` 表示关闭流动性检查。
+- `core_data.score_signal(..., min_amount_yi=...)` 透传；正式评分默认 0.5 亿。
+- `ops/core_backfill.py` 的 `full_scored`（只用于给旧持仓补卖出明细）传 `min_amount_yi=None`，保证跌破门槛的旧持仓仍写出 sell 行；正式 `scored`/目标仍走 0.5 亿门槛。
+- `RULE_VERSION = core8-t1-excl-v4`；screen `PAYLOAD_VERSION=9`，漏斗新增 `liquidity` 一级。
+- 回归测试：`test_core_candidate_requires_latest_liquidity`、`test_node_keeps_sell_row_when_holding_drops_below_liquidity`。
+
+本地 2026-12-03 重建：评分池 202 只；旧目标 `560150/510800/563700/515650/159355` 当日最新成交额均 <0.5 亿（0.038/0.019/0.019/0.314/0.101），新目标为 `159582/561980/159516/562590/159558`。这是一次会改变历史 core 选股与回测的策略口径变更，生产必须在影子库全量重算后只导入派生表。

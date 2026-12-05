@@ -280,3 +280,29 @@ def test_node_target_is_stable_when_signal_day_shares_change() -> None:
         conn.execute("UPDATE etf_shares SET shares_yi = shares_yi * 10 WHERE date = ?", (node,))
     core_backfill.rebuild_node(conn, node)
     assert [p["code"] for p in core_store.get_node(conn, node)["holdings"]] == before
+
+
+def test_node_keeps_sell_row_when_holding_drops_below_liquidity() -> None:
+    """旧持仓跌破 0.5 亿后不再进评分池，节点仍必须写出卖出记录。"""
+    conn = get_conn()
+    _seed_days(conn)
+    core_backfill.rebuild(conn)
+    nodes = core_store.list_nodes(conn)
+    first, second = nodes[0]["signal_date"], nodes[1]["signal_date"]
+    first_data = core_store.get_node(conn, first)
+    assert first_data is not None
+    victim = first_data["holdings"][0]["code"]
+
+    with conn:
+        conn.execute(
+            "UPDATE etf_daily SET volume = 1000 WHERE code = ? AND date >= ?",
+            (victim, second),
+        )
+    core_backfill.rebuild(conn)
+
+    data = core_store.get_node(conn, second)
+    assert data is not None
+    assert victim not in {pick["code"] for pick in data["holdings"]}
+    assert [(pick["code"], pick["action"]) for pick in data["sells"] if pick["code"] == victim] == [
+        (victim, "sell")
+    ]

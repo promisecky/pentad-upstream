@@ -20,7 +20,7 @@ export interface DailyScreenRow {
   name: string | null;
   fund_type: string | null;
   theme: string | null;
-  /** 该标的最深到达的一级: non_equity/hk/no_bar/short_history/bad_data/no_shares/small_aum/core_pool/core_hold */
+  /** 该标的最深到达的一级: non_equity/hk/no_bar/short_history/bad_data/no_shares/small_aum/low_liquidity/core_pool/core_hold */
   stage: string;
   stage_text: string;
   last_bar: string | null;

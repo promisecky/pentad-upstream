@@ -32,7 +32,7 @@ from services.scoring.reason.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 8  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 9  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -42,6 +42,7 @@ FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("history", "历史 ≥62 根", "≥62 根日 K，且近 61 日收盘、近 20 日成交量有效"),
     ("shares", "有份额可算规模", "库内有 ≤ 信号日的份额；规模 = 收盘价 × 份额"),
     ("aum", "规模 ≥2 亿", "aum_yi ≥ min_aum（默认 2 亿）"),
+    ("liquidity", "成交额 ≥0.5 亿", "最新成交额 amount_yi ≥ 0.5 亿；与防御流动性门槛一致"),
     ("core_pool", "策略评分池", "6 因子截面秩评分：深回撤/超跌/长动量为正，份额拥挤/放量为负"),
     ("core_hold", "缓冲带持仓", "每 5 个交易日调仓；前 5 名 + 已持有且排名≤15 继续持有"),
 )
@@ -58,6 +59,7 @@ STAGE_TEXT: dict[str, str] = {
     "bad_data": "数据异常（零价/零量）",
     "no_shares": "无份额数据",
     "small_aum": "规模不足 2 亿",
+    "low_liquidity": "最新成交额不足 0.5 亿",
     "core_pool": "策略评分池·未持有",
     "core_hold": "缓冲带持仓",
 }
@@ -128,6 +130,7 @@ def _stage_key(
     signal: str,
     scored_codes: set[str],
     held_codes: set[str],
+    aum_codes: set[str],
 ) -> str:
     """该 ETF 在漏斗中到达的最深一级。"""
     if meta.get("fund_type") != features.DOMESTIC_EQUITY:
@@ -140,8 +143,10 @@ def _stage_key(
         return "short_history" if len(bars) < features.MIN_BARS else "bad_data"
     if row["aum_yi"] is None:
         return "no_shares"
-    if code not in scored_codes:
+    if code not in aum_codes:
         return "small_aum"
+    if code not in scored_codes:
+        return "low_liquidity"
     return "core_hold" if code in held_codes else "core_pool"
 
 
@@ -250,6 +255,8 @@ def build(
     scope_rows = [r for r in all_rows if r["code"] in scope]
     shares_rows = [r for r in scope_rows if r["aum_yi"] is not None]
 
+    aum_rows = features.select_candidates(all_rows, min_aum, min_amount_yi=None)
+    aum_codes = {r["code"] for r in aum_rows}
     candidates = features.select_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
@@ -267,7 +274,8 @@ def build(
         "with_bar": len(with_bar),
         "history": len(scope_rows),
         "shares": len(shares_rows),
-        "aum": len(candidates),
+        "aum": len(aum_rows),
+        "liquidity": len(candidates),
         "core_pool": len(candidates),
         "core_hold": len(held_codes & {r["code"] for r in candidates}),
     }
@@ -278,7 +286,7 @@ def build(
     for code, m in meta.items():
         bars = ctx["daily_all"].get(code)
         row = feature_by_code.get(code)
-        stage = _stage_key(m, bars, row, code, signal, scored_codes, held_codes)
+        stage = _stage_key(m, bars, row, code, signal, scored_codes, held_codes, aum_codes)
         rows.append(_row(code, m, bars, row, stage, ranks.get(code), core8.get(code), node_closes.get(code)))
     rows.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0, r["code"]))
 
