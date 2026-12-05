@@ -4,7 +4,7 @@
 
 生产与本地原始策略不一致，不是生产数据更充分，而是生产运行未合并的 `core8-t1-excl-v3`，本地 main 仍是 `core8-t1-v1`。用户确认以生产防御排除口径为准，并在本地升级为 `core8-t1-excl-v3`：防御排名先算，core 候选先剔除防御排名，再在剩余池重算六因子截面分/排名。
 
-v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily` / `defense.build_at().ranking`，不含国债），不是防御策略实际持有的 3 只权益。生产 `2026-12-03`：
+v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily` / `defense.build_at().ranking`，不含国债），不是防御策略实际持有的 3 只权益。v3 进一步要求：先算防御排名，再把防御 ETF 从 core 候选池剔除，**在剩余池重算六因子截面分和连续排名**，最后走 buffer15。生产 `2026-12-03`：
 
 - 防御排名 51 只；
 - `fitted_core_summary.excluded_json` 51 只；
@@ -31,7 +31,8 @@ v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily
   - 触发日强换、恢复节点不排除、T-1 份额时点纪律、幂等。
 - 全量后端：**292 passed**。
 - 本地重建后 `2026-12-03` core 目标与生产完全一致：
-  `560150 / 510800 / 563700 / 515650 / 159355`，`day_return=0.005472`。
+  `560150 / 510800 / 563700 / 515650 / 159355`，`day_return=0.005472`；v3 排名连续，159355 的节点排名由 22 → 13。
+- 生产已重建 `core8-t1-excl-v3` 并重启；screen/live 使用剩余池评分，原始排名表不再含防御 ETF。
 - 原始策略排名列表（`TodayPanel`）按 `defense_excluded` / live `excluded` 过滤：防御排名 ETF 不再出现在原始排名表；当前持仓行仍保留（即使不在评分池）。
 - 本地 `excluded_json` 50 只，生产 51 只：差异来自本地少一只 `512880` 的防御排名数据（本地 ETF 1879 vs 生产 1886），不是排除逻辑差异；刷新本地数据后应收敛。
 
@@ -39,6 +40,6 @@ v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily
 
 - v3 会改变核心分的截面基准（防御 ETF 不再参与 z-score），因此 `core8_rank`/`core_score` 与 v2 不同；目标持仓以重建结果为准。
 
-- 生产无需为此改代码：它已经在用 v2 全排名排除；本次是本地补齐。
+- 生产此前已经在用 v2 全排名排除；本次把 v3「剔除后重算排名」同步到生产并重建。
 - 三策略 NAV 现在都来自账本；Backtest/Compare 的旧 attribution 曲线不再作为官方输出，仅保留历史审计。
-- 生产仍有大量未合并 WIP（calendar、defense_live 等）；本次只合入 core v2 + 账本 NAV，不做全量 WIP 覆盖。
+- 生产仍有大量未合并 WIP（calendar、defense_live 等）；本次只合入 core v3 排名/排除 + 账本 NAV，不做全量 WIP 覆盖。
