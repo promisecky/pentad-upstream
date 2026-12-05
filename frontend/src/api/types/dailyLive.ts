@@ -62,6 +62,8 @@ export interface DailyLive {
   buffer_rank?: number;
   /** 盘中核心调仓预估：持有/卖出/买入。 */
   actions?: LiveCoreActions;
+  /** 防御排名排除集；原始排名列表据此隐藏。 */
+  defense_excluded?: string[];
   /** 上一节点持仓(当前持仓卡的右卡数据源); 收盘后由正式节点快照补位。 */
   held?: LiveHeldPick[];
   /** 服务端响应时的 unix 秒, 前端与 as_of 一起算行情新鲜度。 */
@@ -78,6 +80,8 @@ export interface DailyLiveRanking {
   as_of?: string | null;
   scored?: number;
   server_now?: number;
+  /** 防御排名排除集；原始排名列表据此隐藏。 */
+  excluded?: string[];
   rows: DailyScreenRow[];
 }
 

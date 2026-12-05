@@ -19,11 +19,12 @@ from bisect import bisect_left
 from collections import OrderedDict
 from typing import Any
 
+from ops import defense_plan
 from pages.daily.review import build as daily_build
 from services.kline import states as macd_states
 from services.scoring import features
+from services.scoring.core import decisions as core_decisions
 from services.scoring.core import score as core
-from services.scoring.core import store as core_store
 from services.scoring.descriptors import cross_section, slices, themes
 from services.scoring.reason import core8 as core_reason
 from services.scoring.reason.ranking import reason_text
@@ -31,7 +32,7 @@ from services.scoring.reason.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 6  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 7  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -189,22 +190,29 @@ def _row(
 def _node_context(
     conn: sqlite3.Connection,
     signal: str,
-) -> tuple[str | None, set[str], dict[str, float]]:
-    """当日有效的换仓节点: (节点日, 持仓代码, 节点日收盘价)。
+) -> tuple[str | None, set[str], dict[str, float], list[str]]:
+    """当日有效的 core 决策: (决策日, 持仓代码, 决策日收盘价, 防御池排除)。
 
-    间隔期内沿用上一节点; 今日「节点涨跌」统一以节点日收盘为基准
-    (持有=本轮周期收益, 未持有=若节点买入至今)。
+    间隔期内沿用上一决策; 防御强换日也按新持仓标记, 今日「节点涨跌」以决策日收盘为基准。
     """
-    node = core_store.node_at(conn, signal)
-    if not node:
-        return None, set(), {}
-    holdings = (core_store.get_node(conn, node) or {}).get("holdings", [])
+    decision = core_decisions.decision_at(conn, signal)
+    if not decision:
+        return None, set(), {}, []
+    node = decision["date"]
+    holdings = decision["holdings"]
     closes = {
         row["code"]: row["close"]
         for row in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
         if row["close"] is not None
     }
-    return node, {pick["code"] for pick in holdings}, closes
+    # 排除集 = 当日防御候选池；v1 旧决策没有该字段，退回权益篮子/已卖重叠名单。
+    candidates = [str(code) for code in (decision.get("defense_candidates") or [])]
+    if not candidates:
+        candidates = sorted(defense_plan.equity_codes(decision.get("defense_basket") or {}))
+    if not candidates:
+        candidates = [str(code) for code in (decision.get("excluded") or [])]
+    excluded = sorted(set(candidates) - {defense_plan.TREASURY})
+    return node, {pick["code"] for pick in holdings}, closes, excluded
 
 
 def build(
@@ -236,7 +244,7 @@ def build(
     features.score(candidates)
     core8 = {r["code"]: r for r in core.score_rows(candidates, daily, shares, ctx["provider"], signal)}
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
-    node, held_codes, node_closes = _node_context(conn, signal)
+    node, held_codes, node_closes, defense_excluded = _node_context(conn, signal)
 
     counts = {
         "etfs": len(meta),
@@ -273,6 +281,7 @@ def build(
         ],
         "baseline_note": BASELINE_NOTE,
         "core_codes": sorted(held_codes),
+        "defense_excluded": defense_excluded,
         "baseline_codes": [r["code"] for r in baseline_rows[:BASELINE_TOP]],
         "scored": len(candidates),
         "rows": rows,

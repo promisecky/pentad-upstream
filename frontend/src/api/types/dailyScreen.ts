@@ -52,6 +52,8 @@ export interface DailyScreen {
   funnel: DailyScreenStage[];
   baseline_note: string;
   core_codes: string[];
+  /** 当日防御排名全部 ETF；前端原始排名列表据此隐藏。 */
+  defense_excluded?: string[];
   baseline_codes: string[];
   scored: number;
   rows: DailyScreenRow[];
