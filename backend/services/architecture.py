@@ -92,6 +92,58 @@ TABLES: list[dict[str, Any]] = [
 ]
 
 
+# 角色: raw=远程/原始, fact=必须保留的事实层, read_model=可重建读模型/缓存,
+# legacy=迁移遗留（有替代表，确认后可删）。canonical/overlaps/replacement 用于
+# 标注重复关系，Phase 0 只做标注，不改变任何计算或读写。
+TABLE_META: dict[str, dict[str, Any]] = {
+    "etfs": {"role": "raw"},
+    "etf_daily": {"role": "raw"},
+    "etf_shares": {"role": "raw"},
+    "etf_share_scale": {"role": "fact"},
+    "trade_calendar": {"role": "raw"},
+    "indices": {"role": "raw"},
+    "index_daily": {"role": "raw"},
+    "calendar_events": {"role": "raw"},
+    "calendar_meta": {"role": "fact"},
+    "fact_macro_daily": {"role": "fact"},
+    "fact_macro_breadth": {"role": "read_model", "canonical": "fact_macro_daily",
+                           "overlaps": ["fact_macro_daily", "etf_daily"]},
+    "fact_macro_intraday": {"role": "fact"},
+    "factor_core_daily": {"role": "legacy", "replacement": "fitted_daily_pick",
+                          "overlaps": ["fitted_core_pick", "fitted_daily_pick"]},
+    "factor_defense_daily": {"role": "fact"},
+    "fitted_core_summary": {"role": "fact"},
+    "fitted_core_pick": {"role": "fact"},
+    "fitted_core_override": {"role": "fact", "overlaps": ["fitted_core_summary", "fitted_core_pick"],
+                             "planned_merge": "core_decision"},
+    "fitted_core_override_pick": {"role": "fact", "overlaps": ["fitted_core_summary", "fitted_core_pick"],
+                                  "planned_merge": "core_decision"},
+    "fitted_daily_summary": {"role": "fact"},
+    "fitted_daily_pick": {"role": "fact"},
+    "fitted_daily_screen": {"role": "read_model", "canonical": "fitted_daily_pick",
+                            "overlaps": ["fitted_daily_pick", "factor_defense_daily"]},
+    "strategy_state": {"role": "read_model", "canonical": "fitted_core_summary",
+                       "overlaps": ["fitted_core_summary", "fitted_core_override", "strategy_state_daily"]},
+    "strategy_holding": {"role": "read_model", "canonical": "fitted_core_pick",
+                         "overlaps": ["fitted_core_pick", "fitted_core_override_pick",
+                                      "strategy_position_daily"]},
+    "strategy_trade": {"role": "read_model", "canonical": "fitted_core_pick",
+                       "overlaps": ["fitted_core_pick", "strategy_trade_ledger"]},
+    "strategy_ranking": {"role": "read_model", "canonical": "fitted_core_pick",
+                         "overlaps": ["fitted_core_pick", "factor_defense_daily"]},
+    "strategy_event": {"role": "fact", "overlaps": ["fitted_core_override", "fact_macro_daily"]},
+    "strategy_nav": {"role": "read_model", "canonical": "strategy_position_daily",
+                     "overlaps": ["strategy_position_daily", "strategy_trade_ledger"]},
+    "strategy_state_daily": {"role": "fact"},
+    "strategy_position_daily": {"role": "fact"},
+    "strategy_trade_ledger": {"role": "fact"},
+    "strategy_ledger_period": {"role": "read_model", "canonical": "strategy_position_daily",
+                               "overlaps": ["strategy_position_daily", "strategy_trade_ledger"]},
+    "strategy_ledger_period_meta": {"role": "read_model", "canonical": "strategy_ledger_period",
+                                    "overlaps": ["strategy_ledger_period"]},
+}
+
+
 def _step(
     name: str,
     reads: list[str],
@@ -450,7 +502,11 @@ def _expand(names: list[str], known: set[str]) -> list[str]:
 def payload() -> dict[str, Any]:
     """返回页面需要的完整 spec + 反向索引（页面/接口/表/链路）。"""
     known = set(_table_names())
-    tables = {table["name"]: {**table, "producers": [], "readers": [], "pages": []} for table in TABLES}
+    tables = {
+        table["name"]: {**table, **TABLE_META.get(table["name"], {"role": "raw"}),
+                        "producers": [], "readers": [], "pages": []}
+        for table in TABLES
+    }
     apis: dict[str, dict[str, Any]] = {}
     for api in APIS:
         reads = _expand(api["reads"], known)

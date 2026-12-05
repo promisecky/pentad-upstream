@@ -14,10 +14,17 @@ export interface ArchitectureProducer {
   step: string;
 }
 
+export type ArchitectureRole = 'raw' | 'fact' | 'read_model' | 'legacy';
+
 export interface ArchitectureTable {
   name: string;
   layer: ArchitectureLayerId;
   kind: 'remote' | 'seed' | 'computed' | 'cache' | 'manual';
+  role: ArchitectureRole;
+  canonical?: string;
+  overlaps?: string[];
+  replacement?: string;
+  planned_merge?: string;
   origin: string;
   description: string;
   optional?: boolean;

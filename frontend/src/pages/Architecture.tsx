@@ -7,6 +7,7 @@ import type {
   ArchitecturePage,
   ArchitecturePayload,
   ArchitecturePipeline,
+  ArchitectureRole,
   ArchitectureStep,
   ArchitectureTable,
 } from '../api/types';
@@ -44,6 +45,20 @@ const LAYER_LABEL: Record<string, string> = {
   L3: 'L3 策略/账本',
 };
 
+const ROLE_LABEL: Record<ArchitectureRole, string> = {
+  raw: '原始',
+  fact: '事实',
+  read_model: '读模型',
+  legacy: '迁移',
+};
+
+const ROLE_COLOR: Record<ArchitectureRole, string> = {
+  raw: 'gold',
+  fact: 'green',
+  read_model: 'blue',
+  legacy: 'red',
+};
+
 function TableTags({ names, data, onPick }: { names: string[]; data: ArchitecturePayload; onPick?: (name: string) => void }) {
   const map = useMemo(() => new Map(data.tables.map((table) => [table.name, table])), [data]);
   if (!names.length) return <Typography.Text type="secondary">—</Typography.Text>;
@@ -69,12 +84,30 @@ function TableTags({ names, data, onPick }: { names: string[]; data: Architectur
 function TableDetail({ table, data }: { table: ArchitectureTable; data: ArchitecturePayload }) {
   const pipelineNames = new Map(data.pipelines.map((pipeline) => [pipeline.id, pipeline.name]));
   return (
-    <Card size="small" title={`表 · ${table.name}`} extra={<Tag color={KIND_COLOR[table.kind]}>{KIND_LABEL[table.kind]}</Tag>}>
+    <Card
+      size="small"
+      title={`表 · ${table.name}`}
+      extra={<Space size={4}><Tag color={ROLE_COLOR[table.role]}>{ROLE_LABEL[table.role]}</Tag><Tag color={KIND_COLOR[table.kind]}>{KIND_LABEL[table.kind]}</Tag></Space>}
+    >
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Typography.Text>{table.description}</Typography.Text>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           来源：{table.origin} · 层级：{LAYER_LABEL[table.layer] ?? table.layer}
         </Typography.Text>
+        {(table.canonical || table.replacement) && (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {table.canonical ? `规范来源：${table.canonical}` : ''}
+            {table.canonical && table.replacement ? ' · ' : ''}
+            {table.replacement ? `替代表：${table.replacement}` : ''}
+          </Typography.Text>
+        )}
+        {table.overlaps?.length ? (
+          <Space size={[4, 4]} wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>重叠：</Typography.Text>
+            {table.overlaps.map((name) => <Tag key={name}>{name}</Tag>)}
+            {table.planned_merge && <Tag color="orange">计划合并 → {table.planned_merge}</Tag>}
+          </Space>
+        ) : null}
         <Typography.Text strong style={{ fontSize: 12 }}>谁写入</Typography.Text>
         <Space size={[4, 4]} wrap>
           {table.producers.length ? table.producers.map((producer) => (
@@ -151,6 +184,7 @@ function PageLineage({ page, data, onPickTable }: { page: ArchitecturePage; data
                       <Space direction="vertical" size={4}>
                         <Space size={6} wrap>
                           <Typography.Text strong style={{ fontSize: 12 }}>{table.name}</Typography.Text>
+                          <Tag color={ROLE_COLOR[table.role]}>{ROLE_LABEL[table.role]}</Tag>
                           <Tag color={KIND_COLOR[table.kind]}>{KIND_LABEL[table.kind]}</Tag>
                         </Space>
                         <Typography.Text type="secondary" style={{ fontSize: 11 }}>{table.description}</Typography.Text>
@@ -242,7 +276,7 @@ function buildGraph(data: ArchitecturePayload, focusPage: string | null): EChart
       x: 600,
       y: tableY[i],
       symbolSize: 14 + Math.min(10, table.pages.length * 2),
-      value: `${table.description} · ${table.pages.length} 页面`,
+      value: `${ROLE_LABEL[table.role]} · ${table.description} · ${table.pages.length} 页面`,
       label: { show: Boolean(focusPage), width: 150, overflow: 'truncate' },
     })),
     ...pipelines.map((pipeline, i) => ({
@@ -349,6 +383,7 @@ export default function ArchitecturePage() {
   const { data, isLoading, error } = useArchitecture();
   const [focusPage, setFocusPage] = useState<string>('');
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState<ArchitectureRole | 'all'>('all');
 
   const graph = useMemo(() => (data ? buildGraph(data, focusPage || null) : null), [data, focusPage]);
   const pageOptions = data?.pages.map((page) => ({ label: `${page.name}（${page.route}）`, value: page.route })) ?? [];
@@ -360,11 +395,14 @@ export default function ArchitecturePage() {
   }
 
   const sharedTables = data
-    ? [...data.tables].sort((a, b) => b.pages.length - a.pages.length || a.name.localeCompare(b.name))
+    ? [...data.tables]
+        .filter((table) => roleFilter === 'all' || table.role === roleFilter)
+        .sort((a, b) => b.pages.length - a.pages.length || a.name.localeCompare(b.name))
     : [];
   const sharedTableColumns: ColumnsType<ArchitectureTable> = [
     { title: '表', dataIndex: 'name', width: 190, render: (value: string) => <Typography.Text strong>{value}</Typography.Text> },
     { title: '层', dataIndex: 'layer', width: 100, render: (value: string) => <Tag color={LAYER_COLOR[value]}>{LAYER_LABEL[value] ?? value}</Tag> },
+    { title: '角色', dataIndex: 'role', width: 90, render: (value: ArchitectureRole) => <Tag color={ROLE_COLOR[value]}>{ROLE_LABEL[value]}</Tag> },
     { title: '来源', dataIndex: 'kind', width: 80, render: (value: ArchitectureTable['kind']) => <Tag color={KIND_COLOR[value]}>{KIND_LABEL[value]}</Tag> },
     { title: '写入步骤', width: 300, render: (_, row) => row.producers.length ? `${row.producers.length} 个` : '—' },
     { title: '读取接口', width: 100, render: (_, row) => row.readers.length },
@@ -396,6 +434,18 @@ export default function ArchitecturePage() {
           <Col xs={12} md={6}><Statistic title="页面" value={data?.counts.pages ?? 0} loading={isLoading} /></Col>
           <Col xs={12} md={6}><Statistic title="定时器/任务" value={data?.counts.pipelines ?? 0} loading={isLoading} /></Col>
         </Row>
+        {data && (
+          <Space size={[6, 6]} wrap style={{ marginTop: 12 }}>
+            {(Object.keys(ROLE_LABEL) as ArchitectureRole[]).map((role) => (
+              <Tag key={role} color={ROLE_COLOR[role]}>
+                {ROLE_LABEL[role]} {data.tables.filter((table) => table.role === role).length}
+              </Tag>
+            ))}
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              读模型可随时清理重建；事实层与原始层不可当缓存清理
+            </Typography.Text>
+          </Space>
+        )}
       </Card>
 
       <Card size="small" loading={isLoading}>
@@ -423,7 +473,25 @@ export default function ArchitecturePage() {
                       </Typography.Text>
                     </Space>
                     {page ? <PageLineage page={page} data={data} onPickTable={setSelectedTable} /> : (
-                      <Card size="small" title="全部表 · 共享关系">
+                      <Card
+                        size="small"
+                        title="全部表 · 共享关系"
+                        extra={
+                          <Select
+                            size="small"
+                            style={{ width: 120 }}
+                            value={roleFilter}
+                            onChange={(value) => setRoleFilter(value as ArchitectureRole | 'all')}
+                            options={[
+                              { label: '全部角色', value: 'all' },
+                              { label: '原始', value: 'raw' },
+                              { label: '事实', value: 'fact' },
+                              { label: '读模型', value: 'read_model' },
+                              { label: '迁移', value: 'legacy' },
+                            ]}
+                          />
+                        }
+                      >
                         <Table<ArchitectureTable>
                           size="small"
                           rowKey="name"

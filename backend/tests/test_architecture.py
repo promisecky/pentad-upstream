@@ -74,6 +74,30 @@ def test_pages_reference_existing_apis_and_every_page_has_route() -> None:
     } <= routes
 
 
+def test_table_roles_and_duplicate_refs_are_valid() -> None:
+    known = {table["name"] for table in architecture.TABLES}
+    roles = {"raw", "fact", "read_model", "legacy"}
+    assert set(architecture.TABLE_META) == known
+    for table in architecture.TABLES:
+        meta = architecture.TABLE_META[table["name"]]
+        assert meta["role"] in roles, table["name"]
+        if "canonical" in meta:
+            assert meta["canonical"] in known, (table["name"], meta["canonical"])
+        for overlap in meta.get("overlaps", []):
+            assert overlap in known, (table["name"], overlap)
+        if "replacement" in meta:
+            assert meta["replacement"] in known, (table["name"], meta["replacement"])
+
+
+def test_read_models_are_rebuildable_and_legacy_has_replacement() -> None:
+    data = architecture.payload()
+    for table in data["tables"]:
+        if table["role"] == "read_model":
+            assert table["producers"], f"{table['name']} 读模型必须可从链路重建"
+        if table["role"] == "legacy":
+            assert table.get("replacement"), f"{table['name']} legacy 必须有替代表"
+
+
 def test_payload_builds_reverse_lineage() -> None:
     data = architecture.payload()
     assert data["counts"]["tables"] == len(architecture.TABLES)
