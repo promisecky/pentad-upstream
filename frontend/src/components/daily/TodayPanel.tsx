@@ -79,8 +79,10 @@ export default function TodayPanel() {
     for (const code of screen.data?.defense_excluded ?? []) codes.add(code);
     for (const code of liveRanking.data?.excluded ?? []) codes.add(code);
     for (const code of live.data?.defense_excluded ?? []) codes.add(code);
+    // 防御排名是最新可视图；即使 screen 快照的决策日排除集落后，也隐藏当前防御名。
+    for (const row of defense.data?.ranking ?? []) codes.add(row.code);
     return codes;
-  }, [screen.data, liveRanking.data, live.data]);
+  }, [screen.data, liveRanking.data, live.data, defense.data]);
 
   const coreBase = useMemo<CoreBase[]>(() => {
     const liveRows = liveRanking.data?.rows ?? [];

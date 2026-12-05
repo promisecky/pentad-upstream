@@ -32,7 +32,7 @@ from services.scoring.reason.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 7  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 8  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -205,13 +205,24 @@ def _node_context(
         for row in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
         if row["close"] is not None
     }
-    # 排除集 = 当日防御候选池；v1 旧决策没有该字段，退回权益篮子/已卖重叠名单。
-    candidates = [str(code) for code in (decision.get("defense_candidates") or [])]
-    if not candidates:
-        candidates = sorted(defense_plan.equity_codes(decision.get("defense_basket") or {}))
-    if not candidates:
-        candidates = [str(code) for code in (decision.get("excluded") or [])]
-    excluded = sorted(set(candidates) - {defense_plan.TREASURY})
+    # 排除集优先用 signal 当日的防御排名；节点决策里的候选池只覆盖决策日。
+    # 非风险日不排除；风险日但当日篮子缺失时，才退回最近决策的候选池。
+    macro = conn.execute(
+        "SELECT risk_condition FROM fact_macro_daily WHERE signal_date<=? "
+        "ORDER BY signal_date DESC LIMIT 1",
+        (signal,),
+    ).fetchone()
+    risk = bool(macro and macro["risk_condition"])
+    candidates: set[str] = set()
+    if risk:
+        _basket, result = defense_plan.basket_at(conn, signal)
+        candidates = defense_plan.candidate_codes(result)
+        if not candidates:
+            candidates = {
+                str(code) for code in (decision.get("defense_candidates") or [])
+            }
+            candidates |= defense_plan.equity_codes(decision.get("defense_basket") or {})
+    excluded = sorted(candidates - {defense_plan.TREASURY})
     return node, {pick["code"] for pick in holdings}, closes, excluded
 
 

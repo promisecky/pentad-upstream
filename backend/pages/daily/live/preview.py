@@ -78,6 +78,11 @@ def _defense_excluded(
     决策记录的候选池（节点/强换均记 `defense_candidates`），否则防御期每天
     开盘后都会短暂失去排除；有当日 macro 时以候选池兜底（缺失退回权益篮子）。
     """
+    # 优先用当日防御排名；盘中当天的 macro 可能尚未发布，才回退到最近决策。
+    basket, result = defense_plan.basket_at(conn, day)
+    codes = defense_plan.candidate_codes(result)
+    if codes:
+        return codes - {defense_plan.TREASURY}
     decision = decision if decision is not None else core_decisions.decision_at(conn, day)
     if decision:
         codes = {str(code) for code in decision.get("defense_candidates") or []}
@@ -90,8 +95,7 @@ def _defense_excluded(
         excluded = {str(code) for code in decision.get("excluded") or []}
         if excluded:
             return excluded - {defense_plan.TREASURY}
-    basket, result = defense_plan.basket_at(conn, day)
-    return defense_plan.candidate_codes(result) or defense_plan.equity_codes(basket)
+    return defense_plan.equity_codes(basket)
 
 
 def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
