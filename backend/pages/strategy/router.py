@@ -84,6 +84,17 @@ def _weighted_return(conn: sqlite3.Connection, rows: list[dict[str, Any]], start
     return round(num / den, 6) if den else None
 
 
+def _nav_value(conn: sqlite3.Connection, strategy_id: str, day: str | None) -> float | None:
+    """该策略在 day 收盘后的账本净值; 用来在节点行上展示这一段起点/终点。"""
+    if not day:
+        return None
+    row = conn.execute(
+        "SELECT nav FROM strategy_nav WHERE strategy_id=? AND date<=? ORDER BY date DESC LIMIT 1",
+        (strategy_id, day),
+    ).fetchone()
+    return round(float(row["nav"]), 8) if row and row["nav"] is not None else None
+
+
 def _index_return(conn: sqlite3.Connection, start: str, end: str) -> float | None:
     got = conn.execute(
         "SELECT close FROM index_daily WHERE code='000300' AND date IN (?, ?) ORDER BY date",
@@ -1199,6 +1210,8 @@ def _nodes_payload(
                 "ongoing": ongoing,
                 "return": node_return,
                 "return_end": segment_end if not ongoing and segment_end != nxt else None,
+                "nav_start": _nav_value(conn, sid.value, day),
+                "nav_end": _nav_value(conn, sid.value, segment_end),
                 "top10_return": _top10_return(conn, day, day, segment_end) if segment_end else None,
                 "hs300_return": _index_return(conn, day, segment_end) if segment_end else None,
                 "holdings": enriched,

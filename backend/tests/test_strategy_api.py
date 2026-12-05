@@ -51,6 +51,34 @@ def test_strategy_api_reads_entities() -> None:
     assert rank["rows"][0]["code"] == "510300"
 
 
+def test_strategy_nodes_include_nav_start_and_end() -> None:
+    """节点行要能直接看到这一段开始/结束时的策略净值。"""
+    _seed()
+    conn = get_conn()
+    strategy_store.replace_state(
+        conn,
+        [
+            {"strategy_id": "core", "date": "2026-11-19", "state": "normal", "node_date": "2026-11-19"},
+            {"strategy_id": "core", "date": "2026-11-26", "state": "normal", "node_date": "2026-11-26"},
+        ],
+    )
+    strategy_store.replace_nav(
+        conn,
+        "core",
+        [
+            {"date": "2026-11-18", "nav": 1.0, "daily_return": 0.0},
+            {"date": "2026-11-19", "nav": 1.01, "daily_return": 0.01},
+            {"date": "2026-11-26", "nav": 1.05, "daily_return": 0.0},
+        ],
+    )
+
+    data = router.nodes("core")
+    node = next(n for n in data["nodes"] if n["signal_date"] == "2026-11-19")
+
+    assert node["nav_start"] == pytest.approx(1.01)
+    assert node["nav_end"] == pytest.approx(1.05)
+
+
 def test_strategy_api_rejects_unknown_strategy() -> None:
     try:
         router.state("nope", "2026-11-19")

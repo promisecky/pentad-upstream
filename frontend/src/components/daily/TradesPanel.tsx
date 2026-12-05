@@ -45,6 +45,8 @@ interface TradeRow {
   holdings: StrategyEntityHolding[];
   counts?: { hold: number; buy: number; sell: number };
   value: number | null;
+  navStart?: number | null;
+  navEnd?: number | null;
   top10: number | null;
   hs300: number | null;
   returnEnd: string | null;
@@ -364,6 +366,11 @@ function StrategyCell({
           </Typography.Text>
         )}
       </Space>
+      {!hideReturn && row.navStart != null && row.navEnd != null && (
+        <Typography.Text type="secondary" style={{ fontSize: 10 }}>
+          净值 {fmtNum(row.navStart, 3)} → {fmtNum(row.navEnd, 3)}
+        </Typography.Text>
+      )}
       {row.holdings.length > 0 ? (
         <Space size={[3, 3]} wrap>
           {row.holdings.map((holding) => {
@@ -508,6 +515,8 @@ function TradesDetailPanel() {
           holdings: node.holdings,
           counts: node.counts,
           value: node.return,
+          navStart: node.nav_start ?? null,
+          navEnd: node.nav_end ?? null,
           top10: node.top10_return ?? null,
           hs300: node.hs300_return ?? null,
           returnEnd: node.return_end ?? null,

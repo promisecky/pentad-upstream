@@ -127,6 +127,35 @@ export interface DailyNodePick extends DailyCorePick {
   /** 最新节点尚未结算时的盯市价/日期；已结算节点为 null。 */
   mark_price: number | null;
   mark_date: string | null;
+  /** 节点收盘→下一节点收盘的标的自身收益；未持仓的上榜标的也计算，供轮动分析。 */
+  period_return: number | null;
+  /** 节点日同口径排名（卖出补行可能为空：已不在防御剔除后的评分池）。 */
+  rank_start: number | null;
+  /** 下一节点排名；不在下一节点前 20/持仓/卖出名单时为空。 */
+  rank_end: number | null;
+  /** rank_start - rank_end，正数表示名次上升。 */
+  rank_delta: number | null;
+  /** in=仍在名单; out=跌出前20; excluded=下一节点被防御剔除; sold=本次已卖出; ongoing=还没有下一节点。 */
+  rank_status: 'in' | 'out' | 'excluded' | 'sold' | 'ongoing';
+}
+
+/** 一段节点的策略净值：start/end 是账本净值，不是归一化收益。 */
+export interface NodeNavPeriod {
+  start: number | null;
+  end: number | null;
+  start_date: string | null;
+  end_date: string | null;
+  return: number | null;
+}
+
+export interface DailyNodeNav {
+  start_date: string;
+  end_date: string | null;
+  core: NodeNavPeriod;
+  gated: NodeNavPeriod;
+  defense: NodeNavPeriod;
+  hs300: NodeNavPeriod;
+  top10_return: number | null;
 }
 
 export interface DailyNodeDetail {
@@ -141,6 +170,11 @@ export interface DailyNodeDetail {
   ranked: DailyNodePick[];
   counts: { hold: number; buy: number; sell: number };
   return: number | null;
+  top10_return: number | null;
+  hs300: NodeNavPeriod;
+  nav: DailyNodeNav;
+  /** 下一个真正落库的节点日；还没有下一节点时为空。 */
+  rank_end_date: string | null;
   /** 最新节点按最新收盘盯市；as_of 为盯市日，ongoing=true 表示还没有下一节点。 */
   as_of: string | null;
   ongoing: boolean;

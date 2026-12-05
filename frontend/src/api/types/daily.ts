@@ -397,6 +397,9 @@ export interface StrategyEntityNode {
   ongoing?: boolean;
   return: number | null;
   return_end?: string | null;
+  /** 本段开始/结束时的账本净值；现金节点也保留净值。 */
+  nav_start?: number | null;
+  nav_end?: number | null;
   top10_return?: number | null;
   hs300_return?: number | null;
   holdings: StrategyEntityHolding[];

@@ -212,3 +212,53 @@ def test_detail_enriches_prices_and_rejects_non_node() -> None:
 
     with pytest.raises(ValueError):
         nodes.detail(conn, "2024-01-05")
+
+
+def test_detail_adds_nav_and_next_node_rank() -> None:
+    """节点明细要看得到这一段净值起点/终点，以及评分前 20 在下一节点的名次。"""
+    from data.store.database import get_conn
+    from services import strategy_store
+
+    conn = get_conn()
+    _seed(conn)
+    strategy_store.ensure_schema(conn)
+    with conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_nav (strategy_id, date, nav) VALUES (?, ?, ?)",
+            [
+                ("core", DAYS[0], 1.00),
+                ("core", DAYS[1], 1.10),
+                ("gated", DAYS[0], 2.00),
+                ("gated", DAYS[1], 2.00),
+                ("defense", DAYS[0], 3.00),
+                ("defense", DAYS[1], 2.97),
+            ],
+        )
+        _node(
+            conn,
+            0,
+            [
+                _pick("510300", 1, "buy"),
+                _pick("510500", 2, "buy"),
+                _pick("159915", 3, "rank"),
+            ],
+        )
+
+    data = nodes.detail(conn, DAYS[0])
+
+    assert data["nav"]["core"]["start"] == pytest.approx(1.00)
+    assert data["nav"]["core"]["end"] == pytest.approx(1.10)
+    assert data["nav"]["core"]["return"] == pytest.approx(0.10)
+    assert data["nav"]["gated"]["return"] == pytest.approx(0.0)
+    assert data["nav"]["defense"]["return"] == pytest.approx(2.97 / 3.00 - 1)
+    assert data["top10_return"] == pytest.approx(((1.10 / 1.00 - 1) + (1.90 / 2.00 - 1) + (3.00 / 3.00 - 1)) / 3)
+
+    by_code = {p["code"]: p for p in data["holdings"] + data["ranked"]}
+    assert by_code["510300"]["rank_end"] == 1
+    assert by_code["510300"]["rank_delta"] == 0
+    assert by_code["510500"]["rank_end"] == 9
+    assert by_code["510500"]["rank_delta"] == -7
+    assert by_code["159915"]["rank_status"] == "in"
+    assert by_code["159915"]["rank_end"] == 2
+    assert by_code["159915"]["rank_delta"] == 1
+    assert by_code["159915"]["period_return"] == pytest.approx(3.00 / 3.00 - 1)

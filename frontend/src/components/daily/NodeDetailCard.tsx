@@ -16,15 +16,84 @@ interface Props {
   segmentEnd?: string | null;
 }
 
+function rankEndTag(row: DailyNodePick) {
+  if (row.rank_status === 'ongoing') return <Typography.Text type="secondary">—</Typography.Text>;
+  if (row.rank_status === 'sold') return <Typography.Text type="secondary">已卖出</Typography.Text>;
+  if (row.rank_status === 'excluded') return <Tag color="orange">防御剔除</Tag>;
+  if (row.rank_end == null) return <Tag>20+</Tag>;
+  return <Tag color={row.rank_end <= 5 ? 'gold' : 'blue'}>{row.rank_end}</Tag>;
+}
+
+function rankDelta(row: DailyNodePick) {
+  if (row.rank_delta == null) return <Typography.Text type="secondary">—</Typography.Text>;
+  if (row.rank_delta === 0) return <Typography.Text type="secondary">持平</Typography.Text>;
+  const up = row.rank_delta > 0;
+  return (
+    <span style={{ color: returnColor(row.rank_delta) }}>
+      {up ? `↑${row.rank_delta}` : `↓${-row.rank_delta}`}
+    </span>
+  );
+}
+
+function NavSummary({ detail }: { detail: DailyNodeDetail }) {
+  const rows = [
+    { key: 'core', label: '原始策略', period: detail.nav.core },
+    { key: 'gated', label: '年线限制', period: detail.nav.gated },
+    { key: 'defense', label: '策略+防御', period: detail.nav.defense },
+    { key: 'hs300', label: '沪深300', period: detail.nav.hs300 },
+    {
+      key: 'top10',
+      label: '前10等权',
+      period: {
+        start: null,
+        end: null,
+        start_date: null,
+        end_date: null,
+        return: detail.nav.top10_return,
+      },
+    },
+  ];
+  return (
+    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+      <Typography.Text type="secondary">
+        净值 {detail.nav.start_date} → {detail.nav.end_date ?? '最新'}（账本净值，起点为节点日收盘）
+      </Typography.Text>
+      <Table
+        size="small"
+        rowKey="key"
+        pagination={false}
+        dataSource={rows}
+        tableLayout="fixed"
+        scroll={{ x: 520 }}
+        columns={[
+          { title: '口径', dataIndex: 'label', width: 100 },
+          { title: '起点净值', width: 110, align: 'right', render: (_, row) => fmtNum(row.period.start, 3) },
+          { title: '终点净值', width: 110, align: 'right', render: (_, row) => fmtNum(row.period.end, 3) },
+          {
+            title: '区间收益',
+            width: 100,
+            align: 'right',
+            render: (_, row) => (
+              <span style={{ color: returnColor(row.period.return) }}>{fmtSignedPct(row.period.return)}</span>
+            ),
+          },
+        ]}
+      />
+    </Space>
+  );
+}
+
 const holdingColumns: ColumnsType<DailyNodePick> = [
   codeColumn<DailyNodePick>(86),
   nameColumn<DailyNodePick>(),
   { title: '主题', dataIndex: 'theme', width: 96, render: (v: string | null) => v ?? '—' },
   {
-    title: '排名',
-    width: 76,
+    title: '节点排名',
+    width: 88,
     render: (_, row) => <Tag color={row.core_rank <= 5 ? 'gold' : 'blue'}>{row.core_rank}</Tag>,
   },
+  { title: '期末排名', width: 96, render: (_, row) => rankEndTag(row) },
+  { title: '变化', width: 82, render: (_, row) => rankDelta(row) },
   { title: '策略分', width: 90, align: 'right', render: (_, row) => fmtNum(row.core_score) },
   {
     title: '买入',
@@ -64,14 +133,24 @@ const holdingColumns: ColumnsType<DailyNodePick> = [
 
 const rankedColumns: ColumnsType<DailyNodePick> = [
   {
-    title: '排名',
-    width: 70,
+    title: '节点排名',
+    width: 88,
     render: (_, row) => <Tag color={row.core_rank <= 5 ? 'gold' : 'default'}>{row.core_rank}</Tag>,
   },
+  { title: '期末排名', width: 96, render: (_, row) => rankEndTag(row) },
+  { title: '变化', width: 82, render: (_, row) => rankDelta(row) },
   codeColumn<DailyNodePick>(90),
   nameColumn<DailyNodePick>(),
   { title: '主题', dataIndex: 'theme', width: 100, render: (v: string | null) => v ?? '—' },
   { title: '策略分', width: 92, align: 'right', render: (_, row) => fmtNum(row.core_score) },
+  {
+    title: '区间收益',
+    width: 100,
+    align: 'right',
+    render: (_, row) => (
+      <span style={{ color: returnColor(row.period_return) }}>{fmtSignedPct(row.period_return)}</span>
+    ),
+  },
   { title: '动作', width: 104, render: (_, row) => (row.action === 'rank' ? '—' : <ActionTag action={row.action} />) },
 ];
 
@@ -110,13 +189,15 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
           灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
         </Typography.Text>
 
+        <NavSummary detail={detail} />
+
         <Table<DailyNodePick>
           size="small"
           rowKey="code"
           columns={holdingColumns}
           dataSource={detail.holdings}
           pagination={false}
-          scroll={{ x: 1040 }}
+          scroll={{ x: 1220 }}
           rowClassName={(row) => (row.code === expanded ? 'daily-row-active' : '')}
           onRow={(row) => ({
             onClick: () => setExpanded((cur) => (cur === row.code ? null : row.code)),
@@ -149,7 +230,7 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
             <Typography.Text type="secondary">本次卖出：</Typography.Text>
             {detail.sells.map((p) => (
               <Tag key={p.code}>
-                {p.name ? `${p.name}（${p.code}）` : p.code} · 排名 {p.core_rank} · 决策日收盘卖 · {fmtSignedPct(p.return)}
+                {p.name ? `${p.name}（${p.code}）` : p.code} · 排名 {p.rank_start ?? '—'} · 决策日收盘卖 · {fmtSignedPct(p.return)}
               </Tag>
             ))}
           </Space>
@@ -162,7 +243,7 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
           columns={rankedColumns}
           dataSource={detail.ranked}
           pagination={{ defaultPageSize: 5, pageSizeOptions: [5, 10, 20], showSizeChanger: true, size: 'small' }}
-          scroll={{ x: 720 }}
+          scroll={{ x: 1000 }}
           onRow={(row) => ({ style: { background: held.has(row.code) ? 'var(--pentad-held-bg)' : undefined } })}
         />
       </Space>
