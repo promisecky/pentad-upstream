@@ -316,7 +316,7 @@ export default function TodayPanel() {
       />
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} xl={13}>
+        <Col xs={24} xl={12}>
           <CoreRankingCard
             rows={coreRowsWithHeld}
             held={coreHeld}
@@ -332,7 +332,7 @@ export default function TodayPanel() {
             entryDateByCode={coreEntry}
           />
         </Col>
-        <Col xs={24} xl={11}>
+        <Col xs={24} xl={12}>
           <DefenseRankingCard
             data={defense.data}
             quotes={quotes.data?.quotes}

@@ -46,6 +46,9 @@ export default function FactorDetailTable({
         pagination={false}
         dataSource={factors}
         columns={columns}
+        tableLayout="fixed"
+        scroll={{ x: 520 }}
+        style={{ width: '100%' }}
         locale={{ emptyText: '无因子拆解' }}
       />
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
