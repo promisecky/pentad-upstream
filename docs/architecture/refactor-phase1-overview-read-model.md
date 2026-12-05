@@ -13,7 +13,7 @@
 
 - [x] overview 首次请求生成读模型；第二次起命中，payload 字段与首次一致（除防御预览缓存状态）。
 - [x] 盘中 `is_trading_time()` 为真时绕过读模型，走原实时预演路径。
-- [x] `strategy_ledger.rebuild` / `read_model.bump_overview` 后 revision 变化，overview 重新构建。
+- [x] `strategy_ledger.rebuild` / `read_model.bump_read_models` 后 revision 变化，overview 重新构建。
 - [x] 清空 `api_read_model` 不影响任何事实/账本；下一次请求可重建。
 - [x] 架构 spec 覆盖 `api_read_model` / `app_meta`，角色/生产者/读取 API 合法。
 - [x] 全量 `ruff`、`pytest`、前端 `lint`/`build` 通过。
@@ -28,7 +28,7 @@
 
 ## 4. 实施与验收证据
 
-- `services/read_model.py`：`get/put/clear`、`bump_overview`、`overview_revision`（只读 app_meta 一行）。
+- `services/read_model.py`：`get/put/clear`、`bump_read_models`、`overview_revision`（只读 app_meta 一行）。
 - `overview()`：非交易时段查读模型；miss 时 `_overview_payload` 构建并回填；交易时段直接实时构建。
 - `strategy_ledger.rebuild` 末尾 bump revision。
 - 测试：`tests/test_read_model.py` 覆盖命中、盘中不缓存、revision bump 失效、清空；`tests/test_architecture.py` 覆盖新表/链路。
