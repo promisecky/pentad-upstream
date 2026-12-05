@@ -17,7 +17,7 @@ MAX_PLAUSIBLE_TURNOVER = 0.60
 MAX_PLAUSIBLE_AMOUNT_YI = 1000.0
 SHRINK_VOL_RATIO = 0.8  # 5 日均量/20 日均量 低于 0.8 视为缩量
 SHRINK_DD20 = -0.03  # 距 20 日高点回撤超过 3% 视为回撤
-LIQUIDITY_MIN_AMOUNT_YI = 0.5  # 最低成交额门槛（亿）：防御/core 用最新日，reason 用 5 日均额
+LIQUIDITY_MIN_AMOUNT_YI = 0.5  # 防御硬门槛（亿）；core 用当日候选池成交额中位数
 
 
 def _mean(values: list[float]) -> float | None:

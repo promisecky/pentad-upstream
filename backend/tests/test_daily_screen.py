@@ -200,14 +200,30 @@ def test_non_trading_day_raises() -> None:
         rank.build(conn, "2024-01-06")
 
 
-def test_core_candidate_requires_latest_liquidity() -> None:
-    """core 与防御共用 0.5 亿最低成交额；516130 这类低流动性标的不再进 core 池。"""
-    base = {
+def _candidate(code: str, amount_yi: float) -> dict:
+    return {
+        "code": code,
         "fund_type": features.DOMESTIC_EQUITY,
         "aum_yi": 11.0,
-        "name": "消费龙头ETF华宝",
-        "amount_yi": 0.095,
+        "name": f"测试ETF{code}",
+        "amount_yi": amount_yi,
     }
-    assert features.is_candidate(base) is False
-    assert features.is_candidate({**base, "amount_yi": 0.901}) is True
-    assert features.is_candidate(base, min_amount_yi=0.0) is True
+
+
+def test_core_uses_relative_liquidity_median() -> None:
+    """core 用当日候选池成交额中位数；绝对 0.5 亿只留给防御/旧口径调用。"""
+    rows = [_candidate("A", 10.0), _candidate("B", 1.0), _candidate("C", 0.1), _candidate("D", 0.05)]
+
+    assert {row["code"] for row in features.select_core_candidates(rows)} == {"A", "B", "C"}
+    assert features.is_candidate(_candidate("516130", 0.095)) is False
+    assert features.is_candidate(_candidate("516130", 0.901)) is True
+
+
+def test_core_median_keeps_small_early_market_pool() -> None:
+    """2016 年成交量整体很低：绝对 0.5 亿会只剩 0 只，中位数仍保留一半。"""
+    rows = [_candidate("A", 0.020), _candidate("B", 0.010), _candidate("C", 0.005), _candidate("D", 0.004)]
+
+    picked = features.select_core_candidates(rows)
+
+    assert {row["code"] for row in picked} == {"A", "B", "C"}
+    assert [row["code"] for row in rows if features.is_candidate(row)] == []

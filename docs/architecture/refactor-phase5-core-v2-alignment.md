@@ -55,3 +55,21 @@ v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily
 - 回归测试：`test_core_candidate_requires_latest_liquidity`、`test_node_keeps_sell_row_when_holding_drops_below_liquidity`。
 
 本地 2026-12-03 重建：评分池 202 只；旧目标 `560150/510800/563700/515650/159355` 当日最新成交额均 <0.5 亿（0.038/0.019/0.019/0.314/0.101），新目标为 `159582/561980/159516/562590/159558`。这是一次会改变历史 core 选股与回测的策略口径变更，生产必须在影子库全量重算后只导入派生表。
+
+## 6. v5：core 改为截面相对流动性
+
+v4 的固定 0.5 亿是绝对尺度。578 个节点里有 140 个候选不足 5 只，2016 年中位候选数只有 1 只；这是早期 ETF 市场成交量整体偏低造成的，不是标的本身不可交易。
+
+用户决定：core 改用**同日 AUM 候选池成交额中位数**（`features.select_core_candidates`，偶数个取较低一侧中位数），防御仍保留 0.5 亿绝对硬门槛。
+
+- `select_core_candidates`：AUM/A股/类型达标后，保留最新成交额 ≥ 当日候选池中位数（且 >0）的名字。
+- `core_data.score_signal(..., relative_liquidity=True)` 默认走相对口径；卖出补行用 `relative_liquidity=False, min_amount_yi=None`。
+- `rebalance` 修复：候选池少于 buffer 时，不在池内的持仓也必须卖出（此前 `rank.get(c, len(ranked))` 会误留）。
+- `RULE_VERSION = core8-t1-excl-v5`；screen `PAYLOAD_VERSION=10`，`liquidity` 一级改为“成交额 ≥当日中位数”。
+
+历史对比（AUM≥2亿、A股、信号日最新成交额）：
+
+- 固定 0.5 亿：2016/2017/2018 中位候选数 1/3/5，140/578 个节点不足 5 只；
+- 截面中位数：2016/2017/2018 中位候选数 7/13/19，**没有任何节点少于 5 只**；2026 年 337 vs 307，当下流动性要求基本不放松。
+
+v5 仍是一次全历史选股变更，生产同样走影子库全量重算 + 派生表导入，不在 1C2G 上直接跑。

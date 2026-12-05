@@ -79,8 +79,39 @@ def select_candidates(
     min_aum: float = DEFAULT_MIN_AUM_YI,
     min_amount_yi: float | None = profile.LIQUIDITY_MIN_AMOUNT_YI,
 ) -> list[dict[str, Any]]:
-    """从特征行里挑出评分池; records/screen/live/core 四处必须同口径。"""
+    """按类型/规模/绝对成交额挑评分池; 防御与明细补行使用。
+
+    core 的正式候选池用 select_core_candidates（截面相对流动性），不要在这里改默认值。
+    """
     return [row for row in rows if is_candidate(row, min_aum, min_amount_yi)]
+
+
+def select_core_candidates(
+    rows: list[dict[str, Any]],
+    min_aum: float = DEFAULT_MIN_AUM_YI,
+) -> list[dict[str, Any]]:
+    """core 候选池：AUM/A股/类型达标后，最新成交额不低于当日候选池中位数。
+
+    固定 0.5 亿是绝对尺度，早期市场会把候选压到 1-5 只；中位数是同期截面相对
+    门槛（保留约一半候选），不依赖某一年份的成交额量级。偶数个候选取较低一侧
+    中位数，保证中位数本身不会被剔除（例如池子只有 2 只时两只都保留）。
+    """
+    base = [row for row in rows if is_candidate(row, min_aum, None)]
+    amounts = sorted(
+        float(row["amount_yi"])
+        for row in base
+        if row.get("amount_yi") is not None and float(row["amount_yi"]) > 0
+    )
+    if not amounts:
+        return base
+    cutoff = statistics.median_low(amounts)
+    return [
+        row
+        for row in base
+        if row.get("amount_yi") is not None
+        and float(row["amount_yi"]) > 0
+        and float(row["amount_yi"]) >= cutoff
+    ]
 
 
 def _load_by_code(conn: sqlite3.Connection, sql: str, start: str, end: str) -> dict[str, list[dict[str, Any]]]:

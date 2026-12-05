@@ -21,7 +21,9 @@ def rebalance(
 ) -> list[str]:
     """已持有名字排名仍在前 buffer 就继续持有, 空位按排名补足。"""
     rank = {code: i for i, code in enumerate(ranked)}
-    kept = [c for c in held if rank.get(c, len(ranked)) < buffer][:top]
+    # 不在候选池里的持仓必须卖出；不能拿 len(ranked) 当缺省名次，否则当候选池
+    # 本身少于 buffer（2015-2018 相对流动性下常见）时，掉出池子的持仓会被误留。
+    kept = [c for c in held if rank.get(c, buffer) < buffer][:top]
     picked = set(kept)
     for code in ranked:
         if len(kept) >= top:

@@ -78,11 +78,14 @@ def test_rebuild_writes_every_fifth_trading_day() -> None:
     assert all(position[b] - position[a] == core.REBALANCE_EVERY for a, b in zip(dates, dates[1:]))
     assert dates[-1] <= days[-1]
     assert nodes[0]["rule_version"] == core_backfill.RULE_VERSION
-    assert nodes[0]["scored"] == 25
-    # 正式口径: 每个节点都用 T-1 份额完成决策, pre_rank 与 core_rank 同口径。
+    # 相对流动性只保留当日候选池中位数以上；不再要求 25 只全进池。
+    assert core.HOLD_TOP <= nodes[0]["scored"] < 25
+    # 正式口径: 每个节点都用 T-1 份额完成决策, 池内名字 pre_rank 与 core_rank 同口径。
     assert all(node["complete"] == 1 for node in nodes)
-    missing_pre = conn.execute("SELECT COUNT(*) FROM fitted_core_pick WHERE pre_rank IS NULL").fetchone()[0]
-    assert missing_pre == 0
+    mismatches = conn.execute(
+        "SELECT COUNT(*) FROM fitted_core_pick WHERE pre_rank IS NOT NULL AND pre_rank != core_rank"
+    ).fetchone()[0]
+    assert mismatches == 0
 
 
 def test_picks_track_buffer_holdings_across_nodes() -> None:
@@ -121,10 +124,14 @@ def test_buffer_keeps_ranked_holding_but_sells_dropped_one() -> None:
     data = core_store.get_node(conn, nodes[-1]["signal_date"])
     assert data is not None
 
+    held = {pick["code"] for pick in data["holdings"]}
     for pick in data["holdings"]:
         assert pick["core_rank"] <= core.HOLD_BUFFER_RANK
     for pick in data["sells"]:
-        assert pick["core_rank"] > core.HOLD_BUFFER_RANK
+        assert pick["code"] not in held
+        # pre_rank 是同口径名次；None 表示已跌出候选池，同样属于被卖出。
+        if pick.get("pre_rank") is not None:
+            assert pick["pre_rank"] > core.HOLD_BUFFER_RANK
 
 
 def test_rebuild_is_idempotent_and_prunes_non_node_rows() -> None:

@@ -65,6 +65,14 @@ def test_rebalance_buffer_boundary_and_unknown_names() -> None:
     assert unknown == ranked[: core.HOLD_TOP]
 
 
+def test_rebalance_sells_unknown_holding_when_pool_shorter_than_buffer() -> None:
+    """相对流动性下早期候选池可能少于 buffer，掉出池子的持仓仍必须卖出。"""
+    ranked = ["C00", "C01", "C02"]
+    target = rebalance.rebalance(["NOT_IN_UNIVERSE"], ranked)
+    assert "NOT_IN_UNIVERSE" not in target
+    assert target == ranked
+
+
 def test_rebalance_full_hold_is_stable() -> None:
     ranked = _ranked()
     assert rebalance.rebalance(ranked[:5], ranked) == ranked[:5]

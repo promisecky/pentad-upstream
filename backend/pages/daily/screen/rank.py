@@ -32,7 +32,7 @@ from services.scoring.reason.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 9  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 10  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -42,7 +42,7 @@ FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("history", "历史 ≥62 根", "≥62 根日 K，且近 61 日收盘、近 20 日成交量有效"),
     ("shares", "有份额可算规模", "库内有 ≤ 信号日的份额；规模 = 收盘价 × 份额"),
     ("aum", "规模 ≥2 亿", "aum_yi ≥ min_aum（默认 2 亿）"),
-    ("liquidity", "成交额 ≥0.5 亿", "最新成交额 amount_yi ≥ 0.5 亿；与防御流动性门槛一致"),
+    ("liquidity", "成交额 ≥当日中位数", "最新成交额 ≥ 当日 AUM 候选池中位数（core 截面相对流动性）"),
     ("core_pool", "策略评分池", "6 因子截面秩评分：深回撤/超跌/长动量为正，份额拥挤/放量为负"),
     ("core_hold", "缓冲带持仓", "每 5 个交易日调仓；前 5 名 + 已持有且排名≤15 继续持有"),
 )
@@ -59,7 +59,7 @@ STAGE_TEXT: dict[str, str] = {
     "bad_data": "数据异常（零价/零量）",
     "no_shares": "无份额数据",
     "small_aum": "规模不足 2 亿",
-    "low_liquidity": "最新成交额不足 0.5 亿",
+    "low_liquidity": "最新成交额低于当日候选池中位数",
     "core_pool": "策略评分池·未持有",
     "core_hold": "缓冲带持仓",
 }
@@ -257,7 +257,7 @@ def build(
 
     aum_rows = features.select_candidates(all_rows, min_aum, min_amount_yi=None)
     aum_codes = {r["code"] for r in aum_rows}
-    candidates = features.select_candidates(all_rows, min_aum)
+    candidates = features.select_core_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])

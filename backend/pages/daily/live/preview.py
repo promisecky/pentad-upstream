@@ -167,7 +167,7 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
     bench_map = {b["date"]: b["close"] for b in ctx["bench"]}
     rows = features.build_features(day, ctx["meta"], daily_all, ctx["shares_all"], bench_map)
     features.attach_macd(rows, day, provider)
-    candidates = features.select_candidates(rows)
+    candidates = features.select_core_candidates(rows)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
     held_codes, held = context.held_positions(conn, ctx["last_day"])

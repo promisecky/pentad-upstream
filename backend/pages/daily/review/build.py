@@ -147,7 +147,7 @@ def build_day(
 
     all_rows = features.build_features(signal, meta, sliced_daily, sliced_shares, bench_map)
     features.attach_macd(all_rows, signal, provider)
-    candidates = features.select_candidates(all_rows, min_aum)
+    candidates = features.select_core_candidates(all_rows, min_aum)
     cross_section.enrich(candidates, bench_bars)
     features.score(candidates)
 

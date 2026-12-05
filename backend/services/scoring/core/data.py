@@ -16,7 +16,7 @@ from services.kline import states as macd_states
 from services.scoring import features
 from services.scoring.core import rebalance
 from services.scoring.core import score as core
-from services.scoring.descriptors import cross_section, profile, slices
+from services.scoring.descriptors import cross_section, slices
 
 
 def load_context(conn: sqlite3.Connection, signal: str, load_end: str | None = None) -> dict[str, Any]:
@@ -51,13 +51,15 @@ def score_signal(
     min_aum: float = features.DEFAULT_MIN_AUM_YI,
     shares_before: bool = False,
     exclude: set[str] | None = None,
-    min_amount_yi: float | None = profile.LIQUIDITY_MIN_AMOUNT_YI,
+    min_amount_yi: float | None = None,
+    relative_liquidity: bool = True,
 ) -> list[dict[str, Any]]:
     """切片 → 特征 → 候选池 → core8 评分, 返回按分降序的行(含 core_rank)。
 
     shares_before=True 只用严格早于信号日的份额 = 正式策略分口径
     (当日份额 T+1 才发布), 周四下午即可用这份排名做买卖决定。
-    min_amount_yi 默认与防御一致; 回填卖出明细时传 None 以保留已跌破流动性门槛的旧持仓。
+    relative_liquidity=True 用当日候选池成交额中位数（core 正式口径）；
+    False 时按 min_amount_yi 过滤，回填卖出明细传 None 以保留已跌破门槛的旧持仓。
     """
     daily, shares = slices.slice_universe(
         ctx["daily_all"],
@@ -72,7 +74,10 @@ def score_signal(
     b_idx = bisect_right([b["date"] for b in bench], signal)
     bench_map = {b["date"]: b["close"] for b in bench[max(0, b_idx - features.HISTORY_DAYS) : b_idx]}
     rows = features.build_features(signal, ctx["meta"], daily, shares, bench_map)
-    candidates = features.select_candidates(rows, min_aum, min_amount_yi)
+    if relative_liquidity:
+        candidates = features.select_core_candidates(rows, min_aum)
+    else:
+        candidates = features.select_candidates(rows, min_aum, min_amount_yi)
     if exclude:
         candidates = [row for row in candidates if row["code"] not in exclude]
     return core.score_rows(candidates, daily, shares, ctx["provider"], signal)

@@ -28,7 +28,7 @@ from services.scoring.core import rebalance
 from services.scoring.core import score as core
 from services.scoring.core import store as core_store
 
-RULE_VERSION = "core8-t1-excl-v4"
+RULE_VERSION = "core8-t1-excl-v5"
 KEEP_TOP = 20  # 页面展示前 20; 持仓即使排名掉队也强制保留
 
 ProgressFn = Callable[[int, int, str], None]
@@ -280,7 +280,8 @@ def rebuild(
         record = records.get(decision_day)
         defense_codes = defense_plan.exclusion_codes(record) if record else set()
         full_scored = core_data.score_signal(
-            ctx, decision_day, min_aum, shares_before=True, min_amount_yi=None
+            ctx, decision_day, min_aum, shares_before=True,
+            min_amount_yi=None, relative_liquidity=False,
         )
         scored = core_data.score_signal(
             ctx, decision_day, min_aum, shares_before=True, exclude=defense_codes
@@ -418,7 +419,8 @@ def rebuild_node(
     basket, result = defense_plan.basket_at(conn, signal, basket_fn)
     defense_codes = defense_plan.candidate_codes(result) or defense_plan.equity_codes(basket)
     full_scored = core_data.score_signal(
-        ctx, signal, min_aum, shares_before=True, min_amount_yi=None
+        ctx, signal, min_aum, shares_before=True,
+        min_amount_yi=None, relative_liquidity=False,
     )
     scored = core_data.score_signal(
         ctx, signal, min_aum, shares_before=True, exclude=defense_codes
