@@ -23,6 +23,7 @@ from ops import ledger_nav
 from pages.daily.review import execution
 from services import read_model, strategy_store
 from services.scoring import features
+from services.scoring.core import decisions as core_decisions
 from services.scoring.core import store as core_store
 
 EPS = 1e-9
@@ -75,25 +76,38 @@ def _core_decisions(conn: sqlite3.Connection, calendar: list[str]) -> list[Ledge
     picks_by_node = core_store.holdings_by_node(conn)
     plans = execution.plans(picks_by_node, core_store.pre_ranks_by_node(conn))
     out: list[LedgerDecision] = []
-    for day in sorted(picks_by_node):
+    for row in core_decisions.decisions(conn):
+        day = row["date"]
         effective = _next_day(calendar, day)
         if effective is None:
             continue
         plan = plans.get(day) or {}
+        node = row["kind"] == "node"
         out.append(
             LedgerDecision(
                 decision_date=day,
                 effective_date=effective,
                 state="normal",
-                reason="5日节点",
-                target=_equal_target([p["code"] for p in picks_by_node[day]]),
-                sell_close=tuple(plan.get("sell_close") or ()),
-                sell_open=tuple(plan.get("sell_open") or ()),
-                node_date=day,
+                reason=row.get("reason") or "5日节点",
+                target=tuple((code, float(weight)) for code, weight in row["target"].items()),
+                sell_close=tuple(plan.get("sell_close") or ()) if node else (),
+                sell_open=tuple(plan.get("sell_open") or ()) if node else (),
+                node_date=row.get("node_date"),
                 source="ledger",
+                kind=row["kind"],
             )
         )
     return out
+
+
+def _state_at(states: dict[str, dict[str, Any]], day: str) -> dict[str, Any]:
+    """gated 只在 core 决策日切换；override 日沿用最近一个节点的状态。"""
+    latest = None
+    for date in sorted(states):
+        if date > day:
+            break
+        latest = states[date]
+    return latest or {}
 
 
 def _gated_decisions(
@@ -110,7 +124,7 @@ def _gated_decisions(
         if effective is None:
             continue
         core = core_by_day[day]
-        state_row = states.get(day) or {}
+        state_row = _state_at(states, day)
         state = state_row.get("state") or "cash"
         target = core.target if state == "normal" else ()
         sell_close: tuple[str, ...] = ()
@@ -120,17 +134,21 @@ def _gated_decisions(
         elif state == "cash" and previous_state != "cash":
             # 年线下方：节点收盘清仓，次日开始空仓。
             sell_close = tuple(code for code, _ in (out[-1].target if out else ()))
+        reason = str(state_row.get("reason") or ("ma250_above" if state == "normal" else "ma250_below_cash"))
+        if core.kind == "defense_exclusion" and state == "normal":
+            reason = core.reason
         out.append(
             LedgerDecision(
                 decision_date=day,
                 effective_date=effective,
                 state=state,
-                reason=str(state_row.get("reason") or ("ma250_above" if state == "normal" else "ma250_below_cash")),
+                reason=reason,
                 target=target,
                 sell_close=sell_close,
                 sell_open=sell_open,
                 node_date=day,
                 source="ledger",
+                kind=core.kind,
             )
         )
         previous_state = state
@@ -164,7 +182,10 @@ def _defense_decisions(
     states = _state_rows(conn, StrategyId.DEFENSE.value)
     holdings = _node_holdings(conn, StrategyId.DEFENSE.value)
     core_by_day = {d.decision_date: d for d in core_decisions}
-    first_node = min(core_by_day) if core_by_day else None
+    # 只有 5 日网格节点走“core 节点”分支；core 的防御强换日不是节点，
+    # 若误按节点处理会用空的核心持仓把防御清仓。
+    node_set = {str(row["signal_date"])[:10] for row in core_store.list_nodes(conn)}
+    first_node = min(node_set) if node_set else None
     triggers = {
         str(event["event_date"])[:10]: event
         for event in strategy_store.events(conn, StrategyId.DEFENSE.value)
@@ -176,44 +197,62 @@ def _defense_decisions(
     previous_state: str | None = None
     previous_target: tuple[tuple[str, float], ...] = ()
 
-    # 节点和周中触发必须按同一时间轴推进，否则周中触发后的节点会重复卖出 core。
     for day in sorted(set(core_by_day) | set(triggers)):
         effective = _next_day(calendar, day)
         if effective is None:
             continue
-        if day in core_by_day:
-            core = core_by_day[day]
+        if day in triggers and day not in node_set:
+            state = "defense"
+            target = _trigger_target(conn, triggers[day])
+            reason = f"defense_trigger={day}"
+            node_date = str(triggers[day].get("node_date") or "")[:10] or None
+            source = "live"
+            kind = "defense_trigger"
+        elif day in node_set:
+            core = core_by_day.get(day) or LedgerDecision(
+                decision_date=day,
+                effective_date=effective,
+                state="normal",
+                reason="5日节点",
+                target=(),
+                node_date=day,
+            )
             state_row = states.get(day) or {}
             state = state_row.get("state") or ("defense" if day in triggers else "normal")
             target = _weight_target(holdings.get(day, [])) if state == "defense" else core.target
             if state == "normal" and previous_state == "defense":
                 reason = "defense_recover"
+                kind = "defense_recover"
             elif state == "normal":
                 reason = "5日节点"
+                kind = "node"
             else:
                 raw_reason = str(state_row.get("reason") or "defense_trigger")
                 trigger = raw_reason.split("=", 1)[1] if "=" in raw_reason else None
                 if day in triggers or previous_state != "defense":
                     reason = raw_reason
+                    kind = "defense_trigger"
                 else:
                     # 已经处于防御、只是到节点做篮子再平衡，不是新触发。
                     reason = f"defense_node={trigger}" if trigger else "defense_node"
+                    kind = "node"
             node_date = day
             source = "ledger"
         else:
-            state = "defense"
-            target = _trigger_target(conn, triggers[day])
-            reason = f"defense_trigger={day}"
-            node_date = str(triggers[day].get("node_date") or "")[:10] or None
-            source = "migration"
+            # core 强换日但防御未触发（数据不一致）：不生成防御决策，避免清仓。
+            continue
 
         sell_close: tuple[str, ...] = ()
         sell_open: tuple[str, ...] = ()
         if state == "normal" and previous_state == "normal":
-            sell_close, sell_open = core_by_day[day].sell_close, core_by_day[day].sell_open
+            core = core_by_day.get(day)
+            if core is not None:
+                sell_close, sell_open = core.sell_close, core.sell_open
         elif state != previous_state and previous_state is not None:
-            # 进入防御或恢复：决策日收盘同时卖出旧篮子、买入新篮子。
-            sell_close = tuple(code for code, _ in previous_target)
+            # 进入防御或恢复：决策日收盘卖出旧篮子中不在新目标的标的；
+            # 新目标保留的名字只做权重调整，不能先卖后买（防御篮子常与 core 重叠）。
+            keep = {code for code, _ in target}
+            sell_close = tuple(code for code, _ in previous_target if code not in keep)
         out.append(
             LedgerDecision(
                 decision_date=day,
@@ -225,13 +264,13 @@ def _defense_decisions(
                 sell_open=sell_open,
                 node_date=node_date,
                 source=source,
+                kind=kind,
             )
         )
         previous_state = state
         previous_target = target
 
     return out
-
 
 def _attach_prices(conn: sqlite3.Connection, result: LedgerResult) -> None:
     """成交价：正式账本全部按决策日收盘价；缺价留 None，不伪造。"""
