@@ -1,9 +1,10 @@
 import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
-import type { DefenseBasket, DefenseCandidate, RealtimeQuote } from '../../api/types';
+import type { CoreFactor, DefenseBasket, DefenseCandidate, RealtimeQuote } from '../../api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
+import FactorDetailTable from './FactorDetailTable';
 
 function shortName(name?: string | null, max = 10) {
   if (!name) return '';
@@ -42,31 +43,72 @@ function resultTag(row: DefenseCandidate, names: Map<string, string | null>) {
   return <Tag>{row.status}</Tag>;
 }
 
-function details(row: DefenseCandidate, names: Map<string, string | null>) {
+function defenseFactors(row: DefenseCandidate): CoreFactor[] {
   const parts = row.score_parts;
+  if (!parts) return [];
+  return [
+    {
+      key: 'down_capture',
+      label: '下跌捕获',
+      kind: 'num',
+      value: row.down_capture,
+      z: parts.down_capture,
+      weight: 0.2,
+      contrib: Number((parts.down_capture * 0.2).toFixed(4)),
+    },
+    {
+      key: 'down_excess',
+      label: '下跌超额',
+      kind: 'pct',
+      value: row.down_excess,
+      z: parts.down_excess,
+      weight: 0.2,
+      contrib: Number((parts.down_excess * 0.2).toFixed(4)),
+    },
+    {
+      key: 'beta',
+      label: 'Beta',
+      kind: 'num',
+      value: row.beta,
+      z: parts.beta,
+      weight: 0.2,
+      contrib: Number((parts.beta * 0.2).toFixed(4)),
+    },
+    {
+      key: 'vol',
+      label: '60日波动',
+      kind: 'pct',
+      value: row.vol,
+      z: parts.vol,
+      weight: 0.2,
+      contrib: Number((parts.vol * 0.2).toFixed(4)),
+    },
+    {
+      key: 'dd120',
+      label: '120日回撤',
+      kind: 'pct',
+      value: row.dd120,
+      z: parts.dd120,
+      weight: 0.2,
+      contrib: Number((parts.dd120 * 0.2).toFixed(4)),
+    },
+  ];
+}
+
+function details(row: DefenseCandidate, names: Map<string, string | null>) {
   const withText = corrWithText(row, names);
   return (
-    <Space direction="vertical" size={6} style={{ fontSize: 12 }}>
-      <Space size={20} wrap>
+    <Space direction="vertical" size={6} style={{ width: '100%' }}>
+      <Space size={20} wrap style={{ fontSize: 12 }}>
         <span>主题：{row.theme}</span>
-        <span>Beta：{fmtNum(row.beta, 2)}</span>
-        <span>60日波动：{fmtPct(row.vol, 1)}</span>
         <span>最大相关：{withText ? `${withText} ${fmtNum(row.corr_max, 2)}` : '—'}</span>
         <span>最新成交额：{fmtNum(row.amount_yi, 2)} 亿</span>
-        <span>120日回撤：{fmtPct(row.dd120, 1)}</span>
         <span>状态：{row.status}</span>
       </Space>
-      {parts && (
-        <Space size={16} wrap>
-          <Typography.Text type="secondary">防御分拆解（截面分，越高越好）：</Typography.Text>
-          <span>下跌捕获 {fmtNum(parts.down_capture, 2)}</span>
-          <span>下跌超额 {fmtNum(parts.down_excess, 2)}</span>
-          <span>Beta {fmtNum(parts.beta, 2)}</span>
-          <span>波动 {fmtNum(parts.vol, 2)}</span>
-          <span>回撤 {fmtNum(parts.dd120, 2)}</span>
-          <Typography.Text type="secondary">防御分 = 五项截面分均值</Typography.Text>
-        </Space>
-      )}
+      <FactorDetailTable
+        factors={defenseFactors(row)}
+        formula="防御分 = 五项截面分均值；截面分越高越好，和原始策略分不是同一口径。"
+      />
     </Space>
   );
 }
@@ -127,20 +169,19 @@ export default function DefenseRankingCard({
   }
 
   const columns: ColumnsType<DefenseCandidate> = [
-    { title: '排名', dataIndex: 'rank', width: 48, align: 'right' },
     {
-      title: '标的',
-      width: 138,
-      render: (_, row) => (
-        <div>
-          <span>{row.code}</span>
-          <div style={{ fontSize: 11, color: 'var(--pentad-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {row.name ?? row.code}
-          </div>
-        </div>
-      ),
+      title: '排名',
+      width: 64,
+      render: (_, row) => <Tag color={row.selected ? 'green' : 'blue'}>{row.rank}</Tag>,
     },
-    { title: '防御分', dataIndex: 'score', width: 70, align: 'right', render: (v: number) => fmtNum(v, 3) },
+    { title: '代码', dataIndex: 'code', width: 78 },
+    {
+      title: '名称',
+      dataIndex: 'name',
+      width: 130,
+      render: (name: string | null | undefined, row: DefenseCandidate) => name ?? row.code,
+    },
+    { title: '防御分', dataIndex: 'score', width: 76, align: 'right', render: (v: number) => fmtNum(v, 3) },
     {
       title: '今日涨跌',
       key: 'pct',
@@ -328,14 +369,13 @@ export default function DefenseRankingCard({
             setPageSize(nextSize);
           },
         }}
-        scroll={{ x: 680 }}
+        scroll={{ x: 760 }}
         onChange={(_pagination, _filters, _sorter, extra) => {
           if (extra.action === 'sort') setPage(1);
         }}
         locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无防御候选' }}
-        onRow={(row) => ({
-          style: { cursor: 'pointer', background: row.selected ? 'var(--pentad-success-bg)' : undefined },
-        })}
+        rowClassName={(row) => (row.selected ? 'daily-row-active' : '')}
+        onRow={() => ({ style: { cursor: 'pointer' } })}
         expandable={{
           expandedRowRender: (row) => {
             const held = entryDateByCode.has(row.code);

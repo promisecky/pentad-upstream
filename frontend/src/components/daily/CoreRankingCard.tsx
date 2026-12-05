@@ -2,8 +2,9 @@ import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } fr
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import type { CoreFactor } from '../../api/types';
-import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
+import FactorDetailTable from './FactorDetailTable';
 
 export interface CoreRankRow {
   rank: number | null;
@@ -48,13 +49,6 @@ function rankTag(rank: number | null, holdTop: number, bufferRank: number, held:
   return <Tag color={color}>{rank}</Tag>;
 }
 
-function factorValue(factor: CoreFactor) {
-  if (factor.value == null) return '—';
-  if (factor.kind === 'pct') return fmtPct(factor.value, 1);
-  if (factor.kind === 'days') return `${fmtNum(factor.value, 1)} 天`;
-  return fmtNum(factor.value, 2);
-}
-
 function comparePct(a: CoreRankRow, b: CoreRankRow): number {
   if (a.pct == null && b.pct == null) return 0;
   if (a.pct == null) return -1;
@@ -63,39 +57,15 @@ function comparePct(a: CoreRankRow, b: CoreRankRow): number {
 }
 
 function FactorDetail({ row }: { row: CoreRankRow }) {
-  if (!row.factors?.length) {
-    return (
-      <Space direction="vertical" size={4} style={{ fontSize: 12 }}>
-        <span>阶段：{row.stage ?? '—'}</span>
-        <span>理由：{row.reasonText ?? '暂无因子拆解（未进入评分池）'}</span>
-      </Space>
-    );
-  }
   return (
     <Space direction="vertical" size={6} style={{ width: '100%' }}>
-      {row.reasonText && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{row.reasonText}</Typography.Text>}
-      <Table<CoreFactor>
-        size="small"
-        rowKey="key"
-        pagination={false}
-        dataSource={row.factors}
-        columns={[
-          { title: '因子', dataIndex: 'label', width: 130 },
-          { title: '原始值', width: 100, align: 'right', render: (_, f) => factorValue(f) },
-          { title: '截面分', width: 90, align: 'right', render: (_, f) => fmtNum(f.z, 2) },
-          { title: '权重', width: 80, align: 'right', render: (_, f) => (f.weight == null ? '—' : fmtPct(f.weight, 0)) },
-          {
-            title: '贡献',
-            width: 90,
-            align: 'right',
-            render: (_, f) => <span style={{ color: returnColor(f.contrib) }}>{fmtNum(f.contrib, 4)}</span>,
-          },
-        ]}
-        locale={{ emptyText: '无因子拆解' }}
-      />
-      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-        策略分 = Σ(截面分 × 权重) + 惩罚项；截面分是当日候选池内的相对位置，不是收益预测。
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        阶段：{row.stage ?? '—'} · {row.reasonText ?? '暂无因子拆解（未进入评分池）'}
       </Typography.Text>
+      <FactorDetailTable
+        factors={row.factors ?? []}
+        formula="策略分 = Σ(截面分 × 权重) + 惩罚项；截面分是当日候选池内的相对位置，不是收益预测。"
+      />
     </Space>
   );
 }
