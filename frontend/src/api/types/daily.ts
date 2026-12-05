@@ -439,6 +439,13 @@ export interface StrategyEntityEvent {
   /** 防御触发日收盘/下一节点收盘的账本净值。 */
   nav_start?: number | null;
   nav_end?: number | null;
+  /** 触发日宏观条件；用于明细卡片秒开，不必等历史防御篮子重算。 */
+  breadth60?: number | null;
+  breadth_threshold?: number | null;
+  hs300_below_ma250?: boolean | null;
+  risk_condition?: boolean | null;
+  candidate_count?: number | null;
+  ma60_above?: number | null;
   top10_return?: number | null;
   hs300_return?: number | null;
 }

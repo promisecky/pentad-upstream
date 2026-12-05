@@ -76,12 +76,35 @@ def test_defense_trigger_event_includes_nav_start_and_end() -> None:
             {"date": "2026-11-19", "nav": 2.02, "daily_return": 0.01},
         ],
     )
+    analytics_repo.ensure_schema(conn)
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO fact_macro_daily "
+            "(signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, breadth_threshold, risk_condition) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("2026-11-18", 3900.0, 4000.0, 1, 0.20, 0.30, 1),
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO factor_defense_daily "
+            "(signal_date, code, hard_floor_pass, defense_score, selected, selection_status) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                ("2026-11-18", "515020", 1, 0.9, 1, "入选"),
+                ("2026-11-18", "515300", 1, 0.8, 0, "MA60 水下"),
+            ],
+        )
 
     data = router.events("defense", "2026-11-18", "2026-11-19")
     event = data["events"][0]
 
     assert event["nav_start"] == pytest.approx(2.0)
     assert event["nav_end"] == pytest.approx(2.02)
+    assert event["breadth60"] == pytest.approx(0.20)
+    assert event["breadth_threshold"] == pytest.approx(0.30)
+    assert event["hs300_below_ma250"] is True
+    assert event["risk_condition"] is True
+    assert event["candidate_count"] == 2
+    assert event["ma60_above"] == 1
 
 
 def test_strategy_nodes_include_nav_start_and_end() -> None:

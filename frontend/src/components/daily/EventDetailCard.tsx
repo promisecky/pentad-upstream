@@ -80,6 +80,7 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
   const ranking = useMemo(() => basket.data?.ranking ?? [], [basket.data?.ranking]);
   const rankingByCode = useMemo(() => new Map(ranking.map((row) => [row.code, row])), [ranking]);
   const weightByCode = useMemo(() => new Map(holdings.map((holding) => [holding.code, holding.weight])), [holdings]);
+  const treasuryWeight = weightByCode.get(treasuryCode) ?? null;
   const holdingRows = useMemo<HoldingRow[]>(() => {
     const base: EventHolding[] = basket.data
       ? [
@@ -132,13 +133,15 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
       title: '成交额',
       width: 88,
       align: 'right',
-      render: (_, row) => (row.isTreasury ? '—' : `${fmtNum(row.candidate?.amount_yi, 1)} 亿`),
+      render: (_, row) => (row.isTreasury || !row.candidate ? '—' : `${fmtNum(row.candidate.amount_yi, 1)} 亿`),
     },
     {
       title: 'MA60',
       width: 72,
-      render: (_, row) =>
-        row.isTreasury ? '—' : row.candidate?.ma60_ok ? <Tag color="green">水上</Tag> : <Tag color="red">水下</Tag>,
+      render: (_, row) => {
+        if (row.isTreasury || !row.candidate) return '—';
+        return row.candidate.ma60_ok ? <Tag color="green">水上</Tag> : <Tag color="red">水下</Tag>;
+      },
     },
     {
       title: '相关性',
@@ -155,9 +158,16 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
   ];
 
   const b = basket.data;
-  const conditions = b
-    ? `breadth60 ${fmtPct(b.breadth60, 1)} < ${fmtPct(b.threshold, 0)} · 沪深300 ${b.hs300_below_ma250 ? '低于' : '高于'} MA250`
-    : '收盘确认风险条件后执行';
+  const breadth = b?.breadth60 ?? event.breadth60 ?? null;
+  const threshold = b?.threshold ?? event.breadth_threshold ?? null;
+  const belowMa250 = b?.hs300_below_ma250 ?? event.hs300_below_ma250 ?? null;
+  const risk = b?.risk ?? event.risk_condition ?? null;
+  const candidateCount = b?.candidate_count ?? event.candidate_count ?? null;
+  const ma60Above = b?.ma60_above ?? event.ma60_above ?? null;
+  const conditions =
+    breadth != null && threshold != null && belowMa250 != null
+      ? `breadth60 ${fmtPct(breadth, 1)} < ${fmtPct(threshold, 0)} · 沪深300 ${belowMa250 ? '低于' : '高于'} MA250`
+      : '收盘确认风险条件后执行';
 
   return (
     <Card
@@ -180,21 +190,25 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
             {
               key: 'risk',
               label: '风险状态',
-              children: b ? <Tag color={b.risk ? 'red' : 'default'}>{b.risk ? '触发' : '未触发'}</Tag> : '—',
+              children:
+                risk == null ? '—' : <Tag color={risk ? 'red' : 'default'}>{risk ? '触发' : '未触发'}</Tag>,
             },
             {
               key: 'mix',
               label: '防御配置',
               children: b
                 ? `${fmtPct(b.equity_weight, 0)} 权益 + ${fmtPct(b.treasury.weight, 0)} 国债`
-                : '40% 权益 + 60% 国债',
+                : treasuryWeight != null
+                  ? `${fmtPct(1 - treasuryWeight, 0)} 权益 + ${fmtPct(treasuryWeight, 0)} 国债`
+                  : '40% 权益 + 60% 国债',
             },
             {
               key: 'pool',
               label: '候选池',
-              children: b
-                ? `${b.candidate_count} 只候选 · MA60 水上 ${b.ma60_above ?? '—'} 只`
-                : '—',
+              children:
+                candidateCount != null
+                  ? `${candidateCount} 只候选 · MA60 水上 ${ma60Above ?? '—'} 只`
+                  : '—',
             },
           ]}
         />

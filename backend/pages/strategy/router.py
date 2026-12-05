@@ -1238,6 +1238,24 @@ def events(
             event["return_end"] = event["node_date"]
             event["nav_start"] = _nav_value(conn, sid.value, event["event_date"])
             event["nav_end"] = _nav_value(conn, sid.value, event["node_date"])
+            macro = conn.execute(
+                "SELECT breadth60, breadth_threshold, hs300_below_ma250, risk_condition "
+                "FROM fact_macro_daily WHERE signal_date=?",
+                (event["event_date"],),
+            ).fetchone()
+            if macro:
+                event["breadth60"] = macro["breadth60"]
+                event["breadth_threshold"] = macro["breadth_threshold"]
+                event["hs300_below_ma250"] = bool(macro["hs300_below_ma250"])
+                event["risk_condition"] = bool(macro["risk_condition"])
+            pool = conn.execute(
+                "SELECT COUNT(*), SUM(CASE WHEN selection_status <> 'MA60 水下' THEN 1 ELSE 0 END) "
+                "FROM factor_defense_daily WHERE signal_date=?",
+                (event["event_date"],),
+            ).fetchone()
+            if pool and pool[0]:
+                event["candidate_count"] = int(pool[0])
+                event["ma60_above"] = int(pool[1] or 0)
             prev_node = conn.execute(
                 "SELECT MAX(signal_date) FROM fitted_core_summary WHERE signal_date <= ?",
                 (event["event_date"],),
