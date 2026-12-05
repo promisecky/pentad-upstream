@@ -166,8 +166,12 @@ export interface DailyNodeDetail {
   next_rebalance: string | null;
   generated_at: string | null;
   rule_version: string;
-  scored: number;
-  min_aum_yi: number;
+  /** 周中防御强换没有“评分池”口径；常规节点为候选池数量。 */
+  scored: number | null;
+  min_aum_yi: number | null;
+  /** true=周中防御强换（defense_exclusion），false/缺省=5 日节点。 */
+  override?: boolean;
+  reason?: string | null;
   holdings: DailyNodePick[];
   sells: DailyNodePick[];
   ranked: DailyNodePick[];

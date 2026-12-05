@@ -303,6 +303,31 @@ function buildComparisonRows(rows: TradeRow[]): ComparisonRow[] {
   const out: ComparisonRow[] = [];
   for (const date of dates) {
     const group = nodeGroups.get(date);
+    const dateEvents = events.get(date) ?? [];
+    if (dateEvents.length > 0) {
+      // 周中触发日不再另起一行：把同日 core/gated 的强换并入触发行，避免“未交易”误读。
+      const core = group?.core ?? latestNodeBefore(rows, 'core', date);
+      const gated = group?.gated ?? latestNodeBefore(rows, 'gated', date);
+      const coreFresh = core?.date === date;
+      const gatedFresh = gated?.date === date;
+      for (const event of dateEvents) {
+        out.push({
+          key: event.key,
+          kind: 'event',
+          date,
+          end: core?.end ?? event.end ?? event.event?.node_date ?? null,
+          core,
+          gated,
+          defense: event,
+          event,
+          staleCore: coreFresh ? undefined : core?.date,
+          staleGated: gatedFresh ? undefined : gated?.date,
+          top10: coreFresh ? core.top10 : event.top10,
+          hs300: coreFresh ? core.hs300 : event.hs300,
+        });
+      }
+      continue;
+    }
     if (group) {
       const core = group.core;
       const gated = group.gated;
@@ -317,24 +342,6 @@ function buildComparisonRows(rows: TradeRow[]): ComparisonRow[] {
         defense,
         top10: core?.top10 ?? gated?.top10 ?? defense?.top10 ?? null,
         hs300: core?.hs300 ?? gated?.hs300 ?? defense?.hs300 ?? null,
-      });
-    }
-    for (const event of events.get(date) ?? []) {
-      const corePrev = latestNodeBefore(rows, 'core', date);
-      const gatedPrev = latestNodeBefore(rows, 'gated', date);
-      out.push({
-        key: event.key,
-        kind: 'event',
-        date,
-        end: event.end,
-        core: corePrev,
-        gated: gatedPrev,
-        defense: event,
-        event,
-        staleCore: corePrev?.date,
-        staleGated: gatedPrev?.date,
-        top10: event.top10,
-        hs300: event.hs300,
       });
     }
   }
@@ -353,8 +360,9 @@ function StrategyCell({
   if (!row) return <Typography.Text type="secondary">—</Typography.Text>;
   const state = row.state?.state;
   const isEvent = row.kind === 'event';
-  const label = isEvent ? '防御触发' : state === 'cash' ? '空仓' : state === 'defense' ? '防御' : '正常';
-  const color = isEvent ? 'orange' : state === 'cash' ? 'red' : state === 'defense' ? 'orange' : 'green';
+  const forced = !isEvent && row.node?.state?.decision_kind === 'defense_exclusion';
+  const label = isEvent ? '防御触发' : forced ? '强换' : state === 'cash' ? '空仓' : state === 'defense' ? '防御' : '正常';
+  const color = isEvent ? 'orange' : forced ? 'volcano' : state === 'cash' ? 'red' : state === 'defense' ? 'orange' : 'green';
   return (
     <Space direction="vertical" size={3} style={{ fontSize: 12 }}>
       <Space size={6} wrap>
@@ -450,16 +458,30 @@ const comparisonColumns: ColumnsType<ComparisonRow> = [
   {
     title: '原始策略',
     width: 250,
-    render: (_, row) => (
-      <StrategyCell row={row.core} staleDate={row.kind === 'event' ? row.staleCore : undefined} hideReturn={row.kind === 'event'} />
-    ),
+    render: (_, row) => {
+      const sameDay = row.core?.date === row.date;
+      return (
+        <StrategyCell
+          row={row.core}
+          staleDate={row.kind === 'event' && !sameDay ? row.staleCore : undefined}
+          hideReturn={row.kind === 'event' && !sameDay}
+        />
+      );
+    },
   },
   {
     title: '年线限制',
     width: 190,
-    render: (_, row) => (
-      <StrategyCell row={row.gated} staleDate={row.kind === 'event' ? row.staleGated : undefined} hideReturn={row.kind === 'event'} />
-    ),
+    render: (_, row) => {
+      const sameDay = row.gated?.date === row.date;
+      return (
+        <StrategyCell
+          row={row.gated}
+          staleDate={row.kind === 'event' && !sameDay ? row.staleGated : undefined}
+          hideReturn={row.kind === 'event' && !sameDay}
+        />
+      );
+    },
   },
   {
     title: '策略+防御',
@@ -716,7 +738,7 @@ function TradesDetailPanel() {
             }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-            默认按日期对照三策略；切换上方策略筛选查看单策略完整动作、持仓 K 线与防御公式。周中触发行的原始/年线为沿用上一节点。
+            默认按日期对照三策略；切换上方策略筛选查看单策略完整动作、持仓 K 线与防御公式。周中触发行：原始/年线当日有强换时展示强换后的持仓与收益，无重叠时沿用上一节点。
           </Typography.Text>
         </>
       ) : (

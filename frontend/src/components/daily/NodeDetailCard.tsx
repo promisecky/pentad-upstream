@@ -193,13 +193,15 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
   return (
     <Card
       size="small"
-      title={`换仓节点 ${detail.signal_date}`}
+      title={detail.override ? `周中防御强换 ${detail.signal_date}` : `换仓节点 ${detail.signal_date}`}
       extra={
         <Space size={8} wrap>
+          {detail.override && <Tag color="volcano">周中强换</Tag>}
           <Tag color="blue">{ruleVersionLabel(detail.rule_version)}</Tag>
           <Tag>{detail.next_rebalance ? `下次换仓 ${detail.next_rebalance}` : '已到日历尾部'}</Tag>
           <Typography.Text type="secondary">
-            评分池 {detail.scored} · 节点等权收益{' '}
+            {detail.scored != null && `评分池 ${detail.scored} · `}
+            {detail.override ? '强换后等权收益' : '节点等权收益'}{' '}
             <span style={{ color: returnColor(detail.return) }}>{fmtSignedPct(detail.return)}</span>
             {detail.ongoing && `（本段至今，截至 ${detail.as_of ?? '最新'}）`}
           </Typography.Text>
@@ -208,10 +210,11 @@ export default function NodeDetailCard({ detail, loading, error, segmentEnd }: P
     >
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          每 5 个交易日换仓一次：策略分和目标都只用 T-1 份额，节点日收盘同时卖出掉出前 15 的持仓、
-          买入新的前 5 名。持仓按节点收盘价计价，等权、不扣费用，与日度归因同口径。上方列表点任意一行
-          看该节点明细；下方持仓点任意行或行首箭头展开该标的 K 线（红色=买入日、蓝色=卖出日、
-          灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
+          {detail.override
+            ? '周中防御触发：核心在当日收盘卖出防御候选池内的重叠持仓，并按排名补齐目标；下一节点恢复常规换仓。持仓按决策日收盘价计价，等权、不扣费用。'
+            : '每 5 个交易日换仓一次：策略分和目标都只用 T-1 份额，节点日收盘同时卖出掉出前 15 的持仓、买入新的前 5 名。持仓按节点收盘价计价，等权、不扣费用，与日度归因同口径。'}
+          上方列表点任意一行看该节点明细；下方持仓点任意行或行首箭头展开该标的 K 线（红色=买入日、
+          蓝色=卖出日、灰色虚线=节点日）、持有期逐日涨跌与策略分构成。
         </Typography.Text>
 
         <NavSummary detail={detail} />

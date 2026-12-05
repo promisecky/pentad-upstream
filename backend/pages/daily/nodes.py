@@ -224,14 +224,23 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
     方便直接对照“这一周名次怎么变、净值从哪走到哪”。
     """
     node = core_store.get_node(conn, signal)
+    override = False
     if node is None:
-        raise ValueError(f"{signal} 不是换仓节点")
+        # 周中防御触发日没有 5 日节点，但有 core 强换决策；同样允许展开明细。
+        node = core_store.get_override(conn, signal)
+        if node is None:
+            raise ValueError(f"{signal} 不是换仓节点")
+        override = True
+        node = {**node, "scored": None, "min_aum_yi": None}
     as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     next_signal, next_ranks, next_excluded = _next_rank_context(conn, signal)
     ongoing = next_signal is None
     mark = as_of if ongoing else next_signal
     picks = node["holdings"] + node["sells"] + node["ranked"]
     top_codes = _top_codes_at(conn, signal)
+    if not top_codes:
+        # 周中强换只有 override_pick，没有常规节点榜；用当日强换榜的前 10 做对照。
+        top_codes = [p["code"] for p in node.get("ranked", []) if (p.get("core_rank") or 999) <= TOP_BENCH_N]
     codes = sorted({p["code"] for p in picks} | set(top_codes))
     load_end = max(d for d in (signal, mark) if d)
     prices = load_price_range(conn, codes, signal, load_end)
@@ -304,6 +313,8 @@ def detail(conn: sqlite3.Connection, signal: str) -> dict[str, Any]:
     data["holdings"] = [enrich(p) for p in node["holdings"]]
     data["sells"] = [enrich(p) for p in node["sells"]]
     data["ranked"] = [enrich(p) for p in node["ranked"]]
+    data["override"] = override
+    data["reason"] = node.get("reason")
     data["return"] = _equal_weight(prices, [p["code"] for p in node["holdings"]], signal, mark)
     data["top10_return"] = _equal_weight(prices, top_codes, signal, mark)
     data["hs300"] = _index_pair(conn, attribution.HS300_CODE, signal, mark)

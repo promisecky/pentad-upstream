@@ -342,6 +342,8 @@ export interface StrategyEntityState {
   node_date: string | null;
   /** 日度账本：该状态由哪一天的决策生效。 */
   decision_date?: string | null;
+  /** node=5日节点; defense_exclusion=周中防御强换。 */
+  decision_kind?: string | null;
   source?: string;
 }
 

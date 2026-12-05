@@ -214,6 +214,40 @@ def test_detail_enriches_prices_and_rejects_non_node() -> None:
         nodes.detail(conn, "2024-01-05")
 
 
+def test_detail_supports_midweek_override() -> None:
+    """周中防御强换日不是 5 日节点，但 core 明细仍要能展开。"""
+    from data.store.database import get_conn
+
+    conn = get_conn()
+    _seed(conn)
+    with conn:
+        core_store.replace_override(
+            conn,
+            {
+                "signal_date": "2024-01-04",
+                "trigger_date": "2024-01-04",
+                "effective_date": "2024-01-05",
+                "next_rebalance": DAYS[1],
+                "reason": "defense_exclusion=2024-01-04",
+                "defense_basket": {"510500": 0.4},
+                "candidates": ["510500"],
+                "excluded": ["510500"],
+                "target": {"159915": 1.0},
+                "rule_version": "core8-v1",
+                "generated_at": GENERATED_AT,
+            },
+            [_pick("159915", 2, "buy"), _pick("510500", 9, "sell")],
+        )
+
+    data = nodes.detail(conn, "2024-01-04")
+
+    assert data["override"] is True
+    assert data["scored"] is None
+    assert data["reason"] == "defense_exclusion=2024-01-04"
+    assert [p["code"] for p in data["holdings"]] == ["159915"]
+    assert data["rank_end_date"] == DAYS[1]
+
+
 def test_detail_adds_nav_and_next_node_rank() -> None:
     """节点明细要看得到这一段净值起点/终点，以及评分前 20 在下一节点的名次。"""
     from data.store.database import get_conn
