@@ -436,6 +436,9 @@ export interface StrategyEntityEvent {
   reason: string | null;
   return?: number | null;
   return_end?: string | null;
+  /** 防御触发日收盘/下一节点收盘的账本净值。 */
+  nav_start?: number | null;
+  nav_end?: number | null;
   top10_return?: number | null;
   hs300_return?: number | null;
 }

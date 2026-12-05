@@ -1236,6 +1236,8 @@ def events(
             holdings = strategy_store.holdings(conn, StrategyId.DEFENSE.value, event["node_date"])
             event["return"] = _weighted_return(conn, holdings, event["event_date"], event["node_date"])
             event["return_end"] = event["node_date"]
+            event["nav_start"] = _nav_value(conn, sid.value, event["event_date"])
+            event["nav_end"] = _nav_value(conn, sid.value, event["node_date"])
             prev_node = conn.execute(
                 "SELECT MAX(signal_date) FROM fitted_core_summary WHERE signal_date <= ?",
                 (event["event_date"],),

@@ -561,6 +561,8 @@ function TradesDetailPanel() {
         ongoing: false,
         holdings: nextNode?.holdings ?? [],
         value: event.return ?? null,
+        navStart: event.nav_start ?? null,
+        navEnd: event.nav_end ?? null,
         top10: event.top10_return ?? null,
         hs300: event.hs300_return ?? null,
         returnEnd: event.return_end ?? event.node_date ?? null,

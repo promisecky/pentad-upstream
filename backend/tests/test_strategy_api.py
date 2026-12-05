@@ -51,6 +51,39 @@ def test_strategy_api_reads_entities() -> None:
     assert rank["rows"][0]["code"] == "510300"
 
 
+def test_defense_trigger_event_includes_nav_start_and_end() -> None:
+    _seed()
+    conn = get_conn()
+    strategy_store.replace_events(
+        conn,
+        "defense",
+        [
+            {
+                "event_date": "2026-11-18",
+                "event_type": "defense_trigger",
+                "from_state": "normal",
+                "to_state": "defense",
+                "node_date": "2026-11-19",
+                "reason": "test",
+            }
+        ],
+    )
+    strategy_store.replace_nav(
+        conn,
+        "defense",
+        [
+            {"date": "2026-11-18", "nav": 2.0, "daily_return": 0.0},
+            {"date": "2026-11-19", "nav": 2.02, "daily_return": 0.01},
+        ],
+    )
+
+    data = router.events("defense", "2026-11-18", "2026-11-19")
+    event = data["events"][0]
+
+    assert event["nav_start"] == pytest.approx(2.0)
+    assert event["nav_end"] == pytest.approx(2.02)
+
+
 def test_strategy_nodes_include_nav_start_and_end() -> None:
     """节点行要能直接看到这一段开始/结束时的策略净值。"""
     _seed()
