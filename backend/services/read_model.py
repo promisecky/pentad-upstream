@@ -15,6 +15,9 @@ from typing import Any
 
 OVERVIEW_KEY = "strategies/overview"
 OVERVIEW_REVISION_KEY = "overview_revision"
+COMPARE_KEY_PREFIX = "strategies/compare"
+COMPARE_REVISION_KEY = "compare_revision"
+COMPARE_CACHE_LIMIT = 20
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -56,24 +59,52 @@ def clear(conn: sqlite3.Connection, key: str | None = None) -> None:
             conn.execute("DELETE FROM api_read_model")
 
 
-def bump_overview(conn: sqlite3.Connection) -> None:
-    """由计算层在账本重建完成后调用；API 不再为 revision 扫事实表。"""
-    ensure_schema(conn)
+def compare_key(start: str | None, end: str | None) -> str:
+    """按区间缓存对比响应；None 归一为全历史/最新。"""
+    return f"{COMPARE_KEY_PREFIX}:{start or 'all'}:{end or 'latest'}"
+
+
+def prune(conn: sqlite3.Connection, prefix: str, keep: int = COMPARE_CACHE_LIMIT) -> None:
+    """同一 revision 内只保留最近若干区间，防止用户自选区间无限增长。"""
+    if keep < 1:
+        keep = 1
     with conn:
         conn.execute(
-            "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)",
-            (
-                OVERVIEW_REVISION_KEY,
-                str(time.time_ns()),
-                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            ),
+            "DELETE FROM api_read_model WHERE key LIKE ? AND key NOT IN ("
+            "SELECT key FROM api_read_model WHERE key LIKE ? "
+            "ORDER BY generated_at DESC, key DESC LIMIT ?)",
+            (f"{prefix}%", f"{prefix}%", keep),
         )
+
+
+def bump_read_models(conn: sqlite3.Connection) -> None:
+    """计算层在账本重建完成后调用：更新全部读模型 revision，并丢弃旧缓存。
+
+    旧缓存仍然可重建，清空只影响下一次请求的延迟，不影响任何事实/账本。
+    """
+    ensure_schema(conn)
+    stamp = str(time.time_ns())
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with conn:
+        for key in (OVERVIEW_REVISION_KEY, COMPARE_REVISION_KEY):
+            conn.execute(
+                "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)",
+                (key, stamp, now),
+            )
+        conn.execute("DELETE FROM api_read_model")
+
+
+def _revision(conn: sqlite3.Connection, key: str) -> str:
+    ensure_schema(conn)
+    row = conn.execute("SELECT value FROM app_meta WHERE key=?", (key,)).fetchone()
+    return str(row["value"]) if row is not None else "0"
 
 
 def overview_revision(conn: sqlite3.Connection) -> str:
     """读计算层写入的 revision；没有时返回 0，首次请求会建立读模型。"""
-    ensure_schema(conn)
-    row = conn.execute(
-        "SELECT value FROM app_meta WHERE key=?", (OVERVIEW_REVISION_KEY,)
-    ).fetchone()
-    return str(row["value"]) if row is not None else "0"
+    return _revision(conn, OVERVIEW_REVISION_KEY)
+
+
+def compare_revision(conn: sqlite3.Connection) -> str:
+    """对比读模型的 revision；与 overview 同源、由账本重建统一 bump。"""
+    return _revision(conn, COMPARE_REVISION_KEY)

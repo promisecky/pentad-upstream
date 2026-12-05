@@ -359,7 +359,7 @@ def rebuild(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     counts["periods"] = {
         group: materialize_periods(conn, group) for group in ("week", "month")
     }
-    read_model.bump_overview(conn)
+    read_model.bump_read_models(conn)
     return counts
 
 

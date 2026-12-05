@@ -8,7 +8,7 @@ from data.store import analytics_repo
 from data.store.database import get_conn
 from domain.entities import StrategyId
 from pages.strategy import router
-from services import strategy_store
+from services import read_model, strategy_store
 
 
 def _seed() -> None:
@@ -61,13 +61,14 @@ def test_strategy_api_rejects_unknown_strategy() -> None:
 
 
 def test_compare_meta_exposes_as_of_and_cache_revision() -> None:
-    """对比页的 IndexedDB 缓存用 revision 判断是否还要拉重数据。"""
+    """对比缓存探测：as_of 跟随净值，revision 由计算层 bump。"""
     _seed()
     first = router.compare_meta()
     assert first["as_of"] == "2026-11-19"
     assert first["revision"]
+    conn = get_conn()
     strategy_store.replace_nav(
-        get_conn(),
+        conn,
         "core",
         [
             {"date": "2026-11-18", "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0},
@@ -75,6 +76,7 @@ def test_compare_meta_exposes_as_of_and_cache_revision() -> None:
             {"date": "2026-11-20", "nav": 1.02, "daily_return": 0.0099, "drawdown": 0.0},
         ],
     )
+    read_model.bump_read_models(conn)
     second = router.compare_meta()
     assert second["as_of"] == "2026-11-20"
     assert second["revision"] != first["revision"]

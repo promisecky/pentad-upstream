@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import {
   fetchDailyAttribution,
+  fetchStrategyCompare,
   fetchStrategyNav,
   fetchStrategyNodes,
   fetchStrategyToday,
@@ -31,7 +32,6 @@ import {
   startDailyCoreRebuild,
   startDailyRebuild,
 } from '../api/client';
-import { loadStrategyCompare } from '../lib/compareCache';
 
 export function useMacroOverview() {
   return useQuery({
@@ -274,10 +274,8 @@ export function useStrategyOverview() {
 export function useStrategyCompare(start?: string, end?: string) {
   return useQuery({
     queryKey: ['strategy', 'compare', start ?? null, end ?? null],
-    // 先查轻量 revision；命中 IndexedDB 时不会请求 compare 全量数据。
-    queryFn: () => loadStrategyCompare(start, end),
-    staleTime: 60000,
-    refetchOnMount: 'always',
+    queryFn: () => fetchStrategyCompare(start, end),
+    staleTime: 300000,
   });
 }
 

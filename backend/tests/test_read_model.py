@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from data.store.database import get_conn
 from pages.strategy import router
-from services import read_model
+from services import read_model, strategy_store
 from tests.test_strategy_api import _seed_live_overview
 
 
@@ -38,10 +38,23 @@ def test_overview_cache_hits_outside_trading(monkeypatch) -> None:
 def test_overview_revision_is_bumped_by_compute_layer() -> None:
     conn = get_conn()
     before = read_model.overview_revision(conn)
-    read_model.bump_overview(conn)
+    read_model.bump_read_models(conn)
     after = read_model.overview_revision(conn)
     assert before != after
     assert after != "0"
+
+
+def test_bump_read_models_clears_cache_and_bumps_both() -> None:
+    conn = get_conn()
+    read_model.put(conn, "x", "old", {"a": 1})
+    before_overview = read_model.overview_revision(conn)
+    before_compare = read_model.compare_revision(conn)
+
+    read_model.bump_read_models(conn)
+
+    assert read_model.get(conn, "x", "old") is None
+    assert read_model.overview_revision(conn) != before_overview
+    assert read_model.compare_revision(conn) != before_compare
 
 
 def test_overview_trading_path_is_not_cached(monkeypatch) -> None:
@@ -59,8 +72,61 @@ def test_overview_cache_invalidated_after_revision_bump(monkeypatch) -> None:
     router.overview()
 
     conn = get_conn()
-    read_model.bump_overview(conn)
+    read_model.bump_read_models(conn)
     calls: list[int] = []
     monkeypatch.setattr(router, "_overview_payload", lambda conn: calls.append(1) or {"as_of": "rebuilt"})
     assert router.overview()["as_of"] == "rebuilt"
     assert calls == [1]
+
+
+def _seed_compare() -> None:
+    strategy_store.replace_nav(
+        get_conn(),
+        "core",
+        [
+            {"date": "2026-11-18", "nav": 1.0, "daily_return": 0.0, "drawdown": 0.0},
+            {"date": "2026-11-19", "nav": 1.01, "daily_return": 0.01, "drawdown": 0.0},
+        ],
+    )
+
+
+def test_compare_cache_hits_and_invalidates(monkeypatch) -> None:
+    _seed_compare()
+    first = router.compare(None, None)
+    assert first["as_of"] == "2026-11-19"
+
+    def boom(conn, start, end):  # noqa: ANN001 - 故意让 cache miss 暴露
+        raise AssertionError("compare should hit api_read_model")
+
+    monkeypatch.setattr(router, "_compare_payload", boom)
+    second = router.compare(None, None)
+    assert second["as_of"] == first["as_of"]
+    assert second["dates"] == first["dates"]
+
+    read_model.bump_read_models(get_conn())
+    monkeypatch.setattr(
+        router,
+        "_compare_payload",
+        lambda conn, start, end: {"as_of": "rebuilt", "dates": []},
+    )
+    assert router.compare(None, None)["as_of"] == "rebuilt"
+
+
+def test_compare_cache_prunes_old_ranges() -> None:
+    conn = get_conn()
+    read_model.ensure_schema(conn)
+    for index in range(read_model.COMPARE_CACHE_LIMIT + 2):
+        read_model.put(
+            conn,
+            read_model.compare_key(f"2020-01-{index + 1:02d}", None),
+            "r",
+            {"index": index},
+        )
+
+    read_model.prune(conn, read_model.COMPARE_KEY_PREFIX, read_model.COMPARE_CACHE_LIMIT)
+
+    count = conn.execute(
+        "SELECT COUNT(*) FROM api_read_model WHERE key LIKE ?",
+        (f"{read_model.COMPARE_KEY_PREFIX}%",),
+    ).fetchone()[0]
+    assert count == read_model.COMPARE_CACHE_LIMIT

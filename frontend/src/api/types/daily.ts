@@ -701,12 +701,6 @@ export interface StrategyCompare {
   benchmark: StrategyCompareBenchmark;
 }
 
-/** 对比页缓存探测：数据 revision 不变时，前端直接使用 IndexedDB。 */
-export interface StrategyCompareMeta {
-  as_of: string | null;
-  revision: string;
-}
-
 export interface StrategyEntityTrade {
   strategy_id: string;
   signal_date: string;

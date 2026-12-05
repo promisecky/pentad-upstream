@@ -89,10 +89,10 @@ TABLES: list[dict[str, Any]] = [
      "description": "周/月汇总物化，含三策略 cell payload"},
     {"name": "strategy_ledger_period_meta", "layer": "L3", "kind": "cache", "origin": "strategy_ledger.materialize",
      "description": "物化签名，账本变化即失效"},
-    {"name": "api_read_model", "layer": "L3", "kind": "cache", "origin": "API 读时回填 / 链后预热",
-     "description": "API 响应读模型缓存；可整表清空后由事实层重建"},
+    {"name": "api_read_model", "layer": "L3", "kind": "cache", "origin": "API 读时回填",
+     "description": "API 响应读模型缓存；账本重建后整体失效，可清空重建"},
     {"name": "app_meta", "layer": "L3", "kind": "computed", "origin": "计算层 revision 元信息",
-     "description": "读模型 revision / 同步状态等内部元信息；不是页面数据"},
+     "description": "overview/compare 读模型 revision 与同步状态；不是页面数据"},
 ]
 
 
@@ -289,9 +289,9 @@ PIPELINES: list[dict[str, Any]] = [
     {
         "id": "read_models",
         "name": "API 读模型缓存",
-        "trigger": "API 读穿 / 链后",
+        "trigger": "API 读穿",
         "schedule": "按需",
-        "description": "收盘后缓存 overview 等响应；清理后由事实层重建",
+        "description": "收盘后缓存 overview/compare 响应；账本重建后整体失效并重建",
         "steps": [
             _step(
                 "overview 读穿",
@@ -303,11 +303,19 @@ PIPELINES: list[dict[str, Any]] = [
                 "盘中不缓存，收盘后读穿",
             ),
             _step(
+                "compare 读穿",
+                ["strategy_state_daily", "strategy_position_daily", "strategy_nav", "strategy_holding",
+                 "strategy_event", "etf_daily", "fact_macro_daily", "factor_defense_daily"],
+                ["api_read_model"],
+                "pages.strategy.router._compare_payload + services.read_model",
+                "按 start/end 区间缓存，最多保留 20 个区间",
+            ),
+            _step(
                 "revision",
                 ["strategy_state_daily", "strategy_position_daily", "strategy_trade_ledger"],
                 ["app_meta"],
-                "ops.strategy_ledger.rebuild → services.read_model.bump_overview",
-                "计算层写 revision，API 只读一行",
+                "ops.strategy_ledger.rebuild → services.read_model.bump_read_models",
+                "计算层写 revision 并清空旧缓存，API 只读一行",
             ),
         ],
     },
@@ -387,10 +395,12 @@ APIS: list[dict[str, Any]] = [
           "fitted_core_pick", "factor_defense_daily"],
          ["api_read_model"]),
     _api("GET", "/api/strategies/compare", "策略对比", "pages.strategy.router.compare",
-         ["strategy_state_daily", "strategy_position_daily", "strategy_nav", "strategy_holding",
-          "etf_daily", "fact_macro_daily", "factor_defense_daily"]),
+         ["api_read_model", "app_meta", "strategy_state_daily", "strategy_position_daily",
+          "strategy_nav", "strategy_holding", "strategy_event", "etf_daily", "fact_macro_daily",
+          "factor_defense_daily"],
+         ["api_read_model"]),
     _api("GET", "/api/strategies/compare/meta", "对比缓存版本", "pages.strategy.router.compare_meta",
-         ["strategy_state_daily", "strategy_position_daily", "strategy_trade_ledger", "strategy_nav"]),
+         ["app_meta", "strategy_nav"]),
     _api("GET", "/api/strategies/ledger", "周/月账本汇总", "pages.strategy.router.ledger_summary",
          ["strategy_ledger_period", "strategy_ledger_period_meta", "strategy_state_daily",
           "strategy_position_daily", "strategy_trade_ledger", "etfs"]),

@@ -1,12 +1,10 @@
-import { Alert, App as AntdApp, Button, Card, Col, DatePicker, Grid, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Card, Col, DatePicker, Grid, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import ThemedECharts from '../common/ThemedECharts';
 import { useMemo, useState } from 'react';
 import type { StrategyCompareSeries } from '../../api/types';
 import { useStrategyCompare } from '../../hooks/useDailyPick';
-import { clearCompareCache } from '../../lib/compareCache';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import { buildCompareOption, STRATEGY_META } from './compareOption';
 
@@ -48,33 +46,17 @@ function latestEvent(strategy: StrategyCompareSeries): string {
 
 /** 策略对比：三策略 + 沪深300 同图，三张摘要卡，不再混入 legacy 归因/研究指标。 */
 export default function BacktestPanel() {
-  const queryClient = useQueryClient();
-  const { message } = AntdApp.useApp();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const [range, setRange] = useState<Range>('3y');
   const [since, setSince] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const start = range === 'all' ? undefined : range === 'since' ? since ?? undefined : yearsAgo(range === '1y' ? 1 : 3);
   const compare = useStrategyCompare(start);
-  const loaded = compare.data;
-  const data = loaded?.data;
+  const data = compare.data;
 
   const option = useMemo(() => (data ? buildCompareOption(data, isMobile) : null), [data, isMobile]);
   const benchmarkCum = data?.benchmark.stats.cumulative ?? null;
-
-  async function handleClearCache() {
-    setClearing(true);
-    try {
-      const cleared = await clearCompareCache();
-      await queryClient.invalidateQueries({ queryKey: ['strategy', 'compare'] });
-      if (cleared) message.success('已清除策略对比缓存');
-      else message.warning('当前浏览器不支持 IndexedDB 缓存');
-    } finally {
-      setClearing(false);
-    }
-  }
 
   const columns: ColumnsType<StrategyCompareSeries> = [
     {
@@ -138,18 +120,6 @@ export default function BacktestPanel() {
                 setRange(d ? 'since' : '3y');
               }}
             />
-            {loaded && (
-              <Tooltip
-                title={`IndexedDB 缓存于 ${new Date(loaded.savedAt).toLocaleString()}；数据 revision 未变时不会重拉对比数据`}
-              >
-                <Tag color={loaded.cache === 'hit' ? 'green' : loaded.cache === 'refreshed' ? 'blue' : 'default'}>
-                  {loaded.cache === 'hit' ? '缓存命中' : loaded.cache === 'refreshed' ? '已更新缓存' : '首次加载'}
-                </Tag>
-              </Tooltip>
-            )}
-            <Button size="small" onClick={handleClearCache} loading={clearing}>
-              清除缓存
-            </Button>
           </Space>
         }
       >

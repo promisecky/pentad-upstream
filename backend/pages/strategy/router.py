@@ -8,7 +8,6 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
-from data.config import DB_PATH
 from data.fetch import realtime
 from data.store import analytics_repo
 from data.store.database import get_conn
@@ -839,36 +838,15 @@ def _compare_days(
     return days
 
 
-def _compare_cache_revision(conn: sqlite3.Connection) -> str:
-    """轻量缓存版本：数据库/WAL 变更时间 + 策略表行数。
-
-    对比页的 IndexedDB 缓存用它判断历史数据是否真的变了；不读取 compare 全量数据。
-    """
-    parts: list[str] = []
-    for path in (DB_PATH, DB_PATH.with_name(f"{DB_PATH.name}-wal")):
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
-    counts = conn.execute(
-        "SELECT (SELECT COUNT(*) FROM strategy_nav), "
-        "(SELECT COUNT(*) FROM strategy_state_daily), "
-        "(SELECT COUNT(*) FROM strategy_position_daily), "
-        "(SELECT COUNT(*) FROM strategy_event), "
-        "(SELECT COUNT(*) FROM strategy_trade_ledger)"
-    ).fetchone()
-    return f"{'|'.join(parts)};{','.join(str(value) for value in counts)}"
-
-
 @router.get("/compare/meta")
 def compare_meta() -> dict[str, Any]:
-    """对比页缓存探测：返回最新净值日和轻量 revision，不返回图表数据。"""
+    """对比缓存探测：只读最新净值日和 app_meta revision，不扫描全量数据。"""
     conn = get_conn()
     strategy_store.ensure_schema(conn)
+    read_model.ensure_schema(conn)
     row = conn.execute("SELECT MAX(date) FROM strategy_nav").fetchone()
     as_of = str(row[0])[:10] if row and row[0] else None
-    return {"as_of": as_of, "revision": _compare_cache_revision(conn)}
+    return {"as_of": as_of, "revision": read_model.compare_revision(conn)}
 
 
 @router.get("/compare")
@@ -876,10 +854,30 @@ def compare(
     start: Optional[str] = None,  # noqa: UP045
     end: Optional[str] = None,  # noqa: UP045
 ) -> dict[str, Any]:
-    """三策略 + 沪深300 同轴对比：净值/回撤 + 每日状态/持仓 + 宏观背景 + 事件。"""
+    """三策略 + 沪深300 同轴对比：收盘后读 api_read_model，按区间缓存。"""
     conn = get_conn()
     strategy_store.ensure_schema(conn)
     analytics_repo.ensure_schema(conn)
+    read_model.ensure_schema(conn)
+    start = start or None
+    end = end or None
+    revision = read_model.compare_revision(conn)
+    key = read_model.compare_key(start, end)
+    hit = read_model.get(conn, key, revision)
+    if hit is not None:
+        return hit
+    data = _compare_payload(conn, start, end)
+    read_model.put(conn, key, revision, data)
+    read_model.prune(conn, read_model.COMPARE_KEY_PREFIX)
+    return data
+
+
+def _compare_payload(
+    conn: sqlite3.Connection,
+    start: str | None,
+    end: str | None,
+) -> dict[str, Any]:
+    """构建对比响应；只读事实表，不写缓存。"""
     by_strategy: dict[str, dict[str, dict[str, Any]]] = {}
     all_dates: set[str] = set()
     for sid in StrategyId:
