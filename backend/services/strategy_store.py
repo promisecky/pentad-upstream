@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS strategy_state (
     state TEXT NOT NULL,
     reason TEXT,
     node_date TEXT,
+    decision_kind TEXT NOT NULL DEFAULT 'node',
     PRIMARY KEY (strategy_id, date)
 );
 CREATE TABLE IF NOT EXISTS strategy_holding (
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS strategy_state_daily (
     reason TEXT,
     decision_date TEXT,
     node_date TEXT,
+    decision_kind TEXT NOT NULL DEFAULT 'node',
     source TEXT NOT NULL DEFAULT 'ledger',
     PRIMARY KEY (strategy_id, date)
 );
@@ -148,6 +150,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         except sqlite3.OperationalError as e:
             if "duplicate column" not in str(e).lower():
                 raise
+    for table in ("strategy_state", "strategy_state_daily"):
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "decision_kind" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN decision_kind TEXT NOT NULL DEFAULT 'node'")
 
 
 def replace_ranking(
@@ -183,8 +189,18 @@ def replace_state(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
     with conn:
         conn.executemany(
             "INSERT OR REPLACE INTO strategy_state "
-            "(strategy_id, date, state, reason, node_date) VALUES (?, ?, ?, ?, ?)",
-            [(r["strategy_id"], r["date"], r["state"], r.get("reason"), r.get("node_date")) for r in rows],
+            "(strategy_id, date, state, reason, node_date, decision_kind) VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    r["strategy_id"],
+                    r["date"],
+                    r["state"],
+                    r.get("reason"),
+                    r.get("node_date"),
+                    r.get("decision_kind", "node"),
+                )
+                for r in rows
+            ],
         )
     return len(rows)
 
@@ -375,8 +391,8 @@ def replace_state_daily(conn: sqlite3.Connection, strategy_id: str, rows: list[d
         conn.execute("DELETE FROM strategy_state_daily WHERE strategy_id=?", (strategy_id,))
         conn.executemany(
             "INSERT OR REPLACE INTO strategy_state_daily "
-            "(strategy_id, date, state, reason, decision_date, node_date, source) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(strategy_id, date, state, reason, decision_date, node_date, decision_kind, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     strategy_id,
@@ -385,6 +401,7 @@ def replace_state_daily(conn: sqlite3.Connection, strategy_id: str, rows: list[d
                     r.get("reason"),
                     r.get("decision_date"),
                     r.get("node_date"),
+                    r.get("decision_kind", "node"),
                     r.get("source", "ledger"),
                 )
                 for r in rows

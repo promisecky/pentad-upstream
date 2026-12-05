@@ -32,6 +32,42 @@ def rebalance(
     return kept
 
 
+def rebalance_excluding(
+    held: Sequence[str],
+    ranked: Sequence[str],
+    banned: set[str],
+    top: int = HOLD_TOP,
+    buffer: int = HOLD_BUFFER_RANK,
+) -> list[str]:
+    """防御活跃节点：先把防御篮子从持仓与候选中剔除，再走缓冲带补足。
+
+    先剔除再缓冲带，保证排名前 15 的防御名也会被卖出。
+    """
+    if not banned:
+        return rebalance(held, ranked, top, buffer)
+    return rebalance(
+        [c for c in held if c not in banned],
+        [c for c in ranked if c not in banned],
+        top,
+        buffer,
+    )
+
+
+def forced_exchange(
+    held: Sequence[str],
+    ranked: Sequence[str],
+    basket: set[str],
+    top: int = HOLD_TOP,
+) -> tuple[list[str], list[str]]:
+    """防御触发日强换：只卖与篮子重叠的持仓，空位按排名顺延篮子外标的（不套缓冲带）。"""
+    overlap = [c for c in held if c in basket]
+    if not overlap:
+        return list(held), []
+    kept = [c for c in held if c not in basket]
+    fill = [c for c in ranked if c not in basket and c not in kept]
+    return kept + fill[: max(0, top - len(kept))], overlap
+
+
 def should_rebalance(
     calendar: Sequence[str],
     signal: str,

@@ -29,6 +29,7 @@ class LedgerDecision:
     sell_open: tuple[str, ...] = ()
     node_date: str | None = None
     source: str = "ledger"
+    kind: str = "node"
 
 
 @dataclass
@@ -186,6 +187,7 @@ def build_ledger(
                     "decision_date": decision.decision_date,
                     "node_date": decision.node_date,
                     "source": decision.source,
+                    "decision_kind": decision.kind,
                 }
             )
 

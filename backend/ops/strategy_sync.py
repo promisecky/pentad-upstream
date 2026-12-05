@@ -22,6 +22,7 @@ from data.store.database import get_conn
 from ops import analytics_backfill, defense_live, strategy_backfill, strategy_ledger
 from pages.daily.review import attribution
 from services import strategy_store
+from services.scoring.core import decisions as core_decisions
 from services.scoring.core import store as core_store
 
 
@@ -114,14 +115,13 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
     strategy_store.delete_strategy_nodes(conn, "core")
     strategy_store.delete_strategy_nodes(conn, "gated")
 
-    nodes = core_store.list_nodes(conn)
-    picks_by_day = _picks_by_day(conn)
     attr_by_day = {str(p["signal_date"])[:10]: p for p in attr.get("cumulative") or []}
 
     state_rows: dict[str, list[dict[str, Any]]] = {"core": [], "gated": []}
     holding_rows: dict[str, dict[str, list[dict[str, Any]]]] = {"core": {}, "gated": {}}
     trade_rows: dict[str, dict[str, list[dict[str, Any]]]] = {"core": {}, "gated": {}}
-    event_rows: list[dict[str, Any]] = []
+    core_events: list[dict[str, Any]] = []
+    gate_events: list[dict[str, Any]] = []
 
     core_entry: dict[str, str] = {}
     gated_entry: dict[str, str] = {}
@@ -129,10 +129,12 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
     previous_gate: bool | None = None
     counts = {"core_holdings": 0, "gated_holdings": 0, "trades": 0, "events": 0}
 
-    for node in nodes:
-        day = str(node["signal_date"])[:10]
-        picks = picks_by_day.get(day, [])
-        held = [p for p in picks if p["held"]]
+    for decision in core_decisions.decisions(conn):
+        day = decision["date"]
+        is_node = decision["kind"] == "node"
+        node_day = decision.get("node_date") or day
+        picks = decision["picks"]
+        held = [p for p in picks if p.get("held")]
         weight = round(1 / len(held), 6) if held else 0.0
 
         core_rows: list[dict[str, Any]] = []
@@ -141,7 +143,6 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
             entry = _entry_date(pick["action"], code, day, core_entry)
             core_entry[code] = entry
             core_rows.append({"effective_date": day, "code": code, "weight": weight, "entry_date": entry})
-        # 卖出/掉出名单的名字从 entry 里移除；之后再买回会重新记日期。
         current_core = {p["code"] for p in held}
         core_entry = {c: d for c, d in core_entry.items() if c in current_core}
         holding_rows["core"][day] = core_rows
@@ -150,11 +151,23 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
                 "strategy_id": "core",
                 "date": day,
                 "state": "normal",
-                "reason": "5日节点",
-                "node_date": day,
+                "reason": decision.get("reason") or ("5日节点" if is_node else "defense_exclusion"),
+                "node_date": node_day,
+                "decision_kind": decision["kind"],
             }
         )
         counts["core_holdings"] += len(core_rows)
+        if not is_node:
+            core_events.append(
+                {
+                    "event_date": day,
+                    "event_type": "core_defense_exclusion",
+                    "from_state": "normal",
+                    "to_state": "normal",
+                    "node_date": node_day,
+                    "reason": decision.get("reason"),
+                }
+            )
 
         core_trades: list[dict[str, Any]] = []
         for pick in picks:
@@ -163,31 +176,39 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
                 continue
             code = pick["code"]
             # 当前执行口径：决策日收盘同时完成卖出和买入，避免开盘买/收盘卖的日内往返。
-            trade_date = day
-            price = _price(conn, code, trade_date, "close")
             core_trades.append(
                 {
-                    "trade_date": trade_date,
+                    "trade_date": day,
                     "code": code,
                     "action": action,
                     "weight": weight if action in ("buy", "hold") else None,
-                    "price": price,
-                    "reason": "节点调仓",
+                    "price": _price(conn, code, day, "close"),
+                    "reason": "节点调仓" if is_node else decision.get("reason") or "防御联动换出",
                 }
             )
         trade_rows["core"][day] = core_trades
         counts["trades"] += len(core_trades)
 
-        attr_point = attr_by_day.get(day) or {}
-        gate_above = _gate_above(conn, day, attr_point.get("gate"))
-        gated_state = "normal" if gate_above else "cash"
+        if is_node:
+            gate_above = _gate_above(conn, day, (attr_by_day.get(day) or {}).get("gate"))
+        else:
+            # 年线状态只在 core 节点切换；强换日沿用上一节点。
+            gate_above = bool(previous_gate)
+        gated_reason = (
+            ("ma250_above" if gate_above else "ma250_below_cash")
+            if is_node
+            else (decision.get("reason") or "defense_exclusion")
+            if gate_above
+            else "ma250_below_cash"
+        )
         state_rows["gated"].append(
             {
                 "strategy_id": "gated",
                 "date": day,
-                "state": gated_state,
-                "reason": "ma250_above" if gate_above else "ma250_below_cash",
-                "node_date": day,
+                "state": "normal" if gate_above else "cash",
+                "reason": gated_reason,
+                "node_date": node_day,
+                "decision_kind": decision["kind"],
             }
         )
 
@@ -209,19 +230,19 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
             if previous_gate is not True:
                 # 从空仓恢复：决策日收盘买入目标。
                 for pick in held:
-                    code = pick["code"]
                     gated_trades.append(
                         {
                             "trade_date": day,
-                            "code": code,
+                            "code": pick["code"],
                             "action": "buy",
                             "weight": weight,
-                            "price": _price(conn, code, day, "close"),
+                            "price": _price(conn, pick["code"], day, "close"),
                             "reason": "年线恢复开仓",
                         }
                     )
             else:
-                gated_trades = [{**trade, "reason": "年线上方沿用原始"} for trade in core_trades]
+                reason = "年线上方沿用原始" if is_node else (decision.get("reason") or "防御联动换出")
+                gated_trades = [{**trade, "reason": reason} for trade in core_trades]
             current_gated = {p["code"] for p in held}
             gated_entry = {c: d for c, d in gated_entry.items() if c in current_gated}
         else:
@@ -244,28 +265,29 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
         counts["gated_holdings"] += len(gated_rows)
         counts["trades"] += len(gated_trades)
 
-        if previous_gate is True and not gate_above:
-            event_rows.append(
-                {
-                    "event_date": day,
-                    "event_type": "gate_cash",
-                    "from_state": "normal",
-                    "to_state": "cash",
-                    "node_date": day,
-                    "reason": "ma250_below",
-                }
-            )
-        elif previous_gate is False and gate_above:
-            event_rows.append(
-                {
-                    "event_date": day,
-                    "event_type": "gate_reopen",
-                    "from_state": "cash",
-                    "to_state": "normal",
-                    "node_date": day,
-                    "reason": "ma250_above",
-                }
-            )
+        if is_node:
+            if previous_gate is True and not gate_above:
+                gate_events.append(
+                    {
+                        "event_date": day,
+                        "event_type": "gate_cash",
+                        "from_state": "normal",
+                        "to_state": "cash",
+                        "node_date": day,
+                        "reason": "ma250_below",
+                    }
+                )
+            elif previous_gate is False and gate_above:
+                gate_events.append(
+                    {
+                        "event_date": day,
+                        "event_type": "gate_reopen",
+                        "from_state": "cash",
+                        "to_state": "normal",
+                        "node_date": day,
+                        "reason": "ma250_above",
+                    }
+                )
         previous_gate = gate_above
         previous_gated = [p["code"] for p in held] if gate_above else []
 
@@ -275,8 +297,9 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
             strategy_store.replace_holdings(conn, strategy, day, rows)
         for day, rows in trade_rows[strategy].items():
             strategy_store.replace_trades(conn, strategy, day, rows)
-    strategy_store.replace_events(conn, "gated", event_rows)
-    counts["events"] = len(event_rows)
+    strategy_store.replace_events(conn, "core", core_events)
+    strategy_store.replace_events(conn, "gated", gate_events)
+    counts["events"] = len(core_events) + len(gate_events)
     return counts
 
 

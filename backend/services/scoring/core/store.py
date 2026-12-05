@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS fitted_core_summary (
     rule_version TEXT,
     scored INTEGER,
     min_aum_yi REAL,
-    complete INTEGER NOT NULL DEFAULT 1
+    complete INTEGER NOT NULL DEFAULT 1,
+    excluded_json TEXT,
+    exclusion_basis TEXT
 );
 CREATE TABLE IF NOT EXISTS fitted_core_pick (
     signal_date TEXT NOT NULL,
@@ -30,11 +32,41 @@ CREATE TABLE IF NOT EXISTS fitted_core_pick (
     action TEXT NOT NULL,
     factors_json TEXT,
     pre_rank INTEGER,
+    excluded INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (signal_date, code)
+);
+CREATE TABLE IF NOT EXISTS fitted_core_override (
+    signal_date TEXT PRIMARY KEY,
+    trigger_date TEXT NOT NULL,
+    effective_date TEXT NOT NULL,
+    next_rebalance TEXT,
+    reason TEXT NOT NULL,
+    defense_basket_json TEXT NOT NULL,
+    candidates_json TEXT,
+    excluded_json TEXT NOT NULL,
+    target_json TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    generated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS fitted_core_override_pick (
+    signal_date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    core_rank INTEGER NOT NULL,
+    core_score REAL NOT NULL,
+    held INTEGER NOT NULL DEFAULT 0,
+    action TEXT NOT NULL,
+    excluded INTEGER NOT NULL DEFAULT 0,
+    factors_json TEXT,
+    pre_rank INTEGER,
     PRIMARY KEY (signal_date, code)
 );
 """
 
-PICK_COLUMNS = "signal_date, code, name, core_rank, core_score, held, action, factors_json, pre_rank"
+PICK_COLUMNS = "signal_date, code, name, core_rank, core_score, held, action, factors_json, pre_rank, excluded"
+OVERRIDE_PICK_COLUMNS = (
+    "signal_date, code, name, core_rank, core_score, held, action, excluded, factors_json, pre_rank"
+)
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -45,9 +77,18 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE fitted_core_pick ADD COLUMN factors_json TEXT")
     if "pre_rank" not in columns:
         conn.execute("ALTER TABLE fitted_core_pick ADD COLUMN pre_rank INTEGER")
+    if "excluded" not in columns:
+        conn.execute("ALTER TABLE fitted_core_pick ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0")
     summary_columns = {row[1] for row in conn.execute("PRAGMA table_info(fitted_core_summary)")}
     if "complete" not in summary_columns:
         conn.execute("ALTER TABLE fitted_core_summary ADD COLUMN complete INTEGER NOT NULL DEFAULT 1")
+    if "excluded_json" not in summary_columns:
+        conn.execute("ALTER TABLE fitted_core_summary ADD COLUMN excluded_json TEXT")
+    if "exclusion_basis" not in summary_columns:
+        conn.execute("ALTER TABLE fitted_core_summary ADD COLUMN exclusion_basis TEXT")
+    override_columns = {row[1] for row in conn.execute("PRAGMA table_info(fitted_core_override)")}
+    if "candidates_json" not in override_columns:
+        conn.execute("ALTER TABLE fitted_core_override ADD COLUMN candidates_json TEXT")
     conn.commit()
 
 
@@ -64,8 +105,9 @@ def replace_node(conn: sqlite3.Connection, summary: dict[str, Any], picks: list[
     with conn:
         conn.execute(
             "INSERT OR REPLACE INTO fitted_core_summary "
-            "(signal_date, next_rebalance, generated_at, rule_version, scored, min_aum_yi, complete) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(signal_date, next_rebalance, generated_at, rule_version, scored, min_aum_yi, complete, "
+            "excluded_json, exclusion_basis) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 signal,
                 summary.get("next_rebalance"),
@@ -74,11 +116,13 @@ def replace_node(conn: sqlite3.Connection, summary: dict[str, Any], picks: list[
                 summary.get("scored"),
                 summary.get("min_aum_yi"),
                 1 if summary.get("complete", True) else 0,
+                json.dumps(summary["excluded"], ensure_ascii=False) if summary.get("excluded") else None,
+                summary.get("exclusion_basis"),
             ),
         )
         conn.execute("DELETE FROM fitted_core_pick WHERE signal_date = ?", (signal,))
         conn.executemany(
-            f"INSERT INTO fitted_core_pick ({PICK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO fitted_core_pick ({PICK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     signal,
@@ -90,10 +134,130 @@ def replace_node(conn: sqlite3.Connection, summary: dict[str, Any], picks: list[
                     p["action"],
                     json.dumps(p["factors"], ensure_ascii=False) if p.get("factors") else None,
                     p.get("pre_rank"),
+                    1 if p.get("excluded") else 0,
                 )
                 for p in picks
             ],
         )
+
+
+def replace_override(
+    conn: sqlite3.Connection,
+    summary: dict[str, Any],
+    picks: list[dict[str, Any]],
+) -> None:
+    """整条防御联动强换覆盖写；与 5 日节点表分开，避免污染节点网格。
+
+    `excluded` 是实际卖出的重叠持仓，`candidates` 是当日防御候选池（core 排除集）。
+    """
+    signal = summary["signal_date"]
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO fitted_core_override "
+            "(signal_date, trigger_date, effective_date, next_rebalance, reason, "
+            "defense_basket_json, candidates_json, excluded_json, target_json, rule_version, generated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                signal,
+                summary.get("trigger_date") or signal,
+                summary["effective_date"],
+                summary.get("next_rebalance"),
+                summary["reason"],
+                json.dumps(summary.get("defense_basket") or {}, ensure_ascii=False, sort_keys=True),
+                json.dumps(sorted(summary.get("candidates") or []), ensure_ascii=False),
+                json.dumps(sorted(summary.get("excluded") or []), ensure_ascii=False),
+                json.dumps(summary.get("target") or {}, ensure_ascii=False, sort_keys=True),
+                summary["rule_version"],
+                summary.get("generated_at"),
+            ),
+        )
+        conn.execute("DELETE FROM fitted_core_override_pick WHERE signal_date = ?", (signal,))
+        conn.executemany(
+            f"INSERT INTO fitted_core_override_pick ({OVERRIDE_PICK_COLUMNS}) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    signal,
+                    p["code"],
+                    p.get("name"),
+                    p["core_rank"],
+                    p["core_score"],
+                    1 if p.get("held") else 0,
+                    p["action"],
+                    1 if p.get("excluded") else 0,
+                    json.dumps(p["factors"], ensure_ascii=False) if p.get("factors") else None,
+                    p.get("pre_rank"),
+                )
+                for p in picks
+            ],
+        )
+
+
+def _decode_override(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    item["defense_basket"] = json.loads(item.pop("defense_basket_json") or "{}")
+    item["candidates"] = json.loads(item.pop("candidates_json") or "[]")
+    item["excluded"] = json.loads(item.pop("excluded_json") or "[]")
+    item["target"] = json.loads(item.pop("target_json") or "{}")
+    return item
+
+
+def list_overrides(
+    conn: sqlite3.Connection,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM fitted_core_override"
+    where: list[str] = []
+    params: list[Any] = []
+    if start:
+        where.append("signal_date >= ?")
+        params.append(start)
+    if end:
+        where.append("signal_date <= ?")
+        params.append(end)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY signal_date"
+    return [_decode_override(row) for row in conn.execute(sql, params)]
+
+
+def get_override(conn: sqlite3.Connection, signal: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM fitted_core_override WHERE signal_date = ?", (signal,)).fetchone()
+    if row is None:
+        return None
+    data = _decode_override(row)
+    picks = [
+        _decode_pick(r)
+        for r in conn.execute(
+            "SELECT * FROM fitted_core_override_pick WHERE signal_date = ? ORDER BY core_rank",
+            (signal,),
+        )
+    ]
+    data["holdings"] = [p for p in picks if p["held"]]
+    data["sells"] = [p for p in picks if p["action"] == "sell"]
+    data["ranked"] = [p for p in picks if p["core_rank"] <= 20]
+    data["counts"] = {
+        "hold": sum(1 for p in picks if p["action"] == "hold"),
+        "buy": sum(1 for p in picks if p["action"] == "buy"),
+        "sell": len(data["sells"]),
+    }
+    return data
+
+
+def prune_overrides(conn: sqlite3.Connection, start: str, end: str, keep: list[str]) -> int:
+    """删除窗口内本次未写入的旧覆盖；与节点 prune 同口径。"""
+    params: list[Any] = [start, end]
+    sql = "SELECT signal_date FROM fitted_core_override WHERE signal_date >= ? AND signal_date <= ?"
+    if keep:
+        sql += f" AND signal_date NOT IN ({','.join('?' * len(keep))})"
+        params.extend(keep)
+    dates = [r["signal_date"] for r in conn.execute(sql, params)]
+    with conn:
+        for date in dates:
+            conn.execute("DELETE FROM fitted_core_override_pick WHERE signal_date = ?", (date,))
+            conn.execute("DELETE FROM fitted_core_override WHERE signal_date = ?", (date,))
+    return len(dates)
 
 
 def list_nodes(
@@ -240,6 +404,8 @@ def get_node(conn: sqlite3.Connection, signal: str) -> dict[str, Any] | None:
         )
     ]
     data = dict(row)
+    raw = data.pop("excluded_json", None)
+    data["excluded"] = json.loads(raw) if raw else []
     data["holdings"] = [p for p in picks if p["held"]]
     data["sells"] = [p for p in picks if p["action"] == "sell"]
     data["ranked"] = [p for p in picks if p["core_rank"] <= 20]

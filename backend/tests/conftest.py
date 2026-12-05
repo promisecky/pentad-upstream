@@ -23,6 +23,8 @@ _TABLES = (
     "fitted_daily_screen",
     "fitted_core_summary",
     "fitted_core_pick",
+    "fitted_core_override",
+    "fitted_core_override_pick",
     "fact_macro_daily",
     "fact_macro_breadth",
     "fact_macro_intraday",

@@ -19,6 +19,7 @@ from typing import Any
 
 from domain.entities import StrategyId
 from domain.ledger import LedgerDecision, LedgerResult, build_ledger
+from ops import ledger_nav
 from pages.daily.review import execution
 from services import read_model, strategy_store
 from services.scoring import features
@@ -349,6 +350,15 @@ def rebuild(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
             ],
         )
         strategy_store.replace_trade_ledger(conn, strategy_id, result.trades)
+        # 官方 nav 与账本持仓同源：三策略都用开盘后持仓 × 当日/前日收盘复利。
+        nav_start = min(result.positions_start_by_day) if result.positions_start_by_day else as_of
+        strategy_store.replace_nav(
+            conn,
+            strategy_id,
+            ledger_nav.nav_from_positions(
+                conn, result.positions_start_by_day, calendar, nav_start, as_of
+            ),
+        )
         nav_rows = strategy_store.nav(conn, strategy_id)
         counts["strategies"][strategy_id] = {
             "days": len(result.positions_by_day),

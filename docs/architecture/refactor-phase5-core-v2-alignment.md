@@ -1,0 +1,40 @@
+# Refactor Phase 5：core v2 与生产口径对齐
+
+## 1. 结论
+
+生产与本地原始策略不一致，不是生产数据更充分，而是生产运行未合并的 `core8-t1-excl-v2`，本地 main 仍是 `core8-t1-v1`。用户确认以生产 v2 为准，本地已合入。
+
+v2 的排除口径是**防御当日排名的全部 ETF**（`factor_defense_daily` / `defense.build_at().ranking`，不含国债），不是防御策略实际持有的 3 只权益。生产 `2026-12-03`：
+
+- 防御排名 51 只；
+- `fitted_core_summary.excluded_json` 51 只；
+- 两者集合完全一致。
+
+因此生产当前已经满足“排除防御排名全部 ETF”；本地 v1 之前完全没有排除，才是 Today 持仓不一致的原因。
+
+## 2. 本地合入内容
+
+- `ops/core_backfill.py`：`RULE_VERSION=core8-t1-excl-v2`，节点先剔除防御候选池再 buffer15；触发日强换；增量重算按合并决策续接。
+- `services/scoring/core/store.py`：`fitted_core_summary.excluded_json/exclusion_basis`、`fitted_core_pick.excluded`、`fitted_core_override*` 表与读写。
+- `services/scoring/core/decisions.py`：节点 + 防御强换合并决策，供今天/账本/同步共用。
+- `ops/defense_plan.py`：防御状态机纯决策链，`candidate_codes` 提供全量防御排名排除集。
+- `services/scoring/core/rebalance.py`：`rebalance_excluding`、`forced_exchange`。
+- `ops/strategy_sync.py`：core/gated 按合并决策写状态/持仓/交易，含 `decision_kind`。
+- `ops/ledger_nav.py` + `ops/strategy_ledger.py`：三策略官方 NAV 改为日度账本持仓复利。
+- `services/strategy_store.py`：`decision_kind` 列兼容迁移。
+
+## 3. 验收
+
+- `tests/test_core_defense_exclusion.py`（11 项）覆盖：
+  - `test_node_excludes_whole_pool_not_just_basket`：候选池比实际 3 只持仓更宽时，节点排除全集；
+  - 触发日强换、恢复节点不排除、T-1 份额时点纪律、幂等。
+- 全量后端：**292 passed**。
+- 本地重建后 `2026-12-03` core 目标与生产完全一致：
+  `560150 / 510800 / 563700 / 515650 / 159355`，`day_return=0.005472`。
+- 本地 `excluded_json` 50 只，生产 51 只：差异来自本地少一只 `512880` 的防御排名数据（本地 ETF 1879 vs 生产 1886），不是排除逻辑差异；刷新本地数据后应收敛。
+
+## 4. 边界
+
+- 生产无需为此改代码：它已经在用 v2 全排名排除；本次是本地补齐。
+- 三策略 NAV 现在都来自账本；Backtest/Compare 的旧 attribution 曲线不再作为官方输出，仅保留历史审计。
+- 生产仍有大量未合并 WIP（calendar、defense_live 等）；本次只合入 core v2 + 账本 NAV，不做全量 WIP 覆盖。
