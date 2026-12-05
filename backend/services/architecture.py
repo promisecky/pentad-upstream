@@ -92,7 +92,7 @@ TABLES: list[dict[str, Any]] = [
     {"name": "api_read_model", "layer": "L3", "kind": "cache", "origin": "API 读时回填",
      "description": "API 响应读模型缓存；账本重建后整体失效，可清空重建"},
     {"name": "app_meta", "layer": "L3", "kind": "computed", "origin": "计算层 revision 元信息",
-     "description": "overview/compare 读模型 revision 与同步状态；不是页面数据"},
+     "description": "统一 data_revision 与同步状态；所有读模型共用；不是页面数据"},
 ]
 
 
@@ -311,11 +311,20 @@ PIPELINES: list[dict[str, Any]] = [
                 "按 start/end 区间缓存，最多保留 20 个区间",
             ),
             _step(
+                "节点/账本读穿",
+                ["strategy_state", "strategy_holding", "strategy_trade", "strategy_event",
+                 "strategy_state_daily", "strategy_position_daily", "strategy_trade_ledger",
+                 "strategy_nav", "etf_daily", "etfs"],
+                ["api_read_model"],
+                "pages.strategy.router._nodes_payload / _ledger_payload",
+                "按策略+区间缓存；每个策略最多保留 20 个区间",
+            ),
+            _step(
                 "revision",
                 ["strategy_state_daily", "strategy_position_daily", "strategy_trade_ledger"],
                 ["app_meta"],
                 "ops.strategy_ledger.rebuild → services.read_model.bump_read_models",
-                "计算层写 revision 并清空旧缓存，API 只读一行",
+                "写统一 data_revision 并清空旧缓存，API 只读一行",
             ),
         ],
     },
@@ -405,10 +414,13 @@ APIS: list[dict[str, Any]] = [
          ["strategy_ledger_period", "strategy_ledger_period_meta", "strategy_state_daily",
           "strategy_position_daily", "strategy_trade_ledger", "etfs"]),
     _api("GET", "/api/strategies/{id}/ledger", "单策略日度账本", "pages.strategy.router.ledger",
-         ["strategy_state_daily", "strategy_position_daily", "strategy_trade_ledger", "etfs"]),
+         ["api_read_model", "app_meta", "strategy_state_daily", "strategy_position_daily",
+          "strategy_trade_ledger", "etfs"],
+         ["api_read_model"]),
     _api("GET", "/api/strategies/{id}/nodes", "单策略节点", "pages.strategy.router.nodes",
-         ["strategy_state", "strategy_holding", "strategy_trade", "strategy_event",
-          "strategy_ranking", "strategy_nav", "etfs"]),
+         ["api_read_model", "app_meta", "strategy_state", "strategy_holding", "strategy_trade",
+          "strategy_event", "strategy_ranking", "strategy_nav", "etfs"],
+         ["api_read_model"]),
     _api("GET", "/api/strategies/{id}/events", "单策略事件", "pages.strategy.router.events",
          ["strategy_event"]),
     _api("GET", "/api/strategies/{id}/today", "单策略今日", "pages.strategy.router.today",
@@ -478,6 +490,9 @@ APIS: list[dict[str, Any]] = [
     _api("GET", "/api/dataset/indices", "指数覆盖", "pages.etf.router.dataset_indices",
          ["indices", "index_daily"]),
     _api("GET", "/api/architecture", "数据架构", "pages.architecture.router.architecture", []),
+    _api("POST", "/api/architecture/read-model/clear", "清空读模型",
+         "pages.architecture.router.clear_read_model", ["app_meta"], ["api_read_model"],
+         description="只清可重建缓存，不动事实/账本"),
 ]
 
 
@@ -504,7 +519,7 @@ PAGES: list[dict[str, Any]] = [
     ], "周/月账本 + 单策略决策段；?view=detail 保留旧节点对比"),
     _page("/strategy/backtest", "策略 · 策略对比", [
         "GET /api/strategies/compare", "GET /api/strategies/compare/meta",
-    ], "三策略 + HS300；IndexedDB 缓存由 compare/meta 校验版本"),
+    ], "三策略 + HS300；compare 由 api_read_model 读穿缓存"),
     _page("/etfs", "标的总览", ["GET /api/etfs"]),
     _page("/etf/:code", "标的详情", [
         "GET /api/etfs", "GET /api/etfs/{code}/kline",
@@ -521,7 +536,9 @@ PAGES: list[dict[str, Any]] = [
         "POST /api/dailypick/core/rebuild",
     ]),
     _page("/schedules", "运维 · 定时任务", ["GET /api/data/schedules"]),
-    _page("/architecture", "运维 · 数据架构", ["GET /api/architecture"]),
+    _page("/architecture", "运维 · 数据架构", [
+        "GET /api/architecture", "POST /api/architecture/read-model/clear",
+    ]),
 ]
 
 

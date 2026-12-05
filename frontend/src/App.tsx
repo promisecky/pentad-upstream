@@ -1,18 +1,20 @@
 import { DownOutlined, MenuOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons';
 import { Button, Divider, Drawer, Dropdown, Grid, Layout, Space, Typography, theme as antdTheme } from 'antd';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import StrategyExecution, { type StrategyView } from './pages/StrategyExecution';
-import ArchitecturePage from './pages/Architecture';
-import EtfDetail from './pages/EtfDetail';
-import EtfList from './pages/EtfList';
-import Home from './pages/Home';
-import MacroOverview from './pages/MacroOverview';
-import CalendarPage from './pages/Calendar';
-import FactorGuide from './pages/FactorGuide';
-import Jobs from './pages/Jobs';
-import Schedules from './pages/Schedules';
+import type { StrategyView } from './pages/StrategyExecution';
 import { useTheme } from './theme/themeContext';
+
+const StrategyExecution = lazy(() => import('./pages/StrategyExecution'));
+const ArchitecturePage = lazy(() => import('./pages/Architecture'));
+const EtfDetail = lazy(() => import('./pages/EtfDetail'));
+const EtfList = lazy(() => import('./pages/EtfList'));
+const Home = lazy(() => import('./pages/Home'));
+const MacroOverview = lazy(() => import('./pages/MacroOverview'));
+const CalendarPage = lazy(() => import('./pages/Calendar'));
+const FactorGuide = lazy(() => import('./pages/FactorGuide'));
+const Jobs = lazy(() => import('./pages/Jobs'));
+const Schedules = lazy(() => import('./pages/Schedules'));
 
 const { Header, Content } = Layout;
 
@@ -171,22 +173,24 @@ export default function App() {
         <MobileNav onNavigate={() => setNavOpen(false)} />
       </Drawer>
       <Content className="app-content">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/macro" element={<MacroOverview />} />
-          <Route path="/etfs" element={<EtfList />} />
-          <Route path="/etf/:code" element={<EtfDetail />} />
-          <Route path="/strategy" element={<Navigate to="/strategy/today" replace />} />
-          <Route path="/strategy/live" element={<LegacyLiveRedirect />} />
-          <Route path="/strategy/:view" element={<StrategyRoute />} />
-          <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/daily" element={<LegacyDailyRedirect />} />
-          <Route path="/jobs" element={<Jobs />} />
-          <Route path="/schedules" element={<Schedules />} />
-          <Route path="/architecture" element={<ArchitecturePage />} />
-          <Route path="/factors" element={<FactorGuide />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense fallback={<div style={{ padding: 24 }}>加载中…</div>}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/macro" element={<MacroOverview />} />
+            <Route path="/etfs" element={<EtfList />} />
+            <Route path="/etf/:code" element={<EtfDetail />} />
+            <Route path="/strategy" element={<Navigate to="/strategy/today" replace />} />
+            <Route path="/strategy/live" element={<LegacyLiveRedirect />} />
+            <Route path="/strategy/:view" element={<StrategyRoute />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/daily" element={<LegacyDailyRedirect />} />
+            <Route path="/jobs" element={<Jobs />} />
+            <Route path="/schedules" element={<Schedules />} />
+            <Route path="/architecture" element={<ArchitecturePage />} />
+            <Route path="/factors" element={<FactorGuide />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </Content>
     </Layout>
   );

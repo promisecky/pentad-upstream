@@ -105,6 +105,12 @@ export const fetchMacroLiveSummary = () => getJson<MacroLiveSummary>("/api/macro
 
 export const fetchArchitecture = () => getJson<ArchitecturePayload>('/api/architecture', HEAVY_TIMEOUT_MS);
 
+export const clearReadModel = (prefix?: string) =>
+  request<{ ok: boolean; prefix: string | null }>(
+    `/api/architecture/read-model/clear${prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''}`,
+    { method: 'POST' },
+  );
+
 export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary', HEAVY_TIMEOUT_MS);
 
 export const fetchIndices = () => getJson<IndexCoverage[]>('/api/dataset/indices', HEAVY_TIMEOUT_MS);

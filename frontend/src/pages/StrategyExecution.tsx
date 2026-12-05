@@ -1,8 +1,10 @@
 import { Button, Card, Space, Tabs, Typography } from 'antd';
+import { lazy, Suspense } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import BacktestPanel from '../components/daily/BacktestPanel';
 import TodayPanel from '../components/daily/TodayPanel';
-import TradesPanel from '../components/daily/TradesPanel';
+
+const BacktestPanel = lazy(() => import('../components/daily/BacktestPanel'));
+const TradesPanel = lazy(() => import('../components/daily/TradesPanel'));
 
 export type StrategyView = 'today' | 'trades' | 'backtest';
 
@@ -51,9 +53,11 @@ export default function StrategyExecution({ view }: { view: StrategyView }) {
         items={SUBNAV.map((item) => ({ key: item.key, label: item.label }))}
       />
 
-      {view === 'today' && <TodayPanel />}
-      {view === 'trades' && <TradesPanel />}
-      {view === 'backtest' && <BacktestPanel />}
+      <Suspense fallback={<Card size="small" loading />}>
+        {view === 'today' && <TodayPanel />}
+        {view === 'trades' && <TradesPanel />}
+        {view === 'backtest' && <BacktestPanel />}
+      </Suspense>
     </Space>
   );
 }

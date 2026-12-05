@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from data.store.database import get_conn
+from pages.architecture import router as architecture_router
 from pages.strategy import router
 from services import read_model, strategy_store
 from tests.test_strategy_api import _seed_live_overview
@@ -115,7 +116,7 @@ def test_compare_cache_hits_and_invalidates(monkeypatch) -> None:
 def test_compare_cache_prunes_old_ranges() -> None:
     conn = get_conn()
     read_model.ensure_schema(conn)
-    for index in range(read_model.COMPARE_CACHE_LIMIT + 2):
+    for index in range(read_model.CACHE_LIMIT + 2):
         read_model.put(
             conn,
             read_model.compare_key(f"2020-01-{index + 1:02d}", None),
@@ -123,10 +124,49 @@ def test_compare_cache_prunes_old_ranges() -> None:
             {"index": index},
         )
 
-    read_model.prune(conn, read_model.COMPARE_KEY_PREFIX, read_model.COMPARE_CACHE_LIMIT)
+    read_model.prune(conn, read_model.COMPARE_KEY_PREFIX, read_model.CACHE_LIMIT)
 
     count = conn.execute(
         "SELECT COUNT(*) FROM api_read_model WHERE key LIKE ?",
         (f"{read_model.COMPARE_KEY_PREFIX}%",),
     ).fetchone()[0]
-    assert count == read_model.COMPARE_CACHE_LIMIT
+    assert count == read_model.CACHE_LIMIT
+
+
+def test_nodes_cache_hits(monkeypatch) -> None:
+    _seed_live_overview()
+    first = router.nodes("core")
+    assert first["strategy_id"] == "core"
+
+    def boom(conn, sid, start, end):  # noqa: ANN001 - 故意让 cache miss 暴露
+        raise AssertionError("nodes should hit api_read_model")
+
+    monkeypatch.setattr(router, "_nodes_payload", boom)
+    second = router.nodes("core")
+    assert second["strategy_id"] == "core"
+    assert len(second["nodes"]) == len(first["nodes"])
+
+
+def test_ledger_cache_hits(monkeypatch) -> None:
+    first = router.ledger("core")
+    assert first["strategy_id"] == "core"
+
+    def boom(conn, sid, start, end):  # noqa: ANN001 - 故意让 cache miss 暴露
+        raise AssertionError("ledger should hit api_read_model")
+
+    monkeypatch.setattr(router, "_ledger_payload", boom)
+    second = router.ledger("core")
+    assert second["strategy_id"] == "core"
+    assert second["days"] == first["days"]
+
+
+def test_clear_read_model_prefix_keeps_facts() -> None:
+    conn = get_conn()
+    read_model.put(conn, read_model.compare_key(None, None), "r", {"kind": "compare"})
+    read_model.put(conn, read_model.ledger_key("core", None, None), "r", {"kind": "ledger"})
+
+    result = architecture_router.clear_read_model(prefix="strategies/compare")
+
+    assert result["ok"] is True
+    assert read_model.get(conn, read_model.compare_key(None, None), "r") is None
+    assert read_model.get(conn, read_model.ledger_key("core", None, None), "r") == {"kind": "ledger"}

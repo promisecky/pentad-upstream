@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Collapse, Empty, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App as AntdApp, Button, Card, Col, Collapse, Empty, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { EChartsOption } from 'echarts';
 import { useMemo, useState } from 'react';
@@ -12,7 +12,7 @@ import type {
   ArchitectureTable,
 } from '../api/types';
 import ThemedECharts from '../components/common/ThemedECharts';
-import { useArchitecture } from '../hooks/useArchitecture';
+import { useArchitecture, useClearReadModel } from '../hooks/useArchitecture';
 
 const LAYER_COLOR: Record<string, string> = {
   source: '#8c8c8c',
@@ -380,7 +380,9 @@ function PipelinePanel({ pipeline }: { pipeline: ArchitecturePipeline }) {
 }
 
 export default function ArchitecturePage() {
+  const { message } = AntdApp.useApp();
   const { data, isLoading, error } = useArchitecture();
+  const clearCache = useClearReadModel();
   const [focusPage, setFocusPage] = useState<string>('');
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<ArchitectureRole | 'all'>('all');
@@ -427,7 +429,26 @@ export default function ArchitecturePage() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card size="small" title="数据架构与数据血缘" extra={<Typography.Text type="secondary">页面 → 接口 → 表 → 定时器/来源</Typography.Text>}>
+      <Card
+        size="small"
+        title="数据架构与数据血缘"
+        extra={
+          <Space size={8} wrap>
+            <Typography.Text type="secondary">页面 → 接口 → 表 → 定时器/来源</Typography.Text>
+            <Button
+              size="small"
+              loading={clearCache.isPending}
+              onClick={() =>
+                clearCache.mutate(undefined, {
+                  onSuccess: () => message.success('已清空读模型缓存，下一次请求会重新构建'),
+                })
+              }
+            >
+              清空读模型缓存
+            </Button>
+          </Space>
+        }
+      >
         <Row gutter={[16, 16]}>
           <Col xs={12} md={6}><Statistic title="表" value={data?.counts.tables ?? 0} loading={isLoading} /></Col>
           <Col xs={12} md={6}><Statistic title="接口" value={data?.counts.apis ?? 0} loading={isLoading} /></Col>

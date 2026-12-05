@@ -1022,6 +1022,24 @@ def ledger(
     sid = _validate(strategy_id)
     conn = get_conn()
     strategy_store.ensure_schema(conn)
+    read_model.ensure_schema(conn)
+    start = start or None
+    end = end or None
+    return read_model.get_or_build(
+        conn,
+        read_model.ledger_key(sid.value, start, end),
+        read_model.revision(conn),
+        lambda: _ledger_payload(conn, sid, start, end),
+        f"{read_model.LEDGER_KEY_PREFIX}:{sid.value}:",
+    )
+
+
+def _ledger_payload(
+    conn: sqlite3.Connection,
+    sid: StrategyId,
+    start: str | None,
+    end: str | None,
+) -> dict[str, Any]:
     days = strategy_ledger.daily(conn, sid.value, start, end)
     segments = strategy_ledger.segments(conn, sid.value, start, end)
     return {
@@ -1118,6 +1136,24 @@ def nodes(
     sid = _validate(strategy_id)
     conn = get_conn()
     strategy_store.ensure_schema(conn)
+    read_model.ensure_schema(conn)
+    start = start or None
+    end = end or None
+    return read_model.get_or_build(
+        conn,
+        read_model.nodes_key(sid.value, start, end),
+        read_model.revision(conn),
+        lambda: _nodes_payload(conn, sid, start, end),
+        f"{read_model.NODES_KEY_PREFIX}:{sid.value}:",
+    )
+
+
+def _nodes_payload(
+    conn: sqlite3.Connection,
+    sid: StrategyId,
+    start: str | None,
+    end: str | None,
+) -> dict[str, Any]:
     sql = "SELECT DISTINCT date FROM strategy_state WHERE strategy_id=?"
     params: list[Any] = [sid.value]
     if start:

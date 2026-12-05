@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter
 
-from services import architecture
+from data.store.database import get_conn
+from services import architecture, read_model
 
 router = APIRouter(prefix="/api/architecture", tags=["architecture"])
 
@@ -14,3 +15,15 @@ router = APIRouter(prefix="/api/architecture", tags=["architecture"])
 @router.get("")
 def get_architecture() -> dict[str, Any]:
     return architecture.payload()
+
+
+@router.post("/read-model/clear")
+def clear_read_model(prefix: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045
+    """清空 API 读模型；可选前缀（strategies/compare 等），不动任何事实表。"""
+    conn = get_conn()
+    read_model.ensure_schema(conn)
+    if prefix:
+        read_model.clear_prefix(conn, prefix)
+    else:
+        read_model.clear(conn)
+    return {"ok": True, "prefix": prefix}
