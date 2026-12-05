@@ -89,6 +89,10 @@ TABLES: list[dict[str, Any]] = [
      "description": "周/月汇总物化，含三策略 cell payload"},
     {"name": "strategy_ledger_period_meta", "layer": "L3", "kind": "cache", "origin": "strategy_ledger.materialize",
      "description": "物化签名，账本变化即失效"},
+    {"name": "api_read_model", "layer": "L3", "kind": "cache", "origin": "API 读时回填 / 链后预热",
+     "description": "API 响应读模型缓存；可整表清空后由事实层重建"},
+    {"name": "app_meta", "layer": "L3", "kind": "computed", "origin": "计算层 revision 元信息",
+     "description": "读模型 revision / 同步状态等内部元信息；不是页面数据"},
 ]
 
 
@@ -141,6 +145,10 @@ TABLE_META: dict[str, dict[str, Any]] = {
                                "overlaps": ["strategy_position_daily", "strategy_trade_ledger"]},
     "strategy_ledger_period_meta": {"role": "read_model", "canonical": "strategy_ledger_period",
                                     "overlaps": ["strategy_ledger_period"]},
+    "api_read_model": {"role": "read_model",
+                       "overlaps": ["strategy_state_daily", "strategy_position_daily",
+                                    "strategy_nav", "fitted_core_pick"]},
+    "app_meta": {"role": "fact"},
 }
 
 
@@ -279,6 +287,31 @@ PIPELINES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "read_models",
+        "name": "API 读模型缓存",
+        "trigger": "API 读穿 / 链后",
+        "schedule": "按需",
+        "description": "收盘后缓存 overview 等响应；清理后由事实层重建",
+        "steps": [
+            _step(
+                "overview 读穿",
+                ["etf_daily", "fact_macro_daily", "strategy_state_daily", "strategy_position_daily",
+                 "strategy_state", "strategy_holding", "strategy_nav", "strategy_trade",
+                 "strategy_ranking", "fitted_core_summary", "fitted_core_pick", "factor_defense_daily"],
+                ["api_read_model"],
+                "pages.strategy.router._overview_payload + services.read_model",
+                "盘中不缓存，收盘后读穿",
+            ),
+            _step(
+                "revision",
+                ["strategy_state_daily", "strategy_position_daily", "strategy_trade_ledger"],
+                ["app_meta"],
+                "ops.strategy_ledger.rebuild → services.read_model.bump_overview",
+                "计算层写 revision，API 只读一行",
+            ),
+        ],
+    },
+    {
         "id": "live_preview",
         "name": "盘中预演（只读）",
         "trigger": "今日页请求",
@@ -348,9 +381,11 @@ APIS: list[dict[str, Any]] = [
     _api("GET", "/api/macro/live/summary", "盘中宏观轻量", "pages.macro.router.live_summary",
          ["fact_macro_intraday", "fact_macro_daily", "index_daily", "etf_daily"]),
     _api("GET", "/api/strategies/overview", "三策略今日总览", "pages.strategy.router.overview",
-         ["etf_daily", "fact_macro_daily", "etfs", "strategy_state_daily", "strategy_position_daily",
-          "strategy_state", "strategy_holding", "strategy_nav", "strategy_trade", "strategy_ranking",
-          "fitted_core_summary", "fitted_core_pick", "factor_defense_daily"]),
+         ["api_read_model", "app_meta", "etf_daily", "fact_macro_daily", "etfs",
+          "strategy_state_daily", "strategy_position_daily", "strategy_state", "strategy_holding",
+          "strategy_nav", "strategy_trade", "strategy_ranking", "fitted_core_summary",
+          "fitted_core_pick", "factor_defense_daily"],
+         ["api_read_model"]),
     _api("GET", "/api/strategies/compare", "策略对比", "pages.strategy.router.compare",
          ["strategy_state_daily", "strategy_position_daily", "strategy_nav", "strategy_holding",
           "etf_daily", "fact_macro_daily", "factor_defense_daily"]),

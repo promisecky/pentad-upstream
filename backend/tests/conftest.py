@@ -39,6 +39,8 @@ _TABLES = (
     "strategy_trade_ledger",
     "calendar_events",
     "calendar_meta",
+    "api_read_model",
+    "app_meta",
 )
 
 

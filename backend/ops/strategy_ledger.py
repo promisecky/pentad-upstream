@@ -20,7 +20,7 @@ from typing import Any
 from domain.entities import StrategyId
 from domain.ledger import LedgerDecision, LedgerResult, build_ledger
 from pages.daily.review import execution
-from services import strategy_store
+from services import read_model, strategy_store
 from services.scoring import features
 from services.scoring.core import store as core_store
 
@@ -359,6 +359,7 @@ def rebuild(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     counts["periods"] = {
         group: materialize_periods(conn, group) for group in ("week", "month")
     }
+    read_model.bump_overview(conn)
     return counts
 
 

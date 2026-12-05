@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS index_daily (
     PRIMARY KEY (date, code)
 );
 CREATE INDEX IF NOT EXISTS idx_index_daily_code_date ON index_daily (code, date);
+CREATE TABLE IF NOT EXISTS api_read_model (
+    key TEXT PRIMARY KEY,
+    revision TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    payload BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 

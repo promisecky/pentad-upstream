@@ -16,7 +16,7 @@ from domain.contracts import STRATEGIES
 from domain.entities import StrategyId
 from ops import strategy_ledger
 from pages.daily.review import defense as defense_service
-from services import strategy_store
+from services import read_model, strategy_store
 from services.scoring import features
 from services.scoring.core import rebalance
 from services.scoring.core import store as core_store
@@ -551,11 +551,27 @@ def _defense_preview_summary(preview: dict[str, Any] | None) -> dict[str, Any] |
 
 @router.get("/overview")
 def overview() -> dict[str, Any]:
-    """三策略今日总览：一次返回宏观、三套状态/持仓、下一动作与防御预览摘要。"""
+    """三策略今日总览：收盘后读 api_read_model；盘中实时预演不缓存。"""
     conn = get_conn()
     strategy_store.ensure_schema(conn)
     analytics_repo.ensure_schema(conn)
     core_store.ensure_schema(conn)
+    read_model.ensure_schema(conn)
+    if realtime.is_trading_time():
+        return _overview_payload(conn)
+    revision = read_model.overview_revision(conn)
+    hit = read_model.get(conn, read_model.OVERVIEW_KEY, revision)
+    if hit is not None:
+        hit["defense_preview"] = _defense_preview_summary(defense_service.cached_preview(conn))
+        return hit
+    data = _overview_payload(conn)
+    cached = {**data, "defense_preview": None}
+    read_model.put(conn, read_model.OVERVIEW_KEY, revision, cached)
+    return data
+
+
+def _overview_payload(conn: sqlite3.Connection) -> dict[str, Any]:
+    """构建 overview 响应；只读事实表，不写缓存。"""
     as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     macro = None
     if as_of:
