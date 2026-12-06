@@ -223,10 +223,11 @@ try:
     for table in spec["tables"]:
         main_cols = [row[1] for row in conn.execute(f'PRAGMA main.table_info("{{table}}")')]
         src_cols = [row[1] for row in conn.execute(f'PRAGMA src.table_info("{{table}}")')]
-        if main_cols != src_cols:
-            raise RuntimeError(f"column mismatch for {{table}}: {{main_cols}} != {{src_cols}}")
+        if set(main_cols) != set(src_cols):
+            raise RuntimeError(f"column set mismatch for {{table}}: {{main_cols}} != {{src_cols}}")
+        cols = ", ".join('"' + col.replace('"', '""') + '"' for col in src_cols)
         conn.execute(f'DELETE FROM main."{{table}}"')
-        conn.execute(f'INSERT INTO main."{{table}}" SELECT * FROM src."{{table}}"')
+        conn.execute(f'INSERT INTO main."{{table}}" ({{cols}}) SELECT {{cols}} FROM src."{{table}}"')
     conn.commit()
 except Exception:
     conn.rollback()
