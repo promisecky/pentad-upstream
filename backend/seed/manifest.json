@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06 01:14:09",
+  "generated_at": "2026-12-06 23:16:24",
   "cutoff": "2026-12-04",
   "derived_cutoff": "2026-12-04",
   "tables": {
@@ -96,7 +96,7 @@
       "file": "fitted_core_summary.csv.gz"
     },
     "fitted_core_pick": {
-      "rows": 11045,
+      "rows": 11039,
       "columns": [
         "signal_date",
         "code",
@@ -139,7 +139,7 @@
       "file": "fitted_daily_summary.csv.gz"
     },
     "fitted_daily_pick": {
-      "rows": 41494,
+      "rows": 41600,
       "columns": [
         "signal_date",
         "bucket",
