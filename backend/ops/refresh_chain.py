@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from data.store.database import get_conn
-from ops import core_backfill, strategy_sync
+from ops import analytics_backfill, core_backfill, strategy_sync
 from ops import jobs as raw_jobs
 from pages.daily.review import attribution, build, defense
 from pages.daily.screen import cache
@@ -143,10 +143,14 @@ def _warm_screen(conn: Any, day: str, report: Report) -> None:
         report("screen", f"预热失败({e}), 页面首次打开时重算")
 
 
-def _refresh_strategy_layer(conn: Any, report: Report) -> None:
-    """节点/日度记录落库后刷新 L2 宏观与 L3 策略读模型, 保证三个 tab 同一事实源。"""
-    report("strategy", "同步宏观与三策略实体")
-    strategy_sync.sync_all(conn)
+def _refresh_strategy_layer(
+    conn: Any,
+    report: Report,
+    macro: dict[str, Any] | None = None,
+) -> None:
+    """节点/日度记录落库后刷新 L3 策略读模型, 保证三个 tab 同一事实源。"""
+    report("strategy", "同步三策略实体")
+    strategy_sync.sync_all(conn, macro=macro)
     # 日度广度物化一次，宏观页不再每次请求重算全历史。
     report("macro_breadth", "物化 MA60 水位快照")
     macro_snapshot.materialize_latest(conn, force=True)
@@ -190,6 +194,10 @@ def close_chain(report: Report) -> dict[str, Any]:
     if last_bar is None or last_bar < today:
         return {"skipped": "今日行情尚未发布", "last_bar": last_bar}
 
+    # 宏观先重建一次：后面的 gated 状态与防御读模型共用，避免 sync_all 再算一遍。
+    report("macro", "重建宏观(供 gated/防御)")
+    macro = analytics_backfill.rebuild_macro(conn)
+
     core_written = 0
     if _core_stale(conn, calendar, last_bar):
         report("core", "换仓节点重算")
@@ -209,7 +217,7 @@ def close_chain(report: Report) -> dict[str, Any]:
 
     record_days = _rebuild_records(conn, calendar, last_bar, report)
     _warm_screen(conn, last_bar, report)
-    _refresh_strategy_layer(conn, report)
+    _refresh_strategy_layer(conn, report, macro=macro)
     report(None, None)
     return {"last_bar": last_bar, "core_nodes": core_written, "record_days": record_days}
 
@@ -227,6 +235,9 @@ def shares_chain(report: Report) -> dict[str, Any]:
     calendar = features.trading_days(conn)
     report("shares", f"重拉最近 {SHARES_RESYNC_DAYS} 个交易日份额")
     raw_jobs.backfill_shares(on_progress=_progress(report, "shares"), recent_days=SHARES_RESYNC_DAYS, end_date=last_bar)
+    # 份额链也可能承担收盘链失败后的兜底：先刷新 macro，再补节点。
+    report("macro", "重建宏观(供 gated/防御)")
+    macro = analytics_backfill.rebuild_macro(conn)
     nodes = 0
     heal = node_to_complete(conn, calendar, last_bar)
     if heal:
@@ -235,7 +246,7 @@ def shares_chain(report: Report) -> dict[str, Any]:
         nodes = 1
     record_days = _rebuild_records(conn, calendar, last_bar, report)
     _warm_screen(conn, last_bar, report)
-    _refresh_strategy_layer(conn, report)
+    _refresh_strategy_layer(conn, report, macro=macro)
     report(None, None)
     return {
         "last_bar": last_bar,

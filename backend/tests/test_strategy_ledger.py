@@ -386,6 +386,36 @@ def test_overview_exposes_daily_position_and_action() -> None:
     assert defense["action"]["code"] in {"hold", "defense_trigger_pending", "defense_recovered"}
 
 
+def test_node_on_latest_bar_is_executed_even_when_next_calendar_day_has_no_bar() -> None:
+    """节点日就是最新行情日时，账本必须当天收盘换仓，不能等次日行情落库。"""
+    from services.scoring.core import store as core_store
+
+    conn = get_conn()
+    _seed(conn)
+    with conn:
+        # 下一交易日只在日历里，尚无 K 线；节点仍应生效。
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES ('2024-01-30')")
+    core_store.replace_node(
+        conn,
+        {
+            "signal_date": "2024-01-23",
+            "next_rebalance": "2024-01-30",
+            "generated_at": "2024-01-23 16:00:00",
+            "rule_version": "core8-v1",
+            "scored": 2,
+            "min_aum_yi": 2.0,
+        },
+        [_pick("510300", 1, "hold"), _pick("510500", 2, "buy")],
+    )
+
+    strategy_ledger.rebuild(conn)
+
+    trades = strategy_store.trade_ledger(conn, "core", "2024-01-23", "2024-01-23")
+    assert ("510500", "buy", "close") in [(t["code"], t["action"], t["timing"]) for t in trades]
+    assert {row["code"] for row in strategy_store.positions_on(conn, "core", "2024-01-23")} == {"510300", "510500"}
+    assert strategy_ledger.segments(conn, "core")[-1]["decision_kind"] == "node"
+
+
 def test_midweek_defense_trigger_truncates_core_and_does_not_duplicate_next_node() -> None:
     from data.store import analytics_repo
     from services.scoring.core import store as core_store

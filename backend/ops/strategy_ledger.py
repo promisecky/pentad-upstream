@@ -337,6 +337,7 @@ def _segments(
                 "state": decision.state,
                 "reason": decision.reason,
                 "node_date": decision.node_date,
+                "decision_kind": decision.kind,
                 "return": ret,
                 "return_end": None if next_start is None else end,
                 "holdings": holdings,
@@ -358,16 +359,18 @@ def rebuild(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     conn = conn or get_conn()
     strategy_store.ensure_schema(conn)
     core_store.ensure_schema(conn)
-    calendar = features.trading_days(conn)
+    full_calendar = features.trading_days(conn)
     as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     if not as_of:
         return {"as_of": None, "strategies": {}}
     as_of = str(as_of)[:10]
-    calendar = [day for day in calendar if day <= as_of]
+    calendar = [day for day in full_calendar if day <= as_of]
 
-    core = _core_decisions(conn, calendar)
-    gated = _gated_decisions(conn, calendar, core)
-    defense = _defense_decisions(conn, calendar, core)
+    # effective_date 用完整交易日历：最新行情日的决策已在当日收盘执行，
+    # 不能因为“次日行情尚未落库”把它丢掉，否则节点日收盘后账本要晚一天才更新。
+    core = [d for d in _core_decisions(conn, full_calendar) if d.decision_date <= as_of]
+    gated = [d for d in _gated_decisions(conn, full_calendar, core) if d.decision_date <= as_of]
+    defense = [d for d in _defense_decisions(conn, full_calendar, core) if d.decision_date <= as_of]
     counts: dict[str, Any] = {"as_of": as_of, "strategies": {}}
 
     for strategy_id, decisions in (
@@ -391,14 +394,10 @@ def rebuild(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
         strategy_store.replace_trade_ledger(conn, strategy_id, result.trades)
         # 官方 nav 与账本持仓同源：三策略都用开盘后持仓 × 当日/前日收盘复利。
         nav_start = min(result.positions_start_by_day) if result.positions_start_by_day else as_of
-        strategy_store.replace_nav(
-            conn,
-            strategy_id,
-            ledger_nav.nav_from_positions(
-                conn, result.positions_start_by_day, calendar, nav_start, as_of
-            ),
+        nav_rows = ledger_nav.nav_from_positions(
+            conn, result.positions_start_by_day, calendar, nav_start, as_of
         )
-        nav_rows = strategy_store.nav(conn, strategy_id)
+        strategy_store.replace_nav(conn, strategy_id, nav_rows)
         counts["strategies"][strategy_id] = {
             "days": len(result.positions_by_day),
             "positions": sum(len(rows) for rows in result.positions_by_day.values()),
@@ -419,18 +418,20 @@ def segments(
     end: str | None = None,
 ) -> list[dict[str, Any]]:
     """读日度账本并现算段；周/月聚合同样从日度行派生。"""
-    calendar = [day for day in features.trading_days(conn) if day <= (end or "9999-12-31")]
+    full_calendar = features.trading_days(conn)
     as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     if not as_of:
         return []
     as_of = min(str(as_of)[:10], end) if end else str(as_of)[:10]
-    core = _core_decisions(conn, calendar)
+    calendar = [day for day in full_calendar if day <= as_of]
+    # 与 rebuild 同口径：最新行情日的决策也参与段计算。
+    core = [d for d in _core_decisions(conn, full_calendar) if d.decision_date <= as_of]
     if strategy_id == StrategyId.CORE.value:
         decisions = core
     elif strategy_id == StrategyId.GATED.value:
-        decisions = _gated_decisions(conn, calendar, core)
+        decisions = [d for d in _gated_decisions(conn, full_calendar, core) if d.decision_date <= as_of]
     else:
-        decisions = _defense_decisions(conn, calendar, core)
+        decisions = [d for d in _defense_decisions(conn, full_calendar, core) if d.decision_date <= as_of]
     result = build_ledger(calendar, decisions, end_date=as_of)
     _fill_price_field(result.trades)
     _attach_prices(conn, result)
@@ -522,6 +523,7 @@ def daily(
                 "state_reason": (states.get(day) or {}).get("reason"),
                 "decision_date": (states.get(day) or {}).get("decision_date"),
                 "node_date": (states.get(day) or {}).get("node_date"),
+                "decision_kind": (states.get(day) or {}).get("decision_kind"),
                 "nav_day_return": nav_returns.get(day),
                 "positions": end_rows,
                 "positions_start": positions_start,
@@ -863,7 +865,7 @@ def _compute_summary(
     return {"group": group, "as_of": as_of, "periods": periods_out}
 
 
-_PERIOD_VERSION = "v7"
+_PERIOD_VERSION = "v8"
 _PAYLOAD_KEYS = ("state_changes", "holdings_start", "holdings_end", "holdings_pnl", "trades")
 
 
