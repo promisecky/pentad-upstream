@@ -243,7 +243,8 @@ export default function DefenseRankingCard({
         <Space size={8} wrap>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {data?.as_of ? `指标 ${data.as_of}` : '—'} · 候选 {data?.candidate_count ?? '—'} · 相关上限{' '}
-            {data?.corr_cap ?? '—'}
+            {data?.corr_cap ?? '—'} · 流动性门槛{' '}
+            {data?.liquidity_cutoff_yi != null ? `${fmtNum(data.liquidity_cutoff_yi, 3)} 亿` : '—'}
           </Typography.Text>
         </Space>
       }

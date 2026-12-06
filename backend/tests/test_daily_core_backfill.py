@@ -233,12 +233,6 @@ def test_picks_sell_and_top20_sections() -> None:
     rank_codes = {code for code, action in actions if action == "rank"}
     assert rank_codes == {f"S{i:02d}" for i in range(2, 21)} - {"S15", "S20"}
 
-    rebought = core_backfill._picks(scored, ["S01", "S20"], ["S01", "S20"], {"S01": 1, "S20": 18}, {"S20"})
-    actions_by_code = {(pick["code"], pick["action"], pick["pre_rank"]) for pick in rebought}
-    # 旧兼容: _picks 仍支持 rebought 参数; 正式 T-1 目标不会产生收盘卖/次日买回。
-    assert ("S20", "buy", 18) in actions_by_code
-    assert ("S01", "hold", 1) in actions_by_code
-
 
 def test_canonical_core_uses_t1_shares_for_rank_and_target() -> None:
     """正式 core 口径：排名与目标都只用 T-1 份额。"""

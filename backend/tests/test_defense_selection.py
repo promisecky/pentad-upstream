@@ -8,6 +8,15 @@ import pytest
 from pages.daily.review import defense
 
 
+def test_liquidity_cutoff_is_a_lower_cross_sectional_quantile() -> None:
+    """防御相对流动性门槛：偶数个取较低一侧中位数，避免中位数本身被剔除。"""
+    values = [1.0, 2.0, 3.0, 4.0]
+    assert defense._liquidity_cutoff(values, 0.25) == 1.0  # noqa: SLF001
+    assert defense._liquidity_cutoff(values, 0.50) == 2.0  # noqa: SLF001
+    assert defense._liquidity_cutoff(values, 0.75) == 3.0  # noqa: SLF001
+    assert defense._liquidity_cutoff([], 0.5) == 0.0  # noqa: SLF001
+
+
 def test_max_corr_treats_negative_correlation_as_diversification() -> None:
     """负相关是分散，不是重复；只有正相关 >0.8 才应跳过。"""
     history = pd.DataFrame(

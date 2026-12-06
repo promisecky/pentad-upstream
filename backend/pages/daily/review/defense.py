@@ -29,6 +29,11 @@ CORR_CAP = 0.80
 # 若要调整，只改这里，然后重跑 research/regime 的 overlay 与前端验收，不能直接上线。
 EQUITY_WEIGHT = 0.40
 TREASURY_CODE = "511010"
+# 防御相对流动性（v6）：单只取 20 日成交额中位数，当日门槛取防御候选池的截面中位数；
+# 0.005 亿（500,000 元）是 25 万子仓位、3 天退出、10% 参与、50% 压力折扣的 2 倍安全缓冲。
+LIQUIDITY_AMOUNT_WINDOW = 20
+LIQUIDITY_QUANTILE = 0.50
+LIQUIDITY_MIN_AMOUNT = 500_000.0
 
 BAD = re.compile(r"港|海外|QDII|纳斯达克|标普|恒生|日经|德国|法国|亚太|东南亚|黄金|国债|债")
 BROAD = re.compile(r"沪深300|中证500|中证1000|中证2000|上证50|中证800|全指|A500|MSCI|中证A")
@@ -135,11 +140,30 @@ def _empty_build(latest: str | None, with_ma60: bool, reason: str) -> dict[str, 
     }
 
 
-def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool = False) -> dict[str, Any]:
+def _liquidity_cutoff(values: list[float], quantile: float) -> float:
+    """候选成交额分位（0=最小，0.5=较低一侧中位数，1=最大）。"""
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    index = min(len(ordered) - 1, max(0, int((len(ordered) - 1) * quantile)))
+    return ordered[index]
+
+
+def build_at(
+    conn: sqlite3.Connection,
+    as_of: str | None = None,
+    with_ma60: bool = False,
+    min_amount: float = LIQUIDITY_MIN_AMOUNT,
+    amount_window: int = LIQUIDITY_AMOUNT_WINDOW,
+    liquidity_quantile: float | None = LIQUIDITY_QUANTILE,
+) -> dict[str, Any]:
     """按指定日期重建防御篮子；只使用 <= as_of 的数据。
 
     with_ma60=True 时，评分仍用全部通过硬底线的候选，只在选 top3 时跳过
     自身收盘价低于 MA60 的标的（不改变其他标的的分数）。
+    min_amount/amount_window 供资金量敏感的流动性研究使用；默认按 v6 相对口径：
+    单只 20 日成交额中位数，防御候选池截面中位数（liquidity_quantile）与
+    资金容量下限 min_amount 取高。传 liquidity_quantile=None 可退回固定绝对门槛。
     """
     max_date = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     if not max_date:
@@ -231,7 +255,11 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
         beta = float(rr.cov(mm) / var) if var > 0 else math.nan
         vol = float(rr.std() * math.sqrt(252))
         dd = float(close.at[latest_ts, code] / close[code].loc[: latest_ts].tail(120).max() - 1)
-        liq = float(amount.at[latest_ts, code])
+        if amount_window > 1:
+            series = amount[code].loc[:latest_ts].tail(amount_window).dropna()
+            liq = float(series.median()) if not series.empty else math.nan
+        else:
+            liq = float(amount.at[latest_ts, code])
         valid_close = close[code].loc[: latest_ts].dropna()
         last_pct = (
             float(valid_close.iloc[-1] / valid_close.iloc[-2] - 1)
@@ -240,7 +268,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
         )
         if not all(math.isfinite(x) for x in (down_capture, down_excess, beta, vol, dd, liq)):
             continue
-        if liq < 50_000_000 or down_capture >= 1.0 or beta >= 1.0:
+        if down_capture >= 1.0 or beta >= 1.0:
             continue
         ma = ma60.at[latest_ts, code] if code in ma60.columns else math.nan
         ma60_ok = bool(
@@ -261,8 +289,16 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
                 "dd120": round(dd, 4),
                 "amount_yi": round(liq / 1e8, 2),
                 "ma60_ok": ma60_ok,
+                "liq_value": liq,
             }
         )
+    cutoff = float(min_amount)
+    if liquidity_quantile is not None and candidates:
+        cutoff = max(cutoff, _liquidity_cutoff([float(c["liq_value"]) for c in candidates], liquidity_quantile))
+    if cutoff > 0:
+        candidates = [c for c in candidates if float(c["liq_value"]) >= cutoff]
+    for candidate in candidates:
+        candidate.pop("liq_value", None)
     frame = pd.DataFrame(candidates).set_index("code") if candidates else pd.DataFrame()
     if frame.empty:
         picks: list[dict[str, Any]] = []
@@ -359,6 +395,7 @@ def build_at(conn: sqlite3.Connection, as_of: str | None = None, with_ma60: bool
         "treasury": treasury,
         "picks": picks,
         "candidate_count": len(candidates),
+        "liquidity_cutoff_yi": round(cutoff / 1e8, 4) if cutoff else None,
         "ma60_filter": with_ma60,
         "ma60_above": int(frame["ma60_ok"].sum()) if not frame.empty else 0,
         "ranking": ranking,

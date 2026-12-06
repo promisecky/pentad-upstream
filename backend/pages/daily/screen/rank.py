@@ -19,7 +19,6 @@ from bisect import bisect_left
 from collections import OrderedDict
 from typing import Any
 
-from ops import defense_plan
 from pages.daily.review import build as daily_build
 from services.kline import states as macd_states
 from services.scoring import features
@@ -32,7 +31,7 @@ from services.scoring.reason.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 BASELINE_TOP = daily_build.BASELINE_TOP
-PAYLOAD_VERSION = 10  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 12  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -196,9 +195,9 @@ def _node_context(
     conn: sqlite3.Connection,
     signal: str,
 ) -> tuple[str | None, set[str], dict[str, float], list[str]]:
-    """当日有效的 core 决策: (决策日, 持仓代码, 决策日收盘价, 防御池排除)。
+    """当日有效的 core 决策: (决策日, 持仓代码, 决策日收盘价, 防御排除=空)。
 
-    间隔期内沿用上一决策; 防御强换日也按新持仓标记, 今日「节点涨跌」以决策日收盘为基准。
+    v7 起 core 与防御独立，防御排名不再影响 core 候选/展示。
     """
     decision = core_decisions.decision_at(conn, signal)
     if not decision:
@@ -210,25 +209,7 @@ def _node_context(
         for row in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
         if row["close"] is not None
     }
-    # 排除集优先用 signal 当日的防御排名；节点决策里的候选池只覆盖决策日。
-    # 非风险日不排除；风险日但当日篮子缺失时，才退回最近决策的候选池。
-    macro = conn.execute(
-        "SELECT risk_condition FROM fact_macro_daily WHERE signal_date<=? "
-        "ORDER BY signal_date DESC LIMIT 1",
-        (signal,),
-    ).fetchone()
-    risk = bool(macro and macro["risk_condition"])
-    candidates: set[str] = set()
-    if risk:
-        _basket, result = defense_plan.basket_at(conn, signal)
-        candidates = defense_plan.candidate_codes(result)
-        if not candidates:
-            candidates = {
-                str(code) for code in (decision.get("defense_candidates") or [])
-            }
-            candidates |= defense_plan.equity_codes(decision.get("defense_basket") or {})
-    excluded = sorted(candidates - {defense_plan.TREASURY})
-    return node, {pick["code"] for pick in holdings}, closes, excluded
+    return node, {pick["code"] for pick in holdings}, closes, []
 
 
 def build(
@@ -262,9 +243,7 @@ def build(
     features.score(candidates)
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
     node, held_codes, node_closes, defense_excluded = _node_context(conn, signal)
-    banned = set(defense_excluded)
-    core_candidates = [r for r in candidates if r["code"] not in banned]
-    scored_core = core.score_rows(core_candidates, daily, shares, ctx["provider"], signal)
+    scored_core = core.score_rows(candidates, daily, shares, ctx["provider"], signal)
     core8 = {r["code"]: r for r in scored_core}
 
     counts = {

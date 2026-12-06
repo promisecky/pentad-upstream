@@ -74,21 +74,11 @@ export default function TodayPanel() {
   const refreshing = refresh.isPending || refreshStatus.data?.state === 'running';
 
 
-  const defenseExcluded = useMemo(() => {
-    const codes = new Set<string>();
-    for (const code of screen.data?.defense_excluded ?? []) codes.add(code);
-    for (const code of liveRanking.data?.excluded ?? []) codes.add(code);
-    for (const code of live.data?.defense_excluded ?? []) codes.add(code);
-    // 防御排名是最新可视图；即使 screen 快照的决策日排除集落后，也隐藏当前防御名。
-    for (const row of defense.data?.ranking ?? []) codes.add(row.code);
-    return codes;
-  }, [screen.data, liveRanking.data, live.data, defense.data]);
-
   const coreBase = useMemo<CoreBase[]>(() => {
     const liveRows = liveRanking.data?.rows ?? [];
     if (liveOn && liveRows.length > 0) {
       return liveRows
-        .filter((row) => row.core8_rank != null && !defenseExcluded.has(row.code))
+        .filter((row) => row.core8_rank != null)
         .map((row) => ({
           rank: row.core8_rank as number,
           code: row.code,
@@ -108,7 +98,6 @@ export default function TodayPanel() {
     if (liveOn) {
       // 全量排名未返回/失败时，先用轻量 live 的 today_top 兜底，排名不能整块消失。
       return (live.data?.today_top ?? [])
-        .filter((row) => !defenseExcluded.has(row.code))
         .map((row) => ({
           rank: row.rank,
           code: row.code,
@@ -126,7 +115,7 @@ export default function TodayPanel() {
         .sort((a, b) => a.rank - b.rank);
     }
     return (screen.data?.rows ?? [])
-      .filter((row) => row.core8_rank != null && !defenseExcluded.has(row.code))
+      .filter((row) => row.core8_rank != null)
       .map((row) => ({
         rank: row.core8_rank as number,
         code: row.code,
@@ -142,7 +131,7 @@ export default function TodayPanel() {
         factors: row.core_factors,
       }))
       .sort((a, b) => a.rank - b.rank);
-  }, [liveOn, liveRanking.data, live.data, screen.data, defenseExcluded]);
+  }, [liveOn, liveRanking.data, live.data, screen.data]);
 
   const heldMap = useMemo(() => {
     const map = new Map<string, HeldRef>();
@@ -237,7 +226,7 @@ export default function TodayPanel() {
   const coreRowsWithHeld = useMemo<CoreRankRow[]>(() => {
     const codes = new Set(coreRows.map((row) => row.code));
     const extras: CoreRankRow[] = Array.from(heldMap.entries())
-      .filter(([code]) => !codes.has(code) && !defenseExcluded.has(code))
+      .filter(([code]) => !codes.has(code))
       .map(([code, held]) => ({
         rank: held.todayRank,
         code,
@@ -256,7 +245,7 @@ export default function TodayPanel() {
         factors: null,
       }));
     return [...coreRows, ...extras].sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [coreRows, heldMap, holdingNames, quotes.data, defenseExcluded]);
+  }, [coreRows, heldMap, holdingNames, quotes.data]);
   const coreHeld = useMemo<CoreHeldRank[]>(
     () =>
       Array.from(heldMap.entries()).map(([code, held]) => ({

@@ -22,7 +22,6 @@ from datetime import datetime
 from typing import Any
 
 from data.fetch import realtime
-from ops import defense_plan
 from pages.daily.live import context, rows
 from services.kline import states as macd_states
 from services.scoring import features
@@ -65,37 +64,6 @@ def _store(cache: dict[str, Any], day: str, data: dict[str, Any]) -> dict[str, A
     with _guard:
         cache.update(date=day, stamp=time.time(), data=data)
     return dict(data)
-
-
-def _defense_excluded(
-    conn: sqlite3.Connection,
-    day: str,
-    decision: dict[str, Any] | None = None,
-) -> set[str]:
-    """防御活跃日 core 不得持有的防御候选池（去掉国债）；非风险日为空集。
-
-    盘中当日 macro 尚未发布，`basket_at(day)` 会是空集，此时沿用最近一次 core
-    决策记录的候选池（节点/强换均记 `defense_candidates`），否则防御期每天
-    开盘后都会短暂失去排除；有当日 macro 时以候选池兜底（缺失退回权益篮子）。
-    """
-    # 优先用当日防御排名；盘中当天的 macro 可能尚未发布，才回退到最近决策。
-    basket, result = defense_plan.basket_at(conn, day)
-    codes = defense_plan.candidate_codes(result)
-    if codes:
-        return codes - {defense_plan.TREASURY}
-    decision = decision if decision is not None else core_decisions.decision_at(conn, day)
-    if decision:
-        codes = {str(code) for code in decision.get("defense_candidates") or []}
-        if codes:
-            return codes - {defense_plan.TREASURY}
-        # v1 旧决策没有候选池字段：退回强换篮子/节点排除集。
-        codes = defense_plan.equity_codes(decision.get("defense_basket") or {})
-        if codes:
-            return codes
-        excluded = {str(code) for code in decision.get("excluded") or []}
-        if excluded:
-            return excluded - {defense_plan.TREASURY}
-    return defense_plan.equity_codes(basket)
 
 
 def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
@@ -172,32 +140,17 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
     features.score(candidates)
     held_codes, held = context.held_positions(conn, ctx["last_day"])
     last_decision = core_decisions.decision_at(conn, ctx["last_day"])
-    # 防御活跃时 core 不得持有防御候选池：先算防御排名，再在剩余候选上评分/排名。
-    defense_excluded = _defense_excluded(conn, day, last_decision)
-    core_candidates = [r for r in candidates if r["code"] not in defense_excluded]
+    # v7: core 与防御独立，防御排名不再影响 core 候选/目标。
     shares = slices.slice_shares(ctx["shares_all"], ctx["shares_dates"], day)
-    scored = core.score_rows(core_candidates, daily_all, shares, provider, day)
+    scored = core.score_rows(candidates, daily_all, shares, provider, day)
     for rank, row in enumerate(scored, 1):
         row["core_rank"] = rank
     scoring_sec = time.time() - t1
 
     on_rebalance = rebalance.should_rebalance(calendar, day)
     ranked = [r["code"] for r in scored]
-    risk_prev = conn.execute(
-        "SELECT risk_condition FROM fact_macro_daily WHERE signal_date=?", (ctx["last_day"],)
-    ).fetchone()
-    defense_trigger = (
-        bool(defense_excluded)
-        and not on_rebalance
-        and not (risk_prev and risk_prev["risk_condition"])
-    )
     rebalance_day = bool(on_rebalance or not held_codes)
-    if rebalance_day:
-        target = rebalance.rebalance_excluding(held_codes, ranked, defense_excluded)
-    elif defense_trigger:
-        target, _ = rebalance.forced_exchange(held_codes, ranked, defense_excluded)
-    else:
-        target = list(held_codes)
+    target = rebalance.rebalance(held_codes, ranked) if rebalance_day else list(held_codes)
     data = {
         "live": True,
         "signal_date": day,
@@ -212,8 +165,8 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
         "held": held,
         "target": target,
         "on_rebalance": rebalance_day,
-        "defense_excluded": sorted(defense_excluded),
-        "defense_trigger": defense_trigger,
+        "defense_excluded": [],
+        "defense_trigger": False,
         "next_rebalance": rebalance.next_rebalance(calendar, day),
         "last_node": last_decision["date"] if last_decision else None,
         "quotes": quotes,

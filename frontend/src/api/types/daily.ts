@@ -277,6 +277,8 @@ export interface DefenseBasket {
   treasury: { code: string; name: string; weight: number };
   picks: DefensePick[];
   candidate_count: number;
+  /** v6 动态流动性门槛（亿）：防御候选池 20 日成交额中位数。 */
+  liquidity_cutoff_yi?: number | null;
   ma60_filter?: boolean;
   ma60_above?: number;
   ranking: DefenseCandidate[];
