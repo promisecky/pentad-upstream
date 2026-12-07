@@ -251,9 +251,9 @@ def _sync_core_gated(conn: sqlite3.Connection, attr: dict[str, Any]) -> dict[str
 
 
 def _sync_defense_normal(conn: sqlite3.Connection) -> int:
-    """防御 normal 段按定义沿用原始：用 core 的持仓/交易覆盖 live normal 节点。
+    """防御 normal 段按定义沿用进攻策略：用 core 的持仓/交易覆盖 live normal 节点。
 
-    这样交易记录对照表里“原始”和“策略+防御（正常）”不会出现同一天同持仓却不同收益；
+    这样交易记录对照表里“进攻”和“防御策略（正常）”不会出现同一天同持仓却不同收益；
     防御 active 节点保留 defense_live 计算的点时篮子/指标。
     """
     dates = [

@@ -245,7 +245,7 @@ export default function EventDetailCard({ event, holdings }: { event: StrategyEn
 
         <Row gutter={12}>
           <Col xs={24} lg={12}>
-            <Typography.Text type="secondary">卖出原始策略（{sells.length} 笔）</Typography.Text>
+            <Typography.Text type="secondary">卖出进攻策略（{sells.length} 笔）</Typography.Text>
             <Table<StrategyEntityTrade>
               style={{ marginTop: 6 }}
               size="small"

@@ -65,7 +65,7 @@ function initialRange(): Range {
 
 function initialGate(): GateMode {
   const value = new URLSearchParams(window.location.search).get('gate');
-  // 历史页默认同时展示年线开启/关闭与策略+防御三条线；?gate=off 可回到单线。
+  // 历史页默认同时展示年线开启/关闭与防御策略三条线；?gate=off 可回到单线。
   return value === 'on' || value === 'off' || value === 'compare' ? value : 'compare';
 }
 
@@ -214,8 +214,8 @@ export default function AttributionPanel({ data, strategy = 'core' }: Props) {
     { title: '年线关闭回撤', value: fmtSignedPct(weekly.off.maxDrawdown), color: statColor(weekly.off.maxDrawdown) },
     { title: '年线开启累计', value: fmtSignedPct(weekly.on.cumulative), color: statColor(weekly.on.cumulative) },
     { title: '年线开启回撤', value: fmtSignedPct(weekly.on.maxDrawdown), color: statColor(weekly.on.maxDrawdown) },
-    { title: '策略+防御累计', value: fmtSignedPct(defenseSummary.cumulative), color: statColor(defenseSummary.cumulative) },
-    { title: '策略+防御回撤', value: fmtSignedPct(defenseSummary.maxDrawdown), color: statColor(defenseSummary.maxDrawdown) },
+    { title: '防御策略累计', value: fmtSignedPct(defenseSummary.cumulative), color: statColor(defenseSummary.cumulative) },
+    { title: '防御策略回撤', value: fmtSignedPct(defenseSummary.maxDrawdown), color: statColor(defenseSummary.maxDrawdown) },
   ];
   const anchorNote = startDate
     ? `，以 ${startDate} 为起点归零`

@@ -78,7 +78,7 @@ function CoreFactorContent() {
         }
       />
 
-      <Card size="small" title="防御因子（策略+防御专用，摘要）">
+      <Card size="small" title="防御因子（防御策略专用，摘要）">
         <Row gutter={[24, 12]}>
           <Col xs={24} lg={12}>
             <Typography.Title level={5}>先过硬底线</Typography.Title>

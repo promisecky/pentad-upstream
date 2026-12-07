@@ -10,7 +10,7 @@ function factorValue(factor: CoreFactor) {
   return fmtNum(factor.value, 2);
 }
 
-/** 原始/防御排名共用的因子拆解表：字段、对齐、颜色和公式说明保持同一套。 */
+/** 进攻/防御排名共用的因子拆解表：字段、对齐、颜色和公式说明保持同一套。 */
 export default function FactorDetailTable({
   factors,
   formula,

@@ -8,9 +8,9 @@ import type {
 } from '../../api/types';
 
 export const STRATEGY_META: Record<StrategyIdKey, { label: string; color: string }> = {
-  core: { label: '原始策略', color: '#cf1322' },
+  core: { label: '进攻策略', color: '#cf1322' },
   gated: { label: '年线限制', color: '#1677ff' },
-  defense: { label: '策略+防御', color: '#fa8c16' },
+  defense: { label: '防御策略', color: '#fa8c16' },
 };
 
 const BENCHMARK = { label: '沪深300', color: '#722ed1' };
@@ -173,9 +173,9 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
     const holdings = day?.holdings ?? [];
     const note =
       strategy.strategy_id === 'gated' && state !== 'cash'
-        ? 'MA250 上方，沿用原始策略持仓'
+        ? 'MA250 上方，沿用进攻策略持仓'
         : strategy.strategy_id === 'defense' && state !== 'defense'
-          ? '未触发防御，沿用原始策略持仓'
+          ? '未触发防御，沿用进攻策略持仓'
           : null;
     let holdingsHtml = '';
     if (state === 'cash') {

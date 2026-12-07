@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 LAYERS: list[dict[str, Any]] = [
-    {"id": "source", "label": "外部来源", "description": "交易所 / 中证 / AkShare / 手工政策窗口"},
+    {"id": "source", "label": "外部来源", "description": "交易所 / 中证 / AkShare"},
     {"id": "L1", "label": "L1 原始层", "description": "只落原始行情/份额/日历，不计算信号"},
     {"id": "L2", "label": "L2 派生层", "description": "按 signal_date 计算的宏观、核心/防御因子"},
     {"id": "L3", "label": "L3 策略与账本", "description": "节点决策、日度账本、周/月物化"},
@@ -36,10 +36,6 @@ TABLES: list[dict[str, Any]] = [
      "description": "指数代码与名称"},
     {"name": "index_daily", "layer": "L1", "kind": "remote", "origin": "中证/交易所指数日线 + seed 快照",
      "description": "指数日线；沪深300 用于 MA250 风险门控"},
-    {"name": "calendar_events", "layer": "L1", "kind": "remote", "origin": "AkShare/Baidu + 手工政策窗口 YAML",
-     "description": "中国宏观数据/政策会议；tentative 窗口不伪造精确日期"},
-    {"name": "calendar_meta", "layer": "L1", "kind": "computed", "origin": "calendar_sync 元信息",
-     "description": "上次同步时间、覆盖范围、失败状态"},
 
     {"name": "fact_macro_daily", "layer": "L2", "kind": "computed", "origin": "etf_daily + index_daily",
      "description": "沪深300/MA250、breadth60、risk_condition；三策略共享"},
@@ -107,8 +103,6 @@ TABLE_META: dict[str, dict[str, Any]] = {
     "trade_calendar": {"role": "raw"},
     "indices": {"role": "raw"},
     "index_daily": {"role": "raw"},
-    "calendar_events": {"role": "raw"},
-    "calendar_meta": {"role": "fact"},
     "fact_macro_daily": {"role": "fact"},
     "fact_macro_breadth": {"role": "read_model", "canonical": "fact_macro_daily",
                            "overlaps": ["fact_macro_daily", "etf_daily"]},
@@ -259,20 +253,6 @@ PIPELINES: list[dict[str, Any]] = [
             _step("日度/策略", ["fitted_core_*", "etf_daily", "fact_macro_daily"],
                   ["fitted_daily_*", "strategy_*", "factor_defense_daily"],
                   "build.rebuild_daily + strategy_sync.sync_all + strategy_ledger.rebuild"),
-        ],
-    },
-    {
-        "id": "calendar_sync",
-        "name": "系统日历同步",
-        "trigger": "后台线程",
-        "schedule": "每 7 天",
-        "description": "AkShare/Baidu 中国数据 + 手工政策窗口；部分失败时合并保留旧数据",
-        "steps": [
-            _step("拉取中国日历", [], ["calendar_events", "calendar_meta"],
-                  "data.fetch.calendar_events.fetch_china_calendar"),
-            _step("合并政策窗口", ["calendar_events"], ["calendar_events"],
-                  "data.fetch.calendar_events.load_policy_events"),
-            _step("元信息", [], ["calendar_meta"], "ops.calendar_sync.sync"),
         ],
     },
     {
@@ -460,12 +440,6 @@ APIS: list[dict[str, Any]] = [
          description="只读内存任务状态"),
     _api("GET", "/api/dailypick/core/status", "节点重建状态", "pages.daily.router.core_status", [],
          description="只读内存任务状态"),
-    _api("GET", "/api/calendar", "系统日历", "pages.calendar.router.calendar",
-         ["calendar_events", "calendar_meta", "trade_calendar"]),
-    _api("GET", "/api/calendar/refresh/status", "日历刷新状态", "pages.calendar.router.refresh_status",
-         [], description="只读内存任务状态"),
-    _api("POST", "/api/calendar/refresh", "手动刷新日历", "pages.calendar.router.refresh",
-         [], ["calendar_events", "calendar_meta"]),
     _api("GET", "/api/data/jobs", "数据任务列表", "pages.jobs.router.jobs",
          ["etfs", "etf_daily", "etf_shares", "index_daily", "fact_macro_daily",
           "fitted_core_summary", "fitted_daily_summary", "strategy_state_daily"]),
@@ -524,9 +498,6 @@ PAGES: list[dict[str, Any]] = [
     _page("/etf/:code", "标的详情", [
         "GET /api/etfs", "GET /api/etfs/{code}/kline",
         "GET /api/etfs/{code}/shares", "GET /api/etfs/{code}/macd-states",
-    ]),
-    _page("/calendar", "系统日历", [
-        "GET /api/calendar", "GET /api/calendar/refresh/status", "POST /api/calendar/refresh",
     ]),
     _page("/factors", "因子说明", ["GET /api/dailypick/defense"], "因子口径与实时防御篮子预览"),
     _page("/jobs", "运维 · 数据任务", [

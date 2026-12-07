@@ -21,7 +21,7 @@ import { codeColumn, nameColumn } from './linkColumns';
 type Filter = 'all' | StrategyIdKey;
 
 const STRATEGY_LABEL: Record<StrategyIdKey, string> = {
-  core: '原始',
+  core: '进攻',
   gated: '年线',
   defense: '防御',
 };
@@ -241,7 +241,7 @@ function DefenseNodeDetail({ node }: { node: StrategyEntityNode }) {
 }
 
 function actionText(row: TradeRow): string {
-  if (row.kind === 'event') return '卖原始 / 买防御';
+  if (row.kind === 'event') return '卖进攻 / 买防御';
   if (row.state?.state === 'cash') return row.counts?.sell ? `清仓 ${row.counts.sell}` : '不交易';
   if (row.state?.state === 'defense') {
     const c = row.counts;
@@ -422,12 +422,12 @@ function StrategyDetail({ strategy, row, staleDate }: { strategy: StrategyIdKey;
         )}
         {strategy === 'gated' && (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            年线限制在 MA250 上方沿用原始策略，以下为同一节点的原始明细。
+            年线限制在 MA250 上方沿用进攻策略，以下为同一节点的进攻明细。
           </Typography.Text>
         )}
         {strategy === 'defense' && (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            策略+防御当前正常，沿用原始策略，以下为同一节点的原始明细。
+            防御策略当前正常，沿用进攻策略，以下为同一节点的进攻明细。
           </Typography.Text>
         )}
         <CoreNodeDetail signalDate={row.date} segmentEnd={row.returnEnd} />
@@ -456,7 +456,7 @@ const comparisonColumns: ColumnsType<ComparisonRow> = [
     render: (_, row) => row.end ?? (row.kind === 'event' ? '—' : '持有中'),
   },
   {
-    title: '原始策略',
+    title: '进攻策略',
     width: 250,
     render: (_, row) => {
       const sameDay = row.core?.date === row.date;
@@ -484,7 +484,7 @@ const comparisonColumns: ColumnsType<ComparisonRow> = [
     },
   },
   {
-    title: '策略+防御',
+    title: '防御策略',
     width: 260,
     render: (_, row) => <StrategyCell row={row.defense} />,
   },
@@ -681,7 +681,7 @@ function TradesDetailPanel() {
             onChange={(v) => setFilter(v as Filter)}
             options={[
               { label: '全部', value: 'all' },
-              { label: '原始', value: 'core' },
+              { label: '进攻', value: 'core' },
               { label: '年线', value: 'gated' },
               { label: '防御', value: 'defense' },
             ]}
@@ -721,7 +721,7 @@ function TradesDetailPanel() {
                   items={[
                     {
                       key: 'core',
-                      label: '原始',
+                      label: '进攻',
                       children: <StrategyDetail strategy="core" row={row.core} staleDate={row.staleCore} />,
                     },
                     {
@@ -731,7 +731,7 @@ function TradesDetailPanel() {
                     },
                     {
                       key: 'defense',
-                      label: '策略+防御',
+                      label: '防御策略',
                       children: <StrategyDetail strategy="defense" row={row.defense} />,
                     },
                   ]}
@@ -740,7 +740,7 @@ function TradesDetailPanel() {
             }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-            默认按日期对照三策略；切换上方策略筛选查看单策略完整动作、持仓 K 线与防御公式。周中触发行：原始/年线当日有强换时展示强换后的持仓与收益，无重叠时沿用上一节点。
+            默认按日期对照三策略；切换上方策略筛选查看单策略完整动作、持仓 K 线与防御公式。周中触发行：进攻/年线当日有强换时展示强换后的持仓与收益，无重叠时沿用上一节点。
           </Typography.Text>
         </>
       ) : (
@@ -770,12 +770,12 @@ function TradesDetailPanel() {
                   <Space direction="vertical" size={8} style={{ width: '100%' }}>
                     {row.strategy === 'gated' && (
                       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        年线限制在 MA250 上方沿用原始策略，以下为同一节点的原始明细。
+                        年线限制在 MA250 上方沿用进攻策略，以下为同一节点的进攻明细。
                       </Typography.Text>
                     )}
                     {row.strategy === 'defense' && row.state?.state !== 'defense' && (
                       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        策略+防御当前正常，沿用原始策略，以下为同一节点的原始明细。
+                        防御策略当前正常，沿用进攻策略，以下为同一节点的进攻明细。
                       </Typography.Text>
                     )}
                     <CoreNodeDetail signalDate={row.date} segmentEnd={row.returnEnd} />

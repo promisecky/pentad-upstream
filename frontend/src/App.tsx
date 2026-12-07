@@ -11,7 +11,6 @@ const EtfDetail = lazy(() => import('./pages/EtfDetail'));
 const EtfList = lazy(() => import('./pages/EtfList'));
 const Home = lazy(() => import('./pages/Home'));
 const MacroOverview = lazy(() => import('./pages/MacroOverview'));
-const CalendarPage = lazy(() => import('./pages/Calendar'));
 const FactorGuide = lazy(() => import('./pages/FactorGuide'));
 const Jobs = lazy(() => import('./pages/Jobs'));
 const Schedules = lazy(() => import('./pages/Schedules'));
@@ -22,7 +21,6 @@ const NAV_ITEMS = [
   { to: '/', label: '首页', match: (path: string) => path === '/' },
   { to: '/macro', label: '宏观', match: (path: string) => path === '/macro' },
   { to: '/strategy/today', label: '策略', match: (path: string) => path.startsWith('/strategy') || path === '/daily' },
-  { to: '/calendar', label: '日历', match: (path: string) => path === '/calendar' },
   { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
 ];
 
@@ -182,7 +180,6 @@ export default function App() {
             <Route path="/strategy" element={<Navigate to="/strategy/today" replace />} />
             <Route path="/strategy/live" element={<LegacyLiveRedirect />} />
             <Route path="/strategy/:view" element={<StrategyRoute />} />
-            <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/daily" element={<LegacyDailyRedirect />} />
             <Route path="/jobs" element={<Jobs />} />
             <Route path="/schedules" element={<Schedules />} />

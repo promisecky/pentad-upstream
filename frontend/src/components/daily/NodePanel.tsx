@@ -191,7 +191,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
           if (!node) return <Tag>—</Tag>;
           return node.defense_active ? <Tag color="orange">防御</Tag> : <Tag color="green">正常</Tag>;
         }
-        return <Tag color="blue">原始</Tag>;
+        return <Tag color="blue">进攻</Tag>;
       },
     },
     {
@@ -267,7 +267,7 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
       },
     },
     {
-      title: '前10等权(原始)',
+      title: '前10等权(进攻)',
       dataIndex: 'top10_return',
       width: 100,
       align: 'right',
@@ -341,14 +341,14 @@ export default function NodePanel({ strategy }: { strategy: StrategyKey }) {
                     type="warning"
                     showIcon
                     message={`周中触发样例：${trigger.event_date}（非 5 日节点）`}
-                    description="收盘确认 breadth60<30% 且沪深300<MA250 后，当天收盘卖出原始策略、买入防御篮子；本周锁定，直到下一个调仓节点再判断恢复。交易记录里已有这条卖出/买入。"
+                    description="收盘确认 breadth60<30% 且沪深300<MA250 后，当天收盘卖出进攻策略、买入防御篮子；本周锁定，直到下一个调仓节点再判断恢复。交易记录里已有这条卖出/买入。"
                   />
                 ) : null;
               })()}
               <Space size={[6, 6]} wrap>
                 {events.data?.events.slice(-12).map((e) => (
                   <Tag key={`${e.event_date}-${e.event_type}`} color={e.event_type.includes('trigger') ? 'orange' : e.event_type.includes('recover') ? 'blue' : 'default'}>
-                    {e.event_date} {e.event_type === 'defense_trigger' ? '防御触发 · 卖原始/买防御' : e.event_type === 'defense_recover' ? '防御恢复 · 回原始' : e.event_type === 'gate_cash' ? '切换空仓' : e.event_type === 'gate_reopen' ? '恢复开仓' : e.event_type}
+                    {e.event_date} {e.event_type === 'defense_trigger' ? '防御触发 · 卖进攻/买防御' : e.event_type === 'defense_recover' ? '防御恢复 · 回进攻' : e.event_type === 'gate_cash' ? '切换空仓' : e.event_type === 'gate_reopen' ? '恢复开仓' : e.event_type}
                   </Tag>
                 ))}
               </Space>

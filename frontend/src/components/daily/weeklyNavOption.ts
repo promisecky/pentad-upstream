@@ -374,7 +374,7 @@ export function buildWeeklyNavOption(
   }
   if (defenseCurve.length > 0) {
     series.push({
-      name: '策略+防御（40/60）',
+      name: '防御策略（40/60）',
       type: 'line',
       xAxisIndex: 0,
       yAxisIndex: 0,
@@ -389,7 +389,7 @@ export function buildWeeklyNavOption(
       markLine: { silent: true, symbol: 'none', data: defenseEventsMarkLine(points, events) },
     });
     series.push({
-      name: '策略+防御（40/60）·回撤',
+      name: '防御策略（40/60）·回撤',
       type: 'line',
       xAxisIndex: 1,
       yAxisIndex: 1,
@@ -401,7 +401,7 @@ export function buildWeeklyNavOption(
       z: 2,
     });
   }
-  const legendNames = [...configs.map((c) => c.label), ...(defenseCurve.length > 0 ? ['策略+防御（40/60）', '策略+防御（40/60）·回撤'] : [])];
+  const legendNames = [...configs.map((c) => c.label), ...(defenseCurve.length > 0 ? ['防御策略（40/60）', '防御策略（40/60）·回撤'] : [])];
   return {
     animation: false,
     axisPointer: {
@@ -444,18 +444,18 @@ export function buildWeeklyNavOption(
           );
         }).join('') + (
           defenseCurve.length > 0 && defenseValues[index] != null
-            ? `<div style="line-height:19px"><span style="color:var(--pentad-amber)">●</span> 策略+防御（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b> · 回撤 <b>${pctText(defenseDd[index])}</b></div>`
+            ? `<div style="line-height:19px"><span style="color:var(--pentad-amber)">●</span> 防御策略（40/60）&nbsp;&nbsp;累计 <b>${pctText(defenseValues[index])}</b> · 回撤 <b>${pctText(defenseDd[index])}</b></div>`
             : ''
         );
         const strategyNode = strategyNodes.length > 0 ? latestStrategyNode(strategyNodes, point?.signal_date ?? first.axisValue) : undefined;
-        const selectedTitle = selectedStrategy === 'core' ? '原始策略持仓' : selectedStrategy === 'gated' ? '年线限制' : '策略+防御持仓';
+        const selectedTitle = selectedStrategy === 'core' ? '进攻策略持仓' : selectedStrategy === 'gated' ? '年线限制' : '防御策略持仓';
         const selectedBlock = strategyNode
           ? selectedStrategy === 'gated'
-            ? `<div style="margin-top:5px;color:var(--pentad-muted)">年线限制：${strategyNode.gate ? '开仓（沿用原始策略）' : '空仓'}</div>`
+            ? `<div style="margin-top:5px;color:var(--pentad-muted)">年线限制：${strategyNode.gate ? '开仓（沿用进攻策略）' : '空仓'}</div>`
             : selectedStrategy === 'defense'
               ? strategyNode.defense_active ?? strategyNode.risk
                 ? strategyHoldingRows(selectedTitle, strategyNode.defense, '空仓')
-                : '<div style="margin-top:5px;color:var(--pentad-muted)">防御策略：正常（沿用原始策略）</div>'
+                : '<div style="margin-top:5px;color:var(--pentad-muted)">防御策略：正常（沿用进攻策略）</div>'
               : strategyHoldingRows(selectedTitle, strategyNode.core, '空仓')
           : '';
         return `<b>日期：${first.axisValue}</b> <span style="color:var(--pentad-muted)">${gateText}</span>${rows}${selectedBlock}`;

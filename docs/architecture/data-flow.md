@@ -25,7 +25,7 @@ L2 日度计算层（按 signal_date 幂等重算）
   ├─ factor_defense_daily  防御因子原始值、硬底线、防御分
   ▼
 L3 排名/策略层
-  ├─ ranking_core_daily    每日原始策略排名
+  ├─ ranking_core_daily    每日进攻策略排名
   ├─ ranking_core_weekly   节点排名（每 5 日）
   ├─ ranking_defense_daily 每日防御排名
   ├─ ranking_defense_weekly节点防御排名
@@ -77,9 +77,9 @@ L4 API/页面
 
 ```text
 strategy_id:
-  core       原始策略：节点 top5
+  core       进攻策略：节点 top5
   gated      年线限制：沪深300 > MA250 才执行 core，否则现金
-  defense    策略+防御：常态 core；风险事件切动态防御，锁到节点
+  defense    防御策略：常态 core；风险事件切动态防御，锁到节点
 ```
 
 共同字段：
@@ -170,7 +170,7 @@ dataZoom/准星联动。只读展示，不含持仓/交易。
   `compare` 读取日度账本，周中防御触发会反映到每日 state/持仓；`nav_day_return` 仍是官方净值口径。
 - 前端：
   - `/strategy/today`：宏观条 + 三策略状态卡（当前选中 ETF + 动作 + 下一节点预览）+ 全量可搜索/分页排名
-    + 三策略持仓对照 + 详情抽屉；原始/防御排名都可展开因子拆解；
+    + 三策略持仓对照 + 详情抽屉；进攻/防御排名都可展开因子拆解；
   - `/strategy/trades`：默认「账本汇总」按周/月对比三策略；可切「执行明细」看节点/K 线；
     单策略账本可展开每日持仓与逐笔原子成交；
   - `/strategy/backtest`：三策略 + 沪深300 净值/回撤/事件 + 对比表；

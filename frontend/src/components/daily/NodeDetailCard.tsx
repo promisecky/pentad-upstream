@@ -37,9 +37,9 @@ function rankDelta(row: DailyNodePick) {
 
 function NavSummary({ detail }: { detail: DailyNodeDetail }) {
   const rows = [
-    { key: 'core', label: '原始策略', period: detail.nav.core },
+    { key: 'core', label: '进攻策略', period: detail.nav.core },
     { key: 'gated', label: '年线限制', period: detail.nav.gated },
-    { key: 'defense', label: '策略+防御', period: detail.nav.defense },
+    { key: 'defense', label: '防御策略', period: detail.nav.defense },
     { key: 'hs300', label: '沪深300', period: detail.nav.hs300 },
     {
       key: 'top10',

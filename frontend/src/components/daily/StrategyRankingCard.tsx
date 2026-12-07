@@ -165,7 +165,7 @@ function PreviewStrip({ preview, rowsEmpty }: { preview: RankingPreview; rowsEmp
 }
 
 /**
- * 原始/防御排名共用外壳。
+ * 进攻/防御排名共用外壳。
  * 两种策略只提供行适配、状态渲染和特有列，外层标题/元信息/搜索/当前持仓/下一节点预览/分页保持一致。
  */
 export default function StrategyRankingCard<T extends RankingRowBase>({

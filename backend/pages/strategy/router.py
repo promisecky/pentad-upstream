@@ -507,7 +507,7 @@ def _strategy_action(
         elif state == "cash":
             code, label = "cash", "空仓，等待沪深300回到年线上方"
         else:
-            code, label = "hold", "执行原始策略，持有至下一节点"
+            code, label = "hold", "执行进攻策略，持有至下一节点"
     elif sid == StrategyId.DEFENSE:
         if pending and pending_moves and pending_node:
             code = "defense_rebalance_pending" if state == "defense" else "rebalance_pending"
@@ -515,11 +515,11 @@ def _strategy_action(
         elif state == "defense" and risk:
             code, label = "defense_locked", "防御锁定至下一节点复核"
         elif state == "defense" and not risk:
-            code, label = "defense_recover_pending", "风险已解除，下一节点恢复原始"
+            code, label = "defense_recover_pending", "风险已解除，下一节点恢复进攻策略"
         elif state != "defense" and risk:
             code, label = "defense_trigger_pending", "收盘风险成立，下一交易日切防御"
         else:
-            code, label = "hold", "正常，持有原始策略"
+            code, label = "hold", "正常，持有进攻策略"
     return {
         "code": code,
         "label": label,

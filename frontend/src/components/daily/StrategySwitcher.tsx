@@ -3,9 +3,9 @@ import type { StrategyKey } from './StrategyNodeDetail';
 import { useDefenseBasket, useStrategyToday } from '../../hooks/useDailyPick';
 
 const OPTIONS = [
-  { label: '原始策略', value: 'core' },
+  { label: '进攻策略', value: 'core' },
   { label: '年线限制', value: 'gated' },
-  { label: '策略+防御', value: 'defense' },
+  { label: '防御策略', value: 'defense' },
 ];
 
 export default function StrategySwitcher({ value, onChange }: { value: StrategyKey; onChange: (v: StrategyKey) => void }) {
@@ -24,7 +24,7 @@ export default function StrategySwitcher({ value, onChange }: { value: StrategyK
       : value === 'defense'
         ? state === 'defense'
           ? { color: 'orange', text: '防御中 · 40/60' }
-          : { color: 'green', text: '正常 · 沿用原始' }
+          : { color: 'green', text: '正常 · 沿用进攻' }
         : { color: 'blue', text: '节点 top5' };
 
   return (

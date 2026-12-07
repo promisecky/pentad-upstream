@@ -45,7 +45,7 @@ function FactorDetail({ row }: { row: CoreRankRow }) {
   );
 }
 
-/** 原始策略全量排名：实时/收盘共用；搜索、分页、因子拆解，持有行始终保留。 */
+/** 进攻策略全量排名：实时/收盘共用；搜索、分页、因子拆解，持有行始终保留。 */
 export default function CoreRankingCard({
   rows,
   held,
@@ -109,7 +109,7 @@ export default function CoreRankingCard({
 
   return (
     <StrategyRankingCard<CoreRankRow>
-      title="原始策略排名"
+      title="进攻策略排名"
       tags={
         <Tag color={mode === 'live' ? 'processing' : 'default'}>
           {mode === 'live' ? '盘中实时' : '收盘快照'}
@@ -138,7 +138,7 @@ export default function CoreRankingCard({
       }}
       loading={loading}
       error={error}
-      errorTitle="原始策略排名加载失败"
+      errorTitle="进攻策略排名加载失败"
       emptyText="暂无排名数据"
       rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
       expandedRowRender={(row) => (

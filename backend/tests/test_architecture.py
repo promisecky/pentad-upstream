@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from data.store import analytics_repo, event_calendar_repo
+from data.store import analytics_repo
 from data.store.database import get_conn
 from pages.daily.screen import store as screen_store
 from services import architecture, strategy_store
@@ -15,7 +15,6 @@ def _actual_tables() -> set[str]:
     strategy_store.ensure_schema(conn)
     core_store.ensure_schema(conn)
     screen_store.ensure_schema(conn)
-    event_calendar_repo.ensure_schema(conn)
     rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     return {str(row[0]) for row in rows if not str(row[0]).startswith("sqlite_")}
 
@@ -66,7 +65,6 @@ def test_pages_reference_existing_apis_and_every_page_has_route() -> None:
         "/strategy/backtest",
         "/etfs",
         "/etf/:code",
-        "/calendar",
         "/factors",
         "/jobs",
         "/schedules",

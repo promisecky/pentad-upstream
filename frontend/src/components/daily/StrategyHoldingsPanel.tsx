@@ -51,7 +51,7 @@ export default function StrategyHoldingsPanel({ strategy }: { strategy: Strategy
       title="三策略周度持仓"
     >
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        按 5 日换仓节点列出该策略的持仓、权重和首次买入日期；原始、年线、防御三套持仓并不相同。数据来自后端 strategy_holding 实体，当前共 {rows.length} 个节点。
+        按 5 日换仓节点列出该策略的持仓、权重和首次买入日期；进攻、年线、防御三套持仓并不相同。数据来自后端 strategy_holding 实体，当前共 {rows.length} 个节点。
       </Typography.Text>
       <Table<StrategyEntityNode>
         style={{ marginTop: 10 }}

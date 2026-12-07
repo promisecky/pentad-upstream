@@ -50,7 +50,7 @@ def transition(
             if context.risk_day:
                 return StrategyTransition(StrategyStateKind.DEFENSE, "risk_trigger", context.signal_date)
             return StrategyTransition(StrategyStateKind.NORMAL, "normal")
-        # 节点：风险仍在→继续防御；风险解除→恢复原始策略。
+        # 节点：风险仍在→继续防御；风险解除→恢复进攻策略。
         if context.risk_day:
             return StrategyTransition(StrategyStateKind.DEFENSE, "node_risk", defense_trigger or context.signal_date)
         return StrategyTransition(StrategyStateKind.NORMAL, "node_normal", None)

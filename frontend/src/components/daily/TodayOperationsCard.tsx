@@ -108,7 +108,7 @@ function StrategyOperation({
 
       {defenseNormal ? (
         <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 6 }}>
-          正常期沿用原始策略的持仓与计划；触发防御后在这里单独显示防御动作。下一节点 {nextNode ?? '—'}。
+          正常期沿用进攻策略的持仓与计划；触发防御后在这里单独显示防御动作。下一节点 {nextNode ?? '—'}。
         </Typography.Text>
       ) : isCash ? (
         <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 6 }}>

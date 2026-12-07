@@ -163,10 +163,10 @@ function HoldingsColumn({
       <div>
         <Space size={8} wrap>
           <Tag color={meta.color}>{meta.label}</Tag>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>正常期沿用原始策略</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>正常期沿用进攻策略</Typography.Text>
         </Space>
         <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8 }}>
-          持仓与收益和原始策略一致；触发防御后在这里单独展示防御篮子。
+          持仓与收益和进攻策略一致；触发防御后在这里单独展示防御篮子。
         </Typography.Text>
       </div>
     );

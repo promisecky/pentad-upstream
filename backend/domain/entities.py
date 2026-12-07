@@ -89,9 +89,9 @@ class StrategyDefinition:
     evaluation_start: str = "2018-01-01"
 
 
-CORE_STRATEGY = StrategyDefinition(StrategyId.CORE, "原始策略", 5, 5, 15)
+CORE_STRATEGY = StrategyDefinition(StrategyId.CORE, "进攻策略", 5, 5, 15)
 GATED_STRATEGY = StrategyDefinition(StrategyId.GATED, "年线限制", 5, 5, 15)
-DEFENSE_STRATEGY = StrategyDefinition(StrategyId.DEFENSE, "策略+防御", 5, 3, 15)
+DEFENSE_STRATEGY = StrategyDefinition(StrategyId.DEFENSE, "防御策略", 5, 3, 15)
 
 
 @dataclass(frozen=True)

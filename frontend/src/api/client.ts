@@ -1,8 +1,6 @@
 import type {
   ArchitecturePayload,
   BootstrapStatus,
-  CalendarRefreshStatus,
-  CalendarResponse,
   DailyAttribution,
   DefenseBasket,
   DefenseHistory,
@@ -91,13 +89,6 @@ export const fetchJobs = () => getJson<JobsResponse>('/api/data/jobs');
 export const fetchScheduler = () => getJson<SchedulerStatus>('/api/data/scheduler');
 
 export const fetchSchedules = () => getJson<SchedulesResponse>('/api/data/schedules');
-
-export const fetchCalendar = (start: string, end: string, region = 'CN') =>
-  getJson<CalendarResponse>(`/api/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&region=${encodeURIComponent(region)}`);
-
-export const startCalendarRefresh = () => request<{ state: string }>('/api/calendar/refresh', { method: 'POST' });
-
-export const fetchCalendarRefresh = () => getJson<CalendarRefreshStatus>('/api/calendar/refresh/status');
 
 export const fetchMacroOverview = () => getJson<MacroOverview>("/api/macro/overview", HEAVY_TIMEOUT_MS);
 export const fetchMacroIntraday = () => getJson<MacroIntraday>("/api/macro/live", 20000);

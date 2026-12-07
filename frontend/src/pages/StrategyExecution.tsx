@@ -38,7 +38,7 @@ export default function StrategyExecution({ view }: { view: StrategyView }) {
               策略
             </Typography.Title>
             <Typography.Text type="secondary">
-              今日看原始/防御两套 · 交易记录与策略对比保留年线限制做历史基准
+              今日看进攻/防御两套 · 交易记录与策略对比保留年线限制做历史基准
             </Typography.Text>
           </Space>
           <Link to="/jobs">

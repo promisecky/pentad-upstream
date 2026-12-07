@@ -6,7 +6,7 @@ const { Title, Paragraph, Text } = Typography;
 const STRATEGIES = [
   {
     key: 'core',
-    title: '原始策略',
+    title: '进攻策略',
     color: 'red',
     rule: '每 5 个交易日，按 6 因子截面分选 top5，节点之间持仓不变。',
     detail: '进攻引擎：动量、位置、份额流、放量和 MACD 穿轴共同排序。',
@@ -15,7 +15,7 @@ const STRATEGIES = [
     key: 'gate',
     title: '年线限制',
     color: 'blue',
-    rule: '沪深300 收盘在 MA250 上方才执行原始策略，否则空仓。',
+    rule: '沪深300 收盘在 MA250 上方才执行进攻策略，否则空仓。',
     detail: '风险门控：不预测，只在中长期趋势走弱时降低暴露。',
   },
   {

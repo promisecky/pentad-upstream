@@ -47,10 +47,10 @@ const defenseColumns: ColumnsType<StrategyHolding> = [
 ];
 
 function StatusBanner({ strategy, node }: { strategy: StrategyKey; node: StrategyNode | undefined }) {
-  if (!node) return <Alert type="warning" showIcon message="该节点没有策略快照，先按原始策略展示。" />;
+  if (!node) return <Alert type="warning" showIcon message="该节点没有策略快照，先按进攻策略展示。" />;
   if (strategy === 'gated') {
     return node.gate ? (
-      <Alert type="success" showIcon message="MA250 上方 · 执行年线策略" description="持仓与原始策略一致。" />
+      <Alert type="success" showIcon message="MA250 上方 · 执行年线策略" description="持仓与进攻策略一致。" />
     ) : (
       <Alert type="error" showIcon message="MA250 下方 · 空仓" description="年线限制策略在该节点不持有任何 ETF，现金 100%。" />
     );
@@ -59,7 +59,7 @@ function StatusBanner({ strategy, node }: { strategy: StrategyKey; node: Strateg
     return node.defense_active ? (
       <Alert type="warning" showIcon message="MA250 下方 + breadth60 < 30% · 防御" description="切到动态防御篮子：40% 权益 + 60% 国债。" />
     ) : (
-      <Alert type="info" showIcon message="正常 · 沿用原始策略" description="未同时满足 MA250 下方和 breadth60<30%，持有原始 top5。" />
+      <Alert type="info" showIcon message="正常 · 沿用进攻策略" description="未同时满足 MA250 下方和 breadth60<30%，持有进攻 top5。" />
     );
   }
   return null;

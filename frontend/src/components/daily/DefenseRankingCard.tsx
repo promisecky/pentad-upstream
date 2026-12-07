@@ -101,13 +101,13 @@ function details(row: DefenseRankRow, names: Map<string, string | null>) {
       </Space>
       <FactorDetailTable
         factors={defenseFactors(candidate)}
-        formula="防御分 = 五项截面分均值；截面分越高越好，和原始策略分不是同一口径。"
+        formula="防御分 = 五项截面分均值；截面分越高越好，和进攻策略分不是同一口径。"
       />
     </Space>
   );
 }
 
-/** 策略+防御排名：与原始策略共用标题/搜索/当前持仓/下一节点预览/表格列顺序，保留防御因子列。 */
+/** 防御策略排名：与进攻策略共用标题/搜索/当前持仓/下一节点预览/表格列顺序，保留防御因子列。 */
 export default function DefenseRankingCard({
   data,
   quotes,
@@ -242,10 +242,10 @@ export default function DefenseRankingCard({
           sell: [],
           note: data?.risk
             ? '风险成立：收盘确认后次日买入防御篮子，盘中不调仓。'
-            : '风险未成立，继续沿用原始策略；下一节点复核。',
+            : '风险未成立，继续沿用进攻策略；下一节点复核。',
         }
       : !data?.risk
-        ? { buy: [], sell: [], note: '风险已解除，下一节点恢复原始策略。' }
+        ? { buy: [], sell: [], note: '风险已解除，下一节点恢复进攻策略。' }
         : {
             buy: previewIn.map((row) => ({
               code: row.code,
@@ -284,7 +284,7 @@ export default function DefenseRankingCard({
 
   return (
     <StrategyRankingCard<DefenseRankRow>
-      title="策略+防御排名"
+      title="防御策略排名"
       tags={
         <Tag color={currentState === 'defense' ? 'orange' : 'default'}>
           {currentState === 'defense' ? '防御中' : currentState === 'cash' ? '空仓' : '正常'}
@@ -317,7 +317,7 @@ export default function DefenseRankingCard({
       )}
       footer={`硬底线后按防御分排序；相关上限 ${data?.corr_cap ?? 0.8}，流动性门槛 ${
         data?.liquidity_cutoff_yi != null ? `${fmtNum(data.liquidity_cutoff_yi, 3)} 亿` : '—'
-      }；与已选正相关 > ${data?.corr_cap ?? 0.8} 的候选跳过，最多 top3。防御分看下跌捕获/Beta/波动/回撤，和原始策略分不是同一口径；排名变化只在防御 active 时显示。`}
+      }；与已选正相关 > ${data?.corr_cap ?? 0.8} 的候选跳过，最多 top3。防御分看下跌捕获/Beta/波动/回撤，和进攻策略分不是同一口径；排名变化只在防御 active 时显示。`}
     />
   );
 }

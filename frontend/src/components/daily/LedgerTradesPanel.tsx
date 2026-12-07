@@ -17,9 +17,9 @@ type Filter = 'all' | StrategyIdKey;
 type Range = '3y' | '5y' | 'all';
 
 const STRATEGY_LABEL: Record<StrategyIdKey, string> = {
-  core: '原始策略',
+  core: '进攻策略',
   gated: '年线限制',
-  defense: '策略+防御',
+  defense: '防御策略',
 };
 
 const STRATEGY_COLOR: Record<StrategyIdKey, string> = {
@@ -219,11 +219,11 @@ function reasonLabel(reason?: string | null): string {
   if (reason === 'defense_trigger') return '防御触发';
   if (reason.startsWith('defense_node=')) return '防御锁定 · 节点调仓';
   if (reason === 'defense_node') return '防御锁定 · 节点调仓';
-  if (reason === 'defense_recover') return '恢复原始';
-  if (reason === 'ma250_above') return '年线上方沿用原始';
+  if (reason === 'defense_recover') return '恢复进攻';
+  if (reason === 'ma250_above') return '年线上方沿用进攻';
   if (reason === 'ma250_below_cash') return '年线下方空仓';
-  if (reason === '沿用原始') return '沿用原始';
-  if (reason === '年线上方沿用原始') return '年线上方沿用原始';
+  if (reason === '沿用原始') return '沿用进攻';
+  if (reason === '年线上方沿用原始') return '年线上方沿用进攻';
   if (reason === '年线恢复开仓') return '年线恢复开仓';
   if (reason === '年线下方空仓') return '年线下方空仓';
   return reason;
@@ -836,7 +836,7 @@ export default function LedgerTradesPanel() {
             onChange={(value) => setFilter(value as Filter)}
             options={[
               { label: '三策略', value: 'all' },
-              { label: '原始', value: 'core' },
+              { label: '进攻', value: 'core' },
               { label: '年线', value: 'gated' },
               { label: '防御', value: 'defense' },
             ]}
