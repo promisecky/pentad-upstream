@@ -566,8 +566,8 @@ def _period_ledger_return(
 ) -> float | None:
     """周/月收益：按日度账本的实际持仓权重逐日复利，和 holdings_pnl 同源。
 
-    不能直接用 strategy_nav：defense 的官方 nav 是迁移回测曲线，可能和
-    日度账本的持仓/交易不是同一策略；同一张周/月卡里会出现收益与贡献串台。
+    不能直接用 strategy_nav 的区间涨跌：周/月卡要能解释每日持仓贡献，
+    必须从同一批日度持仓逐日复利，避免收益与贡献串台。
     """
     value = 1.0
     seen = 0

@@ -306,14 +306,11 @@ def sync_all(
 
     # gated 的节点状态依赖 MA250/breadth60；调用方已重建 macro 时直接复用。
     macro = macro or analytics_backfill.rebuild_macro(conn)
-    strategy_backfill.backfill_nodes(conn)
-    strategy_backfill.backfill_defense_factors(conn)
-    strategy_backfill.backfill_events(conn)
 
     attr = attribution.build(conn)
 
     counts = _sync_core_gated(conn, attr)
-    # 先写 core/gated 排名，再由 live defense 覆盖 defense 排名。
+    # core/gated 排名来自 fitted 数据；防御排名/持仓/事件由 live defense 全量写。
     strategy_backfill.backfill_rankings(conn)
     live = defense_live.rebuild(conn, basket_fn=basket_fn)
     # defense normal 节点按定义沿用 core 的持仓/交易；defense active 节点保留 live 篮子。

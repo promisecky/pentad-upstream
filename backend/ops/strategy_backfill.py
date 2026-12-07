@@ -34,7 +34,7 @@ def _node_rows() -> list[dict[str, Any]]:
 
 
 def backfill_rankings(conn: sqlite3.Connection) -> dict[str, int]:
-    """core/gated 周排名来自节点；defense 周排名来自迁移快照。"""
+    """core/gated 日/周排名来自 fitted 数据；防御排名由 defense_live 写。"""
     strategy_store.ensure_schema(conn)
     n = 0
     for day, rows in _group(
@@ -58,19 +58,6 @@ def backfill_rankings(conn: sqlite3.Connection) -> dict[str, int]:
             conn, StrategyId.CORE.value, day, "daily",
             [{"rank": r[1], "code": r[0], "score": r[2], "source": "legacy"} for r in rows],
         )
-    for node in _node_rows():
-        if node.get("defense_active"):
-            ranking = [
-                {
-                    "rank": i + 1,
-                    "code": h["code"],
-                    "score": h.get("score"),
-                    "source": "migration",
-                }
-                for i, h in enumerate(sorted(node["defense"], key=lambda x: -(x.get("score") or -1)))
-                if h["code"] != "511010"
-            ]
-            n += strategy_store.replace_ranking(conn, StrategyId.DEFENSE.value, node["date"], "weekly", ranking)
     return {"ranking_rows": n}
 
 

@@ -210,3 +210,18 @@ def test_delete_strategy_nodes_keeps_daily_nav_until_rebuild_finishes() -> None:
     assert len(strategy_store.nav(conn, "core")) == 1
     assert len(strategy_store.state_daily(conn, "core")) == 1
     assert len(strategy_store.positions_daily(conn, "core")) == 1
+
+
+def test_sync_does_not_write_migration_defense_rankings() -> None:
+    """防御排名只由 live 防御链写，不能再混入 seed 迁移快照。"""
+    conn = get_conn()
+    _seed(conn)
+    strategy_sync.sync_all(conn)
+
+    assert conn.execute("SELECT COUNT(*) FROM strategy_ranking WHERE source='migration'").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM strategy_ranking WHERE strategy_id='defense' AND source != 'live'"
+        ).fetchone()[0]
+        == 0
+    )
