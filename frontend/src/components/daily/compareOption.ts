@@ -84,7 +84,7 @@ function stateBadge(strategyId: StrategyIdKey, state: StrategyCompareDay['state'
 
 function triggerDate(reason: string | null | undefined): string {
   if (!reason) return '—';
-  const matched = /^defense_trigger=(.+)$/.exec(reason);
+  const matched = /^(?:defense_trigger|defense_node)=(.+)$/.exec(reason);
   return matched ? matched[1] : reason;
 }
 
@@ -143,6 +143,11 @@ interface TooltipParam {
   axisValue: string;
 }
 
+function pctSpan(text: string, value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value === 0) return text;
+  return `<span style="color:${value > 0 ? 'var(--pentad-up)' : 'var(--pentad-down)'}">${text}</span>`;
+}
+
 function tooltipHtml(data: StrategyCompare, index: number): string {
   const date = data.dates[index] ?? '';
   const macro = data.macro?.[index] ?? null;
@@ -155,69 +160,111 @@ function tooltipHtml(data: StrategyCompare, index: number): string {
       : '<div style="color:var(--pentad-muted);font-size:11px">宏观数据 —</div>',
   ];
 
-  for (const strategy of data.strategies) {
-    const meta = STRATEGY_META[strategy.strategy_id];
+  const cell = (content: string, align: 'left' | 'right' = 'right'): string =>
+    `<td style="padding:3px 6px;border-bottom:1px solid rgba(128,128,128,0.18);vertical-align:top;text-align:${align}">${content}</td>`;
+  const head = (content: string, align: 'left' | 'right' = 'left'): string =>
+    `<th style="padding:2px 6px;border-bottom:1px solid rgba(128,128,128,0.35);text-align:${align};font-weight:600;white-space:nowrap">${content}</th>`;
+  const label = (content: string): string =>
+    `<td style="padding:3px 6px;border-bottom:1px solid rgba(128,128,128,0.18);vertical-align:top;color:var(--pentad-muted);white-space:nowrap">${content}</td>`;
+
+  const strategyDays = data.strategies.map((strategy) => {
     const day = strategy.days?.[index];
-    const cumulative = strategy.nav[index];
-    const drawdown = strategy.drawdown[index];
     const state = day?.state ?? null;
-    lines.push(
-      `<div style="margin-top:7px;line-height:20px"><span style="color:${meta.color}">●</span> <b>${meta.label}</b> ` +
-        `<span style="font-size:11px">${stateBadge(strategy.strategy_id, state)}</span> ` +
-        `累计 <b>${pctText(navPct(cumulative))}</b> · 回撤 <b>${signedPct(drawdown)}</b> · ` +
-        `今日 <b>${signedPct(day?.nav_day_return)}</b> <span style="color:var(--pentad-muted)">（持仓加权 ${signedPct(day?.day_return)}）</span></div>`,
-    );
     const holdings = day?.holdings ?? [];
+    const note =
+      strategy.strategy_id === 'gated' && state !== 'cash'
+        ? 'MA250 上方，沿用原始策略持仓'
+        : strategy.strategy_id === 'defense' && state !== 'defense'
+          ? '未触发防御，沿用原始策略持仓'
+          : null;
+    let holdingsHtml = '';
     if (state === 'cash') {
-      lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">现金 100%（MA250 下方，不持有 ETF）</div>');
+      holdingsHtml =
+        '<div>现金 100%</div><div style="color:var(--pentad-muted)">MA250 下方，不持有 ETF</div>';
     } else if (holdings.length === 0) {
-      lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">空仓 / 无持仓</div>');
+      holdingsHtml = '<span style="color:var(--pentad-muted)">空仓 / 无持仓</span>';
     } else {
-      if (strategy.strategy_id === 'gated') {
-        lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">MA250 上方，沿用原始策略持仓</div>');
-      } else if (strategy.strategy_id === 'defense' && state !== 'defense') {
-        lines.push('<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px">未触发防御，沿用原始策略持仓</div>');
-      }
       const items = holdings
         .map(
           (holding) =>
-            `<span style="white-space:nowrap">${holding.code} ${names[holding.code] ?? ''} ${plainPct(holding.weight)} ${signedPct(holding.pct)}</span>`,
+            '<div style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:6px;line-height:16px;white-space:nowrap">' +
+            `<span style="overflow:hidden;text-overflow:ellipsis">${holding.code} ${names[holding.code] ?? ''}</span>` +
+            `<b>${plainPct(holding.weight)}</b>` +
+            `<span>${pctSpan(signedPct(holding.pct), holding.pct)}</span>` +
+            '</div>',
         )
-        .join(' · ');
-      lines.push(`<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">持仓：${items}</div>`);
-      if (strategy.strategy_id === 'defense' && state === 'defense') {
-        const scores = holdings
-          .filter((holding) => holding.score != null)
-          .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-          .map((holding) => `${holding.code} ${num(holding.score)}`)
-          .join(' · ');
-        lines.push(
-          `<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">` +
-            `防御触发 ${triggerDate(day?.state_reason)} · 条件 breadth60 &lt; 30% 且沪深300 &lt; MA250</div>`,
-        );
-        lines.push(
-          `<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">` +
-            `选择：硬底线 → 防御分 → 相关性≤0.8 → top3${scores ? ` · 防御分 ${scores}` : ''}</div>`,
-        );
-        lines.push(
-          `<div style="margin-left:14px;color:var(--pentad-muted);font-size:11px;line-height:17px">` +
-            `配置：40% 权益（权重 ∝ 1/60日波动）+ 60% 国债</div>`,
-        );
-      }
+        .join('');
+      holdingsHtml = `${note ? `<div style="color:var(--pentad-muted)">${note}</div>` : ''}${items}`;
     }
-  }
+    return {
+      strategy,
+      state,
+      holdings,
+      stateHtml: stateBadge(strategy.strategy_id, state),
+      cumulative: pctSpan(pctText(navPct(strategy.nav[index])), navPct(strategy.nav[index])),
+      drawdown: pctSpan(signedPct(strategy.drawdown[index]), strategy.drawdown[index]),
+      today: pctSpan(signedPct(day?.nav_day_return), day?.nav_day_return),
+      weighted: pctSpan(signedPct(day?.day_return), day?.day_return),
+      holdingsHtml,
+    };
+  });
 
-  const benchmarkNav = data.benchmark.nav[index];
+  const benchmarkNav = navPct(data.benchmark.nav[index]);
   const benchmarkDrawdown = drawdownFromNav(data.benchmark.nav)[index];
   lines.push(
-    `<div style="margin-top:7px;line-height:20px"><span style="color:${BENCHMARK.color}">●</span> ` +
-      `${BENCHMARK.label} 累计 <b>${pctText(navPct(benchmarkNav))}</b> · 回撤 <b>${pctText(benchmarkDrawdown)}</b></div>`,
+    `<div style="color:var(--pentad-muted);font-size:11px;line-height:17px"><span style="color:${BENCHMARK.color}">●</span> ${BENCHMARK.label} 累计 ${pctSpan(pctText(benchmarkNav), benchmarkNav)} · 回撤 ${pctSpan(pctText(benchmarkDrawdown), benchmarkDrawdown)}</div>`,
   );
+
+  const columns = strategyDays.map(
+    (row) =>
+      `<span style="color:${STRATEGY_META[row.strategy.strategy_id].color}">●</span> ${STRATEGY_META[row.strategy.strategy_id].label}`,
+  );
+  const table: string[] = [
+    '<table style="border-collapse:collapse;font-size:11px;line-height:17px;width:100%;table-layout:fixed;margin-top:6px">',
+    `<colgroup><col style="width:62px">${strategyDays.map(() => '<col>').join('')}</colgroup>`,
+    `<thead><tr>${head('指标')}${columns.map((column) => head(column)).join('')}</tr></thead>`,
+    '<tbody>',
+    `<tr>${label('状态')}${strategyDays.map((row) => cell(row.stateHtml, 'left')).join('')}</tr>`,
+    `<tr>${label('累计')}${strategyDays.map((row) => cell(row.cumulative)).join('')}</tr>`,
+    `<tr>${label('回撤')}${strategyDays.map((row) => cell(row.drawdown)).join('')}</tr>`,
+    `<tr>${label('今日')}${strategyDays.map((row) => cell(row.today)).join('')}</tr>`,
+    `<tr>${label('持仓加权')}${strategyDays.map((row) => cell(row.weighted)).join('')}</tr>`,
+    '</tbody></table>',
+  ];
+  lines.push(table.join(''));
+
+  const holdingColumns = strategyDays
+    .map((row) => {
+      const meta = STRATEGY_META[row.strategy.strategy_id];
+      return (
+        `<div style="flex:1;min-width:0;padding:0 6px">` +
+        `<div style="font-weight:600;color:${meta.color};font-size:11px;line-height:18px;white-space:nowrap">● ${meta.label}</div>` +
+        `<div style="font-size:10.5px;line-height:16px">${row.holdingsHtml}</div>` +
+        '</div>'
+      );
+    })
+    .join('');
+  lines.push(`<div style="display:flex;margin-top:7px;padding-top:5px;border-top:1px solid rgba(128,128,128,0.18)"><div style="width:62px;flex:none"></div>${holdingColumns}</div>`);
+
+  const defense = strategyDays.find((row) => row.strategy.strategy_id === 'defense');
+  if (defense?.state === 'defense' && defense.holdings.length > 0) {
+    const scores = defense.holdings
+      .filter((holding) => holding.score != null)
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      .map((holding) => `${holding.code} ${num(holding.score)}`)
+      .join(' · ');
+    lines.push(
+      '<div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(128,128,128,0.18);color:var(--pentad-muted);font-size:10px;line-height:15px">' +
+        `<b>防御说明</b> · 触发 ${triggerDate(defense.strategy.days?.[index]?.state_reason)} · 条件 breadth60 &lt; 30% 且沪深300 &lt; MA250<br>` +
+        `选择：硬底线 → 防御分 → 相关性≤0.8 → top3${scores ? ` · 防御分 ${scores}` : ''}<br>` +
+        '配置：40% 权益（权重 ∝ 1/60日波动）+ 60% 国债</div>',
+    );
+  }
   lines.push(
     '<div style="margin-top:5px;color:var(--pentad-muted);font-size:10px;line-height:15px">' +
-      '组合今日按策略净值；持仓加权按 etf_daily 收盘价重算；防御历史为迁移快照，二者可能有日级差异。</div>',
+      '组合今日按策略净值；持仓加权按 etf_daily 收盘价重算；防御篮子按触发日及以前的数据点时计算。</div>',
   );
-  return `<div style="font-size:12px;line-height:18px">${lines.join('')}</div>`;
+  return `<div style="font-size:12px;line-height:18px;width:680px;max-width:100%">${lines.join('')}</div>`;
 }
 
 /**
@@ -395,7 +442,7 @@ export function buildCompareOption(data: StrategyCompare, compact = false): ECha
     tooltip: {
       trigger: 'axis',
       confine: true,
-      extraCssText: 'max-width:620px;max-height:75vh;overflow:auto;white-space:normal;',
+      extraCssText: 'max-width:720px;max-height:75vh;overflow:auto;white-space:normal;',
       formatter: (raw: unknown): string => {
         const params = raw as TooltipParam[];
         const first = params[0];

@@ -1,11 +1,13 @@
-import { Alert, Card, Col, DatePicker, Grid, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Grid, Popover, Row, Segmented, Select, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DeleteOutlined, SaveOutlined, SettingOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import ThemedECharts from '../common/ThemedECharts';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { StrategyCompareSeries } from '../../api/types';
 import { useStrategyCompare } from '../../hooks/useDailyPick';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import { MACRO_REGIMES, MACRO_REGIME_ORDER } from '../macro/macroOptions';
 import { buildCompareOption, STRATEGY_META } from './compareOption';
 
 type Range = '3y' | '1y' | 'all' | 'since';
@@ -16,6 +18,64 @@ const RANGE_OPTIONS = [
   { label: '全历史', value: 'all' },
   { label: '自选', value: 'since' },
 ];
+
+const SAVED_STARTS_KEY = 'pentad.compare.savedStarts';
+const RANGE_KEY = 'pentad.compare.range';
+const SINCE_KEY = 'pentad.compare.since';
+const EVAL_START = '2018-01-01';
+const RANGE_VALUES: Range[] = ['1y', '3y', 'all', 'since'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // localStorage can be unavailable in private mode / embedded browsers.
+  }
+}
+
+function validStart(value: string): boolean {
+  if (!DATE_RE.test(value)) return false;
+  const date = dayjs(value);
+  return (
+    date.isValid() &&
+    !date.isAfter(dayjs(), 'day') &&
+    !date.isBefore(dayjs('2015-01-05'), 'day')
+  );
+}
+
+function readSavedStarts(): string[] {
+  const raw = readStorage(SAVED_STARTS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((value): value is string => typeof value === 'string' && validStart(value));
+  } catch {
+    return [];
+  }
+}
+
+function readInitialSince(): string | null {
+  const stored = readStorage(SINCE_KEY);
+  return stored && validStart(stored) ? stored : null;
+}
+
+function readInitialRange(): Range {
+  const stored = readStorage(RANGE_KEY) as Range | null;
+  if (!stored || !RANGE_VALUES.includes(stored)) return '3y';
+  if (stored === 'since' && !readInitialSince()) return '3y';
+  return stored;
+}
 
 function yearsAgo(years: number): string {
   const d = new Date();
@@ -48,12 +108,43 @@ function latestEvent(strategy: StrategyCompareSeries): string {
 export default function BacktestPanel() {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
-  const [range, setRange] = useState<Range>('3y');
-  const [since, setSince] = useState<string | null>(null);
+  const [range, setRange] = useState<Range>(readInitialRange);
+  const [since, setSince] = useState<string | null>(readInitialSince);
+  const [savedStarts, setSavedStarts] = useState<string[]>(readSavedStarts);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const start = range === 'all' ? undefined : range === 'since' ? since ?? undefined : yearsAgo(range === '1y' ? 1 : 3);
+  const start =
+    range === 'all' ? undefined : range === 'since' ? since ?? EVAL_START : yearsAgo(range === '1y' ? 1 : 3);
   const compare = useStrategyCompare(start);
   const data = compare.data;
+
+  useEffect(() => writeStorage(RANGE_KEY, range), [range]);
+  useEffect(() => writeStorage(SINCE_KEY, since), [since]);
+  useEffect(() => writeStorage(SAVED_STARTS_KEY, JSON.stringify(savedStarts)), [savedStarts]);
+
+  const savedOptions = useMemo(
+    () =>
+      Array.from(new Set([EVAL_START, ...savedStarts]))
+        .filter((date) => date !== EVAL_START)
+        .sort((a, b) => b.localeCompare(a)),
+    [savedStarts],
+  );
+  const startOptions = useMemo(
+    () => [
+      { value: EVAL_START, label: EVAL_START },
+      ...savedOptions.map((date) => ({ value: date, label: date })),
+    ],
+    [savedOptions],
+  );
+  const savedSince = since ? savedStarts.includes(since) : false;
+  const selectableSince =
+    since && (since === EVAL_START || savedStarts.includes(since)) ? since : undefined;
+  const saveSince = () => {
+    if (!since || savedStarts.includes(since)) return;
+    setSavedStarts((prev) => [since, ...prev]);
+  };
+  const removeSince = (date: string) => {
+    setSavedStarts((prev) => prev.filter((value) => value !== date));
+  };
 
   const option = useMemo(() => (data ? buildCompareOption(data, isMobile) : null), [data, isMobile]);
   const benchmarkCum = data?.benchmark.stats.cumulative ?? null;
@@ -106,6 +197,17 @@ export default function BacktestPanel() {
                 if (next === 'since') setPickerOpen(true);
               }}
             />
+            <Select
+              size="small"
+              placeholder="自选起点"
+              style={{ width: 180 }}
+              value={range === 'since' ? selectableSince : undefined}
+              options={startOptions}
+              onChange={(value) => {
+                setSince(value);
+                setRange('since');
+              }}
+            />
             <DatePicker
               size="small"
               allowClear
@@ -120,6 +222,55 @@ export default function BacktestPanel() {
                 setRange(d ? 'since' : '3y');
               }}
             />
+            <Tooltip title={!since ? '先选一个起点' : savedSince ? '已保存' : '保存当前起点'}>
+              <Button
+                size="small"
+                type="text"
+                aria-label="保存当前起点"
+                icon={<SaveOutlined />}
+                onClick={saveSince}
+                disabled={!since || savedSince}
+              >
+                保存
+              </Button>
+            </Tooltip>
+            {savedStarts.length > 0 && (
+              <Popover
+                trigger="click"
+                placement="bottomRight"
+                content={
+                  <div style={{ minWidth: 200 }}>
+                    <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
+                      已保存起点
+                    </Typography.Text>
+                    {savedStarts.map((date) => (
+                      <div
+                        key={date}
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+                      >
+                        <Typography.Text>{date}</Typography.Text>
+                        <Button
+                          type="text"
+                          size="small"
+                          danger
+                          aria-label={`删除 ${date}`}
+                          icon={<DeleteOutlined />}
+                          onClick={() => removeSince(date)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                }
+              >
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label="管理已保存起点"
+                  title="管理已保存起点"
+                  icon={<SettingOutlined />}
+                />
+              </Popover>
+            )}
           </Space>
         }
       >
@@ -162,10 +313,25 @@ export default function BacktestPanel() {
               title="宏观 / 累计净值 / 回撤"
               extra={
                 <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                  背景：绿=都正常，橙=仅MA250下方，蓝=仅breadth60&lt;30%，红=两者都差；竖线：橙=防御触发，蓝=恢复，红=年线空仓
+                  竖线：橙=防御触发，蓝=恢复，红=年线空仓
                 </Typography.Text>
               }
             >
+              <Space size={[6, 6]} wrap style={{ marginBottom: 8 }}>
+                {MACRO_REGIME_ORDER.map((key) => {
+                  const meta = MACRO_REGIMES[key];
+                  return (
+                    <Tooltip key={key} title={meta.description}>
+                      <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>
+                        {meta.label}
+                      </Tag>
+                    </Tooltip>
+                  );
+                })}
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  背景色：按沪深300/MA250 与 breadth60 的相对位置着色
+                </Typography.Text>
+              </Space>
               {option ? (
                 <>
                   <ThemedECharts
@@ -177,7 +343,7 @@ export default function BacktestPanel() {
                   <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
                     上格：沪深300/MA250 偏离（左轴）与 breadth60（右轴，虚线 30%）；中格：三策略累计；下格：回撤。
                     悬停图表查看当天三策略的状态、持仓 ETF、单票涨跌、组合涨跌与防御条件；组合今日按策略净值，持仓加权按
-                    etf_daily 收盘价重算，防御历史为迁移快照，二者可能有日级差异。
+                    etf_daily 收盘价重算，防御篮子按触发日及以前的数据点时计算。
                   </Typography.Text>
                 </>
               ) : (
@@ -194,7 +360,7 @@ export default function BacktestPanel() {
             />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               沪深300 区间累计 {fmtPct(benchmarkCum, 2)}；策略累计与回撤均来自同一 `strategy_nav` 读模型，
-              防御历史为迁移快照，最新持仓以“今日”页为准。
+              防御持仓与净值由点时决策链计算，最新持仓以“今日”页为准。
             </Typography.Text>
           </Space>
         )}
