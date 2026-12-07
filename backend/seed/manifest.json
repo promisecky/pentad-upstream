@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07 23:09:40",
+  "generated_at": "2026-12-07 23:56:04",
   "cutoff": "2026-12-07",
   "derived_cutoff": "2026-12-07",
   "tables": {
@@ -11,7 +11,10 @@
         "fund_type",
         "list_date",
         "track_index",
-        "updated_at"
+        "updated_at",
+        "status",
+        "last_seen_at",
+        "delisted_at"
       ],
       "file": "etfs.csv.gz"
     },
