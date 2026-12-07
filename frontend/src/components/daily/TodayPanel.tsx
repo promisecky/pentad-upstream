@@ -17,6 +17,7 @@ import { useQuotes } from '../../hooks/useQuotes';
 import { todayStr } from '../common/format';
 import CoreRankingCard, { type CoreHeldRank, type CoreRankRow } from './CoreRankingCard';
 import DefenseRankingCard from './DefenseRankingCard';
+import IntradayBreadthCard from './IntradayBreadthCard';
 import LiveStatusBar from './LiveStatusBar';
 import MacroBar from './MacroBar';
 import MarketTemperature from './MarketTemperature';
@@ -293,6 +294,7 @@ export default function TodayPanel() {
         onRefresh={() => refresh.mutate()}
       />
       <MacroBar overview={data} />
+      <IntradayBreadthCard />
       <TodayActions overview={data} live={live.data} />
       <StrategyCards
         overview={data}
