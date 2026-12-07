@@ -76,6 +76,8 @@ def _history(conn: Any) -> list[dict[str, Any]]:
 
 def _provisional_row(history: list[dict[str, Any]], live: dict[str, Any]) -> dict[str, Any] | None:
     """把今日盘中估算合成为历史序列的最后一行（仅用于图表，不写事实表）。"""
+    if live.get("is_previous"):
+        return None
     trade_date = live.get("trade_date")
     points = live.get("points") or []
     hs = live.get("hs300") or {}

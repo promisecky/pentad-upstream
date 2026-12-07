@@ -9,6 +9,7 @@ import { buildIntradayBreadthOption } from '../macro/macroOptions';
 export default function IntradayBreadthCard() {
   const intraday = useMacroIntraday();
   const live = intraday.data;
+  const previous = Boolean(live?.is_previous);
   const option = useMemo(
     () => buildIntradayBreadthOption(live?.points ?? [], live?.threshold ?? 0.3),
     [live?.points, live?.threshold],
@@ -20,13 +21,14 @@ export default function IntradayBreadthCard() {
       title={
         <Space size={8} wrap>
           <span>今日市场广度</span>
-          <Tag color={live?.live ? 'red' : live?.points.length ? 'default' : 'blue'}>
-            {live?.live ? '盘中采样' : live?.points.length ? '非交易时段' : '等待采样'}
+          <Tag color={previous ? 'gold' : live?.live ? 'red' : live?.points.length ? 'default' : 'blue'}>
+            {previous ? '上一交易日' : live?.live ? '盘中采样' : live?.points.length ? '非交易时段' : '等待采样'}
           </Tag>
         </Space>
       }
       extra={
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {previous ? `${live?.trade_date} · ` : ''}
           {live?.quote_as_of ? `现价 ${live.quote_as_of}` : '每 60 秒采样'} · 阈值：
           {live?.as_of ?? '上一收盘'} 前 59 个收盘均值
         </Typography.Text>
@@ -93,7 +95,9 @@ export default function IntradayBreadthCard() {
             <Empty description={live.is_trading ? '采样点不足，60 秒后自动更新' : '非交易时段暂无今日采样'} />
           )}
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-            盘中估算：现价高于前 59 个收盘均值，等价于“若今日按现价收盘”的 breadth60；防御触发还需沪深300 &lt; MA250，最终以收盘事实表为准。
+            {previous
+              ? '当前展示上一交易日盘中走势；9:15 后今日开盘采样会自动切换。'
+              : '盘中估算：现价高于前 59 个收盘均值，等价于“若今日按现价收盘”的 breadth60；防御触发还需沪深300 < MA250，最终以收盘事实表为准。'}
           </Typography.Text>
         </>
       ) : (

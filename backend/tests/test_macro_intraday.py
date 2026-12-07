@@ -128,3 +128,38 @@ def test_materialize_then_load_snapshot() -> None:
     row = loaded["etfs"][0]
     assert row["ma59"] == 31.0
     assert row["above"] is True
+
+
+def test_snapshot_falls_back_to_previous_day_before_0915(monkeypatch) -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    with conn:
+        conn.execute("INSERT INTO trade_calendar (date) VALUES ('2026-11-24')")
+    quotes = {
+        "510300": {"price": 11.0, "time": "2026-11-23 13:04:59", "pct": 0.01},
+        "159915": {"price": 19.0, "time": "2026-11-23 13:04:59", "pct": -0.02},
+    }
+    monkeypatch.setattr(macro_intraday.realtime, "fetch_quotes", lambda codes, timeout=None: quotes)
+    macro_intraday.compute(conn, now=_at(13, 5), force=True)
+
+    state = macro_intraday.snapshot(conn, now=datetime(2026, 11, 24, 8, 0, tzinfo=SHANGHAI))
+
+    assert state["is_previous"] is True
+    assert state["trade_date"] == "2026-11-23"
+    assert state["live"] is False
+    assert state["breadth60"] == 0.5
+    assert len(state["points"]) == 1
+    assert state["points"][0]["ts"].startswith("2026-11-23")
+
+
+def test_snapshot_does_not_fall_back_after_0915(monkeypatch) -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    with conn:
+        conn.execute("INSERT INTO trade_calendar (date) VALUES ('2026-11-24')")
+    monkeypatch.setattr(macro_intraday.realtime, "fetch_quotes", lambda codes, timeout=None: {})
+
+    state = macro_intraday.snapshot(conn, now=datetime(2026, 11, 24, 9, 16, tzinfo=SHANGHAI))
+
+    assert state["is_previous"] is False
+    assert state["points"] == []

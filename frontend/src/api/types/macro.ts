@@ -108,6 +108,8 @@ export interface MacroIntraday {
   quote_as_of: string | null;
   live: boolean;
   is_trading: boolean;
+  /** 9:15 前/非交易日回退展示上一交易日盘中走势。 */
+  is_previous: boolean;
   threshold: number;
   breadth60: number | null;
   above: number;

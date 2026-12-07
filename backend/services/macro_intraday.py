@@ -19,6 +19,7 @@ from domain.contracts import BREADTH_THRESHOLD
 SAMPLE_INTERVAL_SEC = 15
 _CACHE_SEC = 20
 _INDEX_CODE = "000300"
+SESSION_START = (9, 15)  # 9:15 前仍展示上一交易日盘中走势
 
 _compute_lock = threading.Lock()
 _stop = threading.Event()
@@ -117,6 +118,26 @@ def _series(conn: Any, today: str) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+def _latest_intraday_day_before(conn: Any, today: str) -> str | None:
+    row = conn.execute(
+        "SELECT MAX(trade_date) FROM fact_macro_intraday WHERE trade_date < ?",
+        (today,),
+    ).fetchone()
+    return str(row[0])[:10] if row and row[0] else None
+
+
+def _signal_date_on_or_before(conn: Any, day: str) -> str | None:
+    row = conn.execute(
+        "SELECT MAX(signal_date) FROM fact_macro_breadth WHERE signal_date <= ?",
+        (day,),
+    ).fetchone()
+    return str(row[0])[:10] if row and row[0] else None
+
+
+def _session_started(conn: Any, today: str, now: datetime) -> bool:
+    return _is_trading_day(conn, today) and (now.hour, now.minute) >= SESSION_START
 
 
 def compute(conn: Any, now: datetime | None = None, force: bool = False) -> dict[str, Any]:
@@ -223,7 +244,11 @@ def compute(conn: Any, now: datetime | None = None, force: bool = False) -> dict
 
 
 def snapshot(conn: Any, now: datetime | None = None, force: bool = False) -> dict[str, Any]:
-    """宏观页实时卡片：当前值 + 今日采样序列；非交易时段返回最后一点。"""
+    """宏观页实时卡片：当前值 + 今日采样序列；非交易时段返回最后一点。
+
+    0 点后到 9:15 前（以及非交易日）今日尚无采样时，回退展示上一交易日的
+    盘中走势，便于复盘；9:15 后交易日等待新采样，避免把昨日数据当成今日实时。
+    """
     now = now or datetime.now()
     today = _today(now)
     as_of = _latest_signal_date(conn)
@@ -231,11 +256,30 @@ def snapshot(conn: Any, now: datetime | None = None, force: bool = False) -> dic
     in_window = trading_day and _in_sample_window(now)
     current = compute(conn, now=now, force=force) if in_window else None
     points = _series(conn, today)
+    trade_date = today
+    is_previous = False
+    if not points and not _session_started(conn, today, now):
+        previous = _latest_intraday_day_before(conn, today)
+        if previous:
+            previous_points = _series(conn, previous)
+            if previous_points:
+                points = previous_points
+                trade_date = previous
+                is_previous = True
+                current = _state_from_point(
+                    previous,
+                    _signal_date_on_or_before(conn, previous) or as_of,
+                    previous_points[-1],
+                )
     if current is None or (not current.get("live") and points and current.get("breadth60") is None):
-        current = _state_from_point(today, as_of, points[-1]) if points else _empty_state(today, as_of)
+        current = (
+            _state_from_point(trade_date, as_of, points[-1]) if points else _empty_state(trade_date, as_of)
+        )
     return {
         **current,
+        "trade_date": trade_date,
         "is_trading": realtime.is_trading_time(now),
+        "is_previous": is_previous,
         "threshold": BREADTH_THRESHOLD,
         "points": points,
     }
