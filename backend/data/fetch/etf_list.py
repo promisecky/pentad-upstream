@@ -72,14 +72,22 @@ def _fetch_spot_list() -> list[dict]:
 
 
 def fetch_etf_list() -> list[dict]:
-    """全量 ETF 清单; 两个源都失败时返回空列表(调用方保留存量不清空)。"""
-    rows = _fetch_spot_list()
-    if rows:
-        return rows
-    rows = _fetch_fundcode_list()
-    if rows:
-        print(f"[FETCH] etf list via fundcode_search fallback: {len(rows)} 只")
-    return rows
+    """全量 ETF 清单; 两个源都失败时返回空列表(调用方保留存量不清空)。
+
+    实时快照没有基金类型；用静态清单补 fund_type，避免新 ETF 因类型缺失无法进入核心池。
+    静态清单失败时保留实时快照，已有类型由 upsert 的 COALESCE 保留。
+    """
+    spot = _fetch_spot_list()
+    meta = {row["code"]: row for row in _fetch_fundcode_list()}
+    if spot:
+        for row in spot:
+            known = meta.get(row["code"])
+            if known and known.get("fund_type"):
+                row["fund_type"] = known["fund_type"]
+        return spot
+    if meta:
+        print(f"[FETCH] etf list via fundcode_search fallback: {len(meta)} 只")
+    return list(meta.values())
 
 
 def _to_float(value: object) -> float | None:

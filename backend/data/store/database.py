@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS etfs (
     fund_type TEXT,
     list_date TEXT,
     track_index TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    last_seen_at TEXT,
+    delisted_at TEXT,
     updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS etf_daily (
@@ -78,6 +81,22 @@ CREATE TABLE IF NOT EXISTS app_meta (
 _local = threading.local()
 
 
+def _migrate_etfs(conn: sqlite3.Connection) -> None:
+    """兼容已有库：补齐 ETF 生命周期字段；旧库默认全部在册。"""
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(etfs)")}
+    for name, ddl in (
+        ("status", "status TEXT NOT NULL DEFAULT 'active'"),
+        ("last_seen_at", "last_seen_at TEXT"),
+        ("delisted_at", "delisted_at TEXT"),
+    ):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE etfs ADD COLUMN {ddl}")
+    conn.execute(
+        "UPDATE etfs SET last_seen_at=updated_at WHERE last_seen_at IS NULL AND updated_at IS NOT NULL"
+    )
+    conn.commit()
+
+
 def get_conn() -> sqlite3.Connection:
     """每线程独立连接(WAL 允许读写并发); 共用连接曾被 API 线程池并发使用导致连接损坏。"""
     conn: sqlite3.Connection | None = getattr(_local, "conn", None)
@@ -88,5 +107,6 @@ def get_conn() -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=10000")
         conn.executescript(SCHEMA)
+        _migrate_etfs(conn)
         _local.conn = conn
     return conn

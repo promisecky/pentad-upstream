@@ -1,25 +1,37 @@
-"""etfs 清单表 CRUD 与数据覆盖统计。"""
+"""etfs 清单表 CRUD、生命周期状态与数据覆盖统计。"""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from data.store.database import get_conn
 
+ETF_DELIST_GRACE_DAYS = 14  # 连续缺席成功清单快照的宽限期，避免临时停牌/抓取缺失误判
+ETF_LIST_MIN_CODES = 100  # 过于残缺的清单不参与退市判定
 
-def upsert_list(rows: list[dict]) -> int:
-    """全量清单快照 upsert(不清空未出现在快照中的老标的); 返回新增数量。"""
+
+def upsert_list(rows: list[dict], seen_at: str | None = None) -> int:
+    """全量清单快照 upsert；返回新增数量。
+
+    出现在清单中的标的置为在册并刷新 last_seen_at；消失在清单中的不在本次删除，
+    由 mark_missing 在宽限期后标记退市，保留历史数据以便回测。
+    """
     conn = get_conn()
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = seen_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     before = {r["code"] for r in conn.execute("SELECT code FROM etfs")}
     with conn:
         conn.executemany(
             """
-            INSERT INTO etfs (code, name, fund_type, list_date, track_index, updated_at)
-            VALUES (:code, :name, :fund_type, :list_date, :track_index, :updated_at)
+            INSERT INTO etfs
+                (code, name, fund_type, list_date, track_index, status, last_seen_at, delisted_at, updated_at)
+            VALUES
+                (:code, :name, :fund_type, :list_date, :track_index, 'active', :now, NULL, :now)
             ON CONFLICT(code) DO UPDATE SET
                 name=excluded.name,
                 fund_type=COALESCE(excluded.fund_type, etfs.fund_type),
+                status='active',
+                last_seen_at=excluded.last_seen_at,
+                delisted_at=NULL,
                 updated_at=excluded.updated_at
             """,
             [
@@ -29,13 +41,61 @@ def upsert_list(rows: list[dict]) -> int:
                     "fund_type": r.get("fund_type"),
                     "list_date": r.get("list_date"),
                     "track_index": r.get("track_index"),
-                    "updated_at": now,
+                    "now": now,
                 }
                 for r in rows
             ],
         )
     after = {r["code"] for r in conn.execute("SELECT code FROM etfs")}
     return len(after - before)
+
+
+def mark_missing(
+    seen_codes: set[str],
+    now: str | None = None,
+    grace_days: int = ETF_DELIST_GRACE_DAYS,
+    min_codes: int = ETF_LIST_MIN_CODES,
+) -> int:
+    """把连续缺席成功清单的标的标记退市；返回本次新标记数量。
+
+    只处理已经有过成功清单记录（last_seen_at 非空）的标的，避免旧库首次接入时
+    把历史代码一次性误判；过于残缺的清单直接跳过。
+    """
+    if len(seen_codes) < min_codes:
+        return 0
+    conn = get_conn()
+    stamp = now or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cutoff = (datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S") - timedelta(days=grace_days)).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    stale = [
+        str(row["code"])
+        for row in conn.execute(
+            "SELECT code FROM etfs WHERE status='active' AND last_seen_at IS NOT NULL AND last_seen_at < ?",
+            (cutoff,),
+        )
+    ]
+    missing = [code for code in stale if code not in seen_codes]
+    if not missing:
+        return 0
+    with conn:
+        conn.executemany(
+            "UPDATE etfs SET status='delisted', delisted_at=?, updated_at=? WHERE code=? AND status='active'",
+            [(stamp, stamp, code) for code in missing],
+        )
+    return len(missing)
+
+
+def active_codes() -> list[str]:
+    return [
+        r["code"]
+        for r in get_conn().execute("SELECT code FROM etfs WHERE status='active' ORDER BY code")
+    ]
+
+
+def status_counts() -> dict[str, int]:
+    rows = get_conn().execute("SELECT status, COUNT(*) AS n FROM etfs GROUP BY status").fetchall()
+    return {str(row["status"]): int(row["n"]) for row in rows}
 
 
 def all_codes() -> list[str]:
@@ -67,6 +127,9 @@ def list_with_coverage() -> list[dict]:
             "code": row["code"],
             "name": row["name"],
             "fund_type": row["fund_type"],
+            "status": row["status"],
+            "last_seen_at": row["last_seen_at"],
+            "delisted_at": row["delisted_at"],
             "daily_first": row["df"],
             "daily_last": row["dl"],
             "daily_rows": row["dn"],
@@ -75,7 +138,7 @@ def list_with_coverage() -> list[dict]:
         }
         for row in conn.execute(
             """
-            SELECT e.code, e.name, e.fund_type,
+            SELECT e.code, e.name, e.fund_type, e.status, e.last_seen_at, e.delisted_at,
                 (SELECT MIN(date) FROM etf_daily d WHERE d.code = e.code) AS df,
                 (SELECT MAX(date) FROM etf_daily d WHERE d.code = e.code) AS dl,
                 (SELECT COUNT(*) FROM etf_daily d WHERE d.code = e.code) AS dn,

@@ -55,12 +55,24 @@ def _report(on_progress: OnProgress | None, done: int, total: int, msg: str) -> 
 
 
 def refresh_etf_list() -> dict:
-    """全量清单快照入库; 返回在册数量与本次新增数量。"""
+    """全量清单快照入库；返回新增/退市数量与在册总数。"""
     rows = list_fetch.fetch_etf_list()
     if not rows:
-        return {"total": len(etf_repo.all_codes()), "added": 0, "error": "拉取清单为空"}
+        return {
+            "total": len(etf_repo.all_codes()),
+            "active": len(etf_repo.active_codes()),
+            "added": 0,
+            "delisted": 0,
+            "error": "拉取清单为空",
+        }
     added = etf_repo.upsert_list(rows)
-    return {"total": len(etf_repo.all_codes()), "added": added}
+    delisted = etf_repo.mark_missing({str(row["code"]) for row in rows})
+    return {
+        "total": len(etf_repo.all_codes()),
+        "active": len(etf_repo.active_codes()),
+        "added": added,
+        "delisted": delisted,
+    }
 
 
 def refresh_calendar() -> dict:
@@ -114,7 +126,7 @@ def backfill_daily(on_progress: OnProgress | None = None, workers: int = FETCH_W
     新标的反向分块取到上市首日即停, 通常只需 1 个请求; 已完整的标的每次只补最新一日。
     16:15 之后每次运行都会重拉当天, 保证收盘终值覆盖掉盘中快照。
     """
-    codes = etf_repo.all_codes()
+    codes = etf_repo.active_codes()
     stats = daily_repo.stats_per_code()
     calendar = calendar_repo.all_dates()
     today = _today()
@@ -148,7 +160,7 @@ def backfill_shares(on_progress: OnProgress | None = None, recent_days: int = 0,
     """
     days = calendar_repo.trading_days_between(BACKFILL_START_DATE, end_date or _today())
     existing = shares_repo.existing_dates()
-    known = set(etf_repo.all_codes())
+    known = set(etf_repo.active_codes())
     todo = [d for d in days if d not in existing]
     if recent_days > 0 and days:
         todo = sorted(set(todo) | set(days[-recent_days:]))

@@ -5,16 +5,18 @@ import { useNavigate } from 'react-router-dom';
 import type { EtfCoverage } from '../api/types';
 import { useEtfs } from '../hooks/useEtfs';
 
-type StatusFilter = 'all' | 'daily' | 'noDaily' | 'noShares';
+type StatusFilter = 'all' | 'daily' | 'noDaily' | 'noShares' | 'delisted';
 
 const STATUS_OPTIONS = [
   { label: '全部', value: 'all' },
   { label: '有K线', value: 'daily' },
   { label: '缺K线', value: 'noDaily' },
   { label: '缺份额', value: 'noShares' },
+  { label: '退市', value: 'delisted' },
 ];
 
 function matchStatus(item: EtfCoverage, status: StatusFilter): boolean {
+  if (status === 'delisted') return item.status === 'delisted';
   if (status === 'daily') return item.daily_rows > 0;
   if (status === 'noDaily') return item.daily_rows === 0;
   if (status === 'noShares') return item.shares_rows === 0;
@@ -35,6 +37,19 @@ const columns: ColumnsType<EtfCoverage> = [
     dataIndex: 'fund_type',
     width: 130,
     render: (type: string | null) => (type ? <Tag>{type}</Tag> : <Tag color="default">未知</Tag>),
+  },
+  {
+    title: '状态',
+    dataIndex: 'status',
+    width: 90,
+    render: (status: EtfCoverage['status'], r) =>
+      status === 'delisted' ? (
+        <Tag color="red" title={r.delisted_at ?? undefined}>
+          退市
+        </Tag>
+      ) : (
+        <Tag color="green">在册</Tag>
+      ),
   },
   {
     title: 'K线区间',
@@ -81,6 +96,8 @@ export default function EtfList() {
     const list = data ?? [];
     return {
       total: list.length,
+      active: list.filter((x) => x.status !== 'delisted').length,
+      delisted: list.filter((x) => x.status === 'delisted').length,
       withDaily: list.filter((x) => x.daily_rows > 0).length,
       withShares: list.filter((x) => x.shares_rows > 0).length,
       dailyRows: list.reduce((sum, x) => sum + x.daily_rows, 0),
@@ -106,7 +123,7 @@ export default function EtfList() {
       <Row gutter={16}>
         <Col xs={12} md={6}>
           <Card size="small">
-            <Statistic title="在册标的" value={stats.total} />
+            <Statistic title="在册 / 退市" value={`${stats.active} / ${stats.delisted}`} />
           </Card>
         </Col>
         <Col xs={12} md={6}>
@@ -171,7 +188,7 @@ export default function EtfList() {
             setPageSize(nextSize);
           },
         }}
-        scroll={{ x: 1000 }}
+        scroll={{ x: 1090 }}
         onRow={(record) => ({ onClick: () => navigate(`/etf/${record.code}`), style: { cursor: 'pointer' } })}
         locale={{ emptyText: <Empty description="无匹配标的" /> }}
       />

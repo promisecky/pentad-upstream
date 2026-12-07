@@ -53,3 +53,25 @@ def test_etf_list_upsert_merges() -> None:
     assert etf_repo.upsert_list([{"code": "510300", "name": "新名字"}, {"code": "588000", "name": "科创50"}]) == 1
     rows = {r["code"]: r["name"] for r in etf_repo.list_with_coverage()}
     assert rows == {"510300": "新名字", "588000": "科创50"}
+
+
+def test_etf_status_marks_missing_after_grace_and_reactivates() -> None:
+    etf_repo.upsert_list(
+        [{"code": "510300", "name": "沪深300ETF"}, {"code": "588000", "name": "科创50ETF"}],
+        seen_at="2026-01-01 00:00:00",
+    )
+    marked = etf_repo.mark_missing(
+        {"510300"},
+        now="2026-01-20 00:00:00",
+        grace_days=14,
+        min_codes=1,
+    )
+    assert marked == 1
+    row = get_conn().execute("SELECT status, delisted_at FROM etfs WHERE code='588000'").fetchone()
+    assert row["status"] == "delisted"
+    assert row["delisted_at"] == "2026-01-20 00:00:00"
+
+    etf_repo.upsert_list([{"code": "588000", "name": "科创50ETF"}], seen_at="2026-01-21 00:00:00")
+    row = get_conn().execute("SELECT status, delisted_at FROM etfs WHERE code='588000'").fetchone()
+    assert row["status"] == "active"
+    assert row["delisted_at"] is None

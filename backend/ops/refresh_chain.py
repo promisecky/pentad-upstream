@@ -134,6 +134,21 @@ def _rebuild_records(conn: Any, calendar: list[str], last_bar: str, report: Repo
     return int(result.get("days") or 0)
 
 
+def _refresh_etf_list(report: Report) -> None:
+    """刷新清单：新增标的入库，长期缺席的标的标记退市；失败不阻断行情链。"""
+    report("etfs", "刷新 ETF 清单")
+    try:
+        result = raw_jobs.refresh_etf_list()
+    except Exception as e:  # noqa: BLE001 - 清单来源失败时保留存量，行情链继续
+        report("etfs", f"清单刷新失败({e})，沿用存量清单")
+        return
+    if result.get("error"):
+        report("etfs", f"{result['error']}，沿用存量清单")
+        return
+    if result.get("added") or result.get("delisted"):
+        report("etfs", f"新增 {result.get('added', 0)} 只，退市 {result.get('delisted', 0)} 只")
+
+
 def _warm_screen(conn: Any, day: str, report: Report) -> None:
     """记录/节点刚重算过, 落盘筛选快照已失效; 先算好, 页面左卡打开时不必再等一次冷算。"""
     report("screen", f"预热 {day} 筛选快照")
@@ -172,6 +187,7 @@ def close_chain(report: Report) -> dict[str, Any]:
     today = datetime.now().strftime("%Y-%m-%d")
     if not calendar:
         return {"skipped": "交易日历为空"}
+    _refresh_etf_list(report)
     if today > calendar[-1]:
         return {"skipped": f"交易日历未更新到 {today}", "calendar_end": calendar[-1]}
     if today not in calendar:
@@ -233,6 +249,7 @@ def shares_chain(report: Report) -> dict[str, Any]:
     report("calendar", None)
     raw_jobs.refresh_calendar()
     calendar = features.trading_days(conn)
+    _refresh_etf_list(report)
     report("shares", f"重拉最近 {SHARES_RESYNC_DAYS} 个交易日份额")
     raw_jobs.backfill_shares(on_progress=_progress(report, "shares"), recent_days=SHARES_RESYNC_DAYS, end_date=last_bar)
     # 份额链也可能承担收盘链失败后的兜底：先刷新 macro，再补节点。

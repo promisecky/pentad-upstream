@@ -2,6 +2,9 @@ export interface EtfCoverage {
   code: string;
   name: string;
   fund_type: string | null;
+  status: 'active' | 'delisted';
+  last_seen_at: string | null;
+  delisted_at: string | null;
   daily_first: string | null;
   daily_last: string | null;
   daily_rows: number;
