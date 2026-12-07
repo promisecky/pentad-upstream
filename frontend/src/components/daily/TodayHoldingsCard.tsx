@@ -1,43 +1,9 @@
 import { Card, Col, Grid, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import type { StrategyEntityHolding, StrategyEntityToday, StrategyIdKey, StrategyOverview } from '../../api/types';
 import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
-
-const META: Record<StrategyIdKey, { label: string; color: string; rule: string }> = {
-  core: { label: '原始策略', color: 'red', rule: '5 日节点 · top5 · 缓冲 15' },
-  gated: { label: '年线限制', color: 'blue', rule: 'MA250 上方执行，下方现金' },
-  defense: { label: '策略+防御', color: 'orange', rule: '风险日切 40/60 防御篮子' },
-};
+import { STRATEGY_META } from './strategyMeta';
 
 const HOLDING_GRID = 'minmax(0,1fr) 38px 56px 56px 92px';
-
-interface LiveInfo {
-  isTrading: boolean;
-  quoteAsOf: string | null;
-  asOf: string;
-}
-
-function stateTag(strategy: StrategyEntityToday) {
-  if (strategy.state.state === 'cash') return <Tag color="red">空仓</Tag>;
-  if (strategy.state.state === 'defense') return <Tag color="orange">防御中</Tag>;
-  return <Tag color="green">正常</Tag>;
-}
-
-function reasonText(strategy: StrategyEntityToday, nextNode: string | null): string {
-  const state = strategy.state;
-  const plan = strategy.plan;
-  if (plan?.pending) {
-    const moves = plan.buy.length > 0 || plan.sell.length > 0;
-    return `当前账本 ${state.node_date ?? '—'} · 节点 ${plan.node_date} ${moves ? '待执行' : '已决策'}`;
-  }
-  if (state.state === 'cash') return 'MA250 下方 · 现金 100%';
-  if (state.state === 'defense') {
-    const trigger = state.reason?.startsWith('defense_trigger=') || state.reason?.startsWith('defense_node=')
-      ? state.reason.split('=')[1]
-      : null;
-    return `防御自 ${trigger ?? '—'} · 下次复核 ${nextNode ?? '—'}`;
-  }
-  return `节点 ${state.node_date ?? '—'} · 下次检查 ${nextNode ?? '—'}`;
-}
 
 function segmentDaysText(days: number | null | undefined): string {
   if (days == null) return '—';
@@ -93,7 +59,10 @@ function HoldingRow({
   color,
   compact,
 }: {
-  holding: StrategyEntityToday['holdings'][number];
+  holding: StrategyEntityHolding & {
+    day_return: number | null;
+    day_contribution?: number | null;
+  };
   currentRank: number | null | undefined;
   isDefense: boolean;
   color: string;
@@ -119,21 +88,15 @@ function HoldingRow({
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 2, fontSize: 11, color: 'var(--pentad-muted)' }}>
           <span>
-            今日{' '}
-            <span style={{ color: returnColor(holding.day_return) }}>{fmtSignedPct(holding.day_return)}</span>
+            今日 <span style={{ color: returnColor(holding.day_return) }}>{fmtSignedPct(holding.day_return)}</span>
           </span>
           <span>
             贡献{' '}
-            <span style={{ color: returnColor(holding.day_contribution) }}>
-              {fmtSignedPct(holding.day_contribution)}
-            </span>
+            <span style={{ color: returnColor(holding.day_contribution) }}>{fmtSignedPct(holding.day_contribution)}</span>
           </span>
           <Tooltip title={rankTooltip(holding, currentRank, isDefense)}>
             <span>
-              排名{' '}
-              <span style={{ color: rankColor(holding, currentRank, isDefense) }}>
-                {rankText(holding, currentRank)}
-              </span>
+              排名 <span style={{ color: rankColor(holding, currentRank, isDefense) }}>{rankText(holding, currentRank)}</span>
               {delta && <span style={{ color: delta.color, marginLeft: 3 }}>{delta.text}</span>}
             </span>
           </Tooltip>
@@ -142,15 +105,7 @@ function HoldingRow({
     );
   }
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: HOLDING_GRID,
-        gap: 6,
-        alignItems: 'center',
-        minHeight: 26,
-      }}
-    >
+    <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, alignItems: 'center', minHeight: 26 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
         <Tag
           color={holding.code === '511010' ? 'orange' : color}
@@ -185,25 +140,38 @@ function HoldingRow({
   );
 }
 
-function StrategyCard({
+function HoldingsColumn({
   id,
   strategy,
-  nextNode,
   ranks,
-  liveInfo,
+  isDefense,
   compact,
+  liveInfo,
+  collapsed = false,
 }: {
   id: StrategyIdKey;
   strategy: StrategyEntityToday;
-  nextNode: string | null;
   ranks: Map<string, number | null>;
-  liveInfo: LiveInfo;
+  isDefense: boolean;
   compact: boolean;
+  liveInfo: { isTrading: boolean; quoteAsOf: string | null; asOf: string };
+  collapsed?: boolean;
 }) {
-  const meta = META[id];
+  const meta = STRATEGY_META[id];
+  if (collapsed) {
+    return (
+      <div>
+        <Space size={8} wrap>
+          <Tag color={meta.color}>{meta.label}</Tag>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>正常期沿用原始策略</Typography.Text>
+        </Space>
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8 }}>
+          持仓与收益和原始策略一致；触发防御后在这里单独展示防御篮子。
+        </Typography.Text>
+      </div>
+    );
+  }
   const isCash = strategy.state.state === 'cash';
-  const isDefense = id === 'defense' && strategy.state.state === 'defense';
-  const action = strategy.action;
   const live = Boolean(strategy.live);
   const quoteClock = liveInfo.quoteAsOf ? liveInfo.quoteAsOf.slice(11, 19) : null;
   const liveNote = live
@@ -224,81 +192,63 @@ function StrategyCard({
     const nodeRank = holding.node_rank ?? null;
     const currentRank = ranks.get(holding.code) ?? null;
     if (nodeRank == null && currentRank == null) continue;
-    if (nodeRank != null && currentRank == null) {
-      rankOut += 1;
-    } else if (nodeRank != null && currentRank != null) {
+    if (nodeRank != null && currentRank == null) rankOut += 1;
+    else if (nodeRank != null && currentRank != null) {
       if (currentRank < nodeRank) rankUp += 1;
       else if (currentRank > nodeRank) rankDown += 1;
       else rankFlat += 1;
     }
   }
   const rankTotal = rankUp + rankDown + rankFlat + rankOut;
-  const actionColor = action?.code === 'rebalance_pending' || action?.code === 'defense_rebalance_pending'
-    ? 'gold'
-    : action?.code === 'defense_trigger_pending'
-      ? 'orange'
-      : action?.code === 'cash'
-        ? 'red'
-        : action?.code.startsWith('defense')
-          ? 'volcano'
-          : 'green';
+
   return (
-    <Card
-      size="small"
-      title={
-        <Space size={8}>
-          <Tag color={meta.color}>{meta.label}</Tag>
-          {stateTag(strategy)}
-        </Space>
-      }
-      extra={
-        isCash || compact ? null : (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {strategy.holdings.length} 只
-          </Typography.Text>
-        )
-      }
-    >
-      <Space direction="vertical" size={6} style={{ width: '100%' }}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{meta.rule}</Typography.Text>
-        <Row gutter={8}>
-          <Col span={8}>
-            <Statistic
-              title={<Tooltip title={todayTip}><span>今日</span></Tooltip>}
-              value={fmtSignedPct(isCash ? 0 : strategy.day_return)}
-              valueStyle={{ color: returnColor(isCash ? 0 : strategy.day_return), fontSize: 20 }}
-            />
-          </Col>
-          <Col span={8}>
-            <Statistic
-              title={<Tooltip title={nodeTip}><span>本段</span></Tooltip>}
-              value={fmtSignedPct(isCash ? 0 : strategy.node_return)}
-              valueStyle={{ color: returnColor(isCash ? 0 : strategy.node_return), fontSize: 20 }}
-            />
-          </Col>
-          <Col span={8}>
-            <Statistic
-              title={<Tooltip title="本段收益的起算日：最近决策节点收盘。节点当天收盘完成卖出与买入。"><span>本段起点</span></Tooltip>}
-              value={strategy.segment_start ?? '—'}
-              valueStyle={{ fontSize: 15, fontWeight: 500 }}
-            />
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-              {segmentDaysText(strategy.segment_days)}
-            </Typography.Text>
-          </Col>
-        </Row>
-        {liveNote && (
+    <div>
+      <Space size={8} wrap>
+        <Tag color={meta.color}>{meta.label}</Tag>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {strategy.holdings.length} 只
+        </Typography.Text>
+      </Space>
+      <Row gutter={8} style={{ marginTop: 8 }}>
+        <Col xs={24} sm={8}>
+          <Statistic
+            title={<Tooltip title={todayTip}><span>今日</span></Tooltip>}
+            value={fmtSignedPct(isCash ? 0 : strategy.day_return)}
+            valueStyle={{ color: returnColor(isCash ? 0 : strategy.day_return), fontSize: 20 }}
+          />
+        </Col>
+        <Col xs={24} sm={8}>
+          <Statistic
+            title={<Tooltip title={nodeTip}><span>本段</span></Tooltip>}
+            value={fmtSignedPct(isCash ? 0 : strategy.node_return)}
+            valueStyle={{ color: returnColor(isCash ? 0 : strategy.node_return), fontSize: 20 }}
+          />
+        </Col>
+        <Col xs={24} sm={8}>
+          <Statistic
+            title={<Tooltip title="本段收益的起算日：最近决策节点收盘。"><span>本段起点</span></Tooltip>}
+            value={strategy.segment_start ?? '—'}
+            valueStyle={{ fontSize: 15, fontWeight: 500 }}
+          />
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            {liveNote}
+            {segmentDaysText(strategy.segment_days)}
           </Typography.Text>
-        )}
-        <div style={{ width: '100%' }}>
+        </Col>
+      </Row>
+      {liveNote && (
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+          {liveNote}
+        </Typography.Text>
+      )}
+
+      {strategy.holdings.length > 0 ? (
+        <>
           {!compact && (
-            <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, marginBottom: 3 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>当前持仓</Typography.Text>
+            <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, marginTop: 10, marginBottom: 3 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>持仓</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>权重</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>今日涨跌</Typography.Text>
-              <Tooltip title="持仓权重 × 今日涨跌；各持仓贡献之和等于卡片上的今日收益。">
+              <Tooltip title="持仓权重 × 今日涨跌；各持仓贡献之和等于上方的今日收益。">
                 <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: 'right' }}>贡献</Typography.Text>
               </Tooltip>
               <Tooltip title="节点排名 → 今日排名；↑ 排名提升，↓ 排名下降。">
@@ -306,51 +256,40 @@ function StrategyCard({
               </Tooltip>
             </div>
           )}
-          {strategy.holdings.length > 0 ? (
-            strategy.holdings.map((holding) => (
-              <HoldingRow
-                key={holding.code}
-                holding={holding}
-                currentRank={ranks.get(holding.code)}
-                isDefense={isDefense}
-                color={meta.color}
-                compact={compact}
-              />
-            ))
-          ) : (
-            <div style={{ padding: '6px 0' }}>
-              <Tag color={isCash ? 'default' : 'orange'}>{isCash ? '现金 100%' : '切换中 / 暂无持仓'}</Tag>
-              {isCash && (
-                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                  今日 0.00% · 本段 0.00%
-                </Typography.Text>
-              )}
-            </div>
-          )}
+          {strategy.holdings.map((holding) => (
+            <HoldingRow
+              key={holding.code}
+              holding={holding}
+              currentRank={ranks.get(holding.code)}
+              isDefense={isDefense}
+              color={meta.color}
+              compact={compact}
+            />
+          ))}
+        </>
+      ) : (
+        <div style={{ padding: '8px 0' }}>
+          <Tag color={isCash ? 'default' : 'orange'}>{isCash ? '现金 100%' : '切换中 / 暂无持仓'}</Tag>
         </div>
-        {rankTotal > 0 && (
-          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            排名变动：
-            <span style={{ color: 'var(--pentad-blue)' }}>↑{rankUp}</span> ·{' '}
-            <span style={{ color: 'var(--pentad-orange)' }}>↓{rankDown}</span> · 持平{rankFlat}
-            {rankOut > 0 && (
-              <>
-                {' '}· <span style={{ color: 'var(--pentad-up)' }}>跌出{rankOut}</span>
-              </>
-            )}
-          </Typography.Text>
-        )}
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {reasonText(strategy, nextNode)}
+      )}
+
+      {rankTotal > 0 && (
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 6 }}>
+          排名变动：<span style={{ color: 'var(--pentad-blue)' }}>↑{rankUp}</span> ·{' '}
+          <span style={{ color: 'var(--pentad-orange)' }}>↓{rankDown}</span> · 持平{rankFlat}
+          {rankOut > 0 && (
+            <>
+              {' '}· <span style={{ color: 'var(--pentad-up)' }}>跌出{rankOut}</span>
+            </>
+          )}
         </Typography.Text>
-        {action && <Tag color={actionColor}>{action.label}</Tag>}
-      </Space>
-    </Card>
+      )}
+    </div>
   );
 }
 
-/** 今日两套策略状态卡：回答“今天赚亏多少、谁贡献的、排名怎么变、本段从哪天开始”。 */
-export default function StrategyCards({
+/** 当前持仓：只放账本持仓、收益和持仓贡献；操作/计划在上一张卡。 */
+export default function TodayHoldingsCard({
   overview,
   ranks,
   defenseRanks,
@@ -359,30 +298,48 @@ export default function StrategyCards({
   ranks?: Map<string, number | null>;
   defenseRanks?: Map<string, number | null>;
 }) {
-  // 今日页只保留两套可执行策略；年线限制仍保留在交易记录/对比页做历史基准。
-  const order: StrategyIdKey[] = ['core', 'defense'];
-  const defenseActive = overview.strategies.defense.state.state === 'defense';
   const screens = Grid.useBreakpoint();
   const compact = !screens.md;
-  const liveInfo: LiveInfo = {
+  const defenseActive = overview.strategies.defense.state.state === 'defense';
+  const pending = Boolean(
+    overview.strategies.core.plan?.pending || overview.strategies.defense.plan?.pending,
+  );
+  const liveInfo = {
     isTrading: Boolean(overview.is_trading),
     quoteAsOf: overview.quote_as_of ?? null,
     asOf: overview.as_of,
   };
+  const order: StrategyIdKey[] = ['core', 'defense'];
   return (
-    <Row gutter={[16, 16]}>
-      {order.map((id) => (
-        <Col xs={24} lg={12} key={id}>
-          <StrategyCard
-            id={id}
-            strategy={overview.strategies[id]}
-            nextNode={overview.next_node}
-            ranks={id === 'defense' && defenseActive ? (defenseRanks ?? ranks ?? new Map()) : (ranks ?? new Map())}
-            liveInfo={liveInfo}
-            compact={compact}
-          />
-        </Col>
-      ))}
-    </Row>
+    <Card
+      size="small"
+      title="当前持仓"
+      extra={
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          收益截至 {overview.as_of} · {overview.is_trading ? '盘中估算' : '收盘'}
+          {pending ? ' · 账本口径，节点目标见操作卡' : ''}
+        </Typography.Text>
+      }
+    >
+      <Row gutter={[20, 16]}>
+        {order.map((id) => (
+          <Col xs={24} lg={12} key={id}>
+            <HoldingsColumn
+              id={id}
+              strategy={overview.strategies[id]}
+              ranks={id === 'defense' && defenseActive ? (defenseRanks ?? ranks ?? new Map()) : (ranks ?? new Map())}
+              isDefense={id === 'defense' && defenseActive}
+              compact={compact}
+              liveInfo={liveInfo}
+              collapsed={
+                id === 'defense' &&
+                overview.strategies.defense.state.state === 'normal' &&
+                !overview.strategies.defense.plan?.pending
+              }
+            />
+          </Col>
+        ))}
+      </Row>
+    </Card>
   );
 }

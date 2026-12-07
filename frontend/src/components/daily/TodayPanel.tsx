@@ -8,7 +8,6 @@ import {
   useDailyLiveRanking,
   useDailyScreen,
   useLiveRefreshStatus,
-  useMacroLiveSummary,
   useDefenseBasket,
   useRefreshDailyLive,
   useStrategyOverview,
@@ -17,12 +16,9 @@ import { useQuotes } from '../../hooks/useQuotes';
 import { todayStr } from '../common/format';
 import CoreRankingCard, { type CoreHeldRank, type CoreRankRow } from './CoreRankingCard';
 import DefenseRankingCard from './DefenseRankingCard';
-import IntradayBreadthCard from './IntradayBreadthCard';
-import LiveStatusBar from './LiveStatusBar';
-import MacroBar from './MacroBar';
-import MarketTemperature from './MarketTemperature';
-import StrategyCards from './StrategyCards';
-import TodayActions from './TodayActions';
+import TodayDashboard from './TodayDashboard';
+import TodayHoldingsCard from './TodayHoldingsCard';
+import TodayOperationsCard from './TodayOperationsCard';
 
 interface HeldRef {
   coreRank: number | null;
@@ -68,7 +64,6 @@ export default function TodayPanel() {
   const screen = useDailyScreen(liveOn ? undefined : closeDate);
   const liveRanking = useDailyLiveRanking(liveOn);
   const coreNode = useDailyCore(liveOn ? undefined : closeDate);
-  const macroLive = useMacroLiveSummary(15000, liveOn);
   const defense = useDefenseBasket(liveOn ? 60_000 : undefined);
   const refresh = useRefreshDailyLive();
   const refreshStatus = useLiveRefreshStatus();
@@ -206,6 +201,8 @@ export default function TodayPanel() {
           nodePct,
           status,
           nodeRank: row.nodeRank ?? held?.coreRank ?? null,
+          currentRank: row.rank,
+          isHeld: Boolean(held),
           theme: row.theme,
           stage: row.stage,
           reasonText: row.reasonText,
@@ -240,6 +237,8 @@ export default function TodayPanel() {
             : null,
         status: held.action === 'buy' ? 'buy' : 'hold',
         nodeRank: held.coreRank,
+        currentRank: held.todayRank,
+        isHeld: true,
         theme: null,
         stage: '已跌出评分池',
         reasonText: '当前持仓不在当日可评分候选池；仍保留在账本中，下一节点按缓冲带规则处理。',
@@ -285,27 +284,21 @@ export default function TodayPanel() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <LiveStatusBar
+      <TodayDashboard
         overview={data}
         live={live.data}
         quoteAsOf={quoteAsOf}
         refreshedAt={refreshStatus.data?.refreshed_at ?? refresh.data?.refreshed_at ?? null}
         refreshing={refreshing}
         onRefresh={() => refresh.mutate()}
+        settled={latestSettled}
+        daysLoading={days.isLoading}
       />
-      <MacroBar overview={data} />
-      <IntradayBreadthCard />
-      <TodayActions overview={data} live={live.data} />
-      <StrategyCards
+      <TodayOperationsCard overview={data} live={live.data} />
+      <TodayHoldingsCard
         overview={data}
         ranks={rankByCode}
         defenseRanks={new Map((defense.data?.ranking ?? []).map((row) => [row.code, row.rank]))}
-      />
-      <MarketTemperature
-        point={liveOn ? macroLive.data : undefined}
-        settled={latestSettled}
-        live={liveOn}
-        loading={liveOn ? macroLive.isLoading || macroLive.isFetching : days.isLoading}
       />
 
       <Row gutter={[16, 16]}>
@@ -333,7 +326,8 @@ export default function TodayPanel() {
             currentState={data.strategies.defense.state.state}
             loading={defense.isLoading}
             error={defense.error}
-            nodeDate={data.strategies.defense.state.date}
+            nodeDate={data.strategies.defense.state.node_date ?? data.strategies.defense.state.date}
+            nextNode={data.next_node}
             entryDateByCode={defenseEntry}
           />
         </Col>

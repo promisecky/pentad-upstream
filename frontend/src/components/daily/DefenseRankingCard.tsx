@@ -1,12 +1,22 @@
-import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useMemo, useState } from 'react';
-import type { CoreFactor, DefenseBasket, DefenseCandidate, RealtimeQuote } from '../../api/types';
-import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import type { CoreFactor, DefenseBasket, DefenseCandidate, RealtimeQuote, StrategyEntityToday } from '../../api/types';
+import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
 import FactorDetailTable from './FactorDetailTable';
+import StrategyRankingCard, { type RankingHeldChip, type RankingRowBase } from './StrategyRankingCard';
 
-function shortName(name?: string | null, max = 10) {
+interface DefenseRankRow extends RankingRowBase {
+  candidate?: DefenseCandidate;
+  holding?: StrategyEntityToday['holdings'][number];
+  theme: string;
+  down_capture: number | null;
+  down_excess: number | null;
+  selected: boolean;
+  statusText: string;
+}
+
+function shortName(name?: string | null, max = 10): string {
   if (!name) return '';
   return name.length > max ? `${name.slice(0, max)}…` : name;
 }
@@ -15,32 +25,6 @@ function corrWithText(row: DefenseCandidate, names: Map<string, string | null>):
   if (!row.corr_with) return null;
   const name = names.get(row.corr_with);
   return `${row.corr_with}${name ? ` ${shortName(name)}` : ''}`;
-}
-
-function resultTag(row: DefenseCandidate, names: Map<string, string | null>) {
-  const withText = corrWithText(row, names);
-  if (row.selected) {
-    return (
-      <Space size={4} wrap>
-        <Tag color="green">入选</Tag>
-        {row.corr_with && (
-          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            与 {row.corr_with} {fmtNum(row.corr_max, 2)}
-          </Typography.Text>
-        )}
-      </Space>
-    );
-  }
-  if (row.status.startsWith('相关性')) {
-    return (
-      <Tooltip title={withText ? `与 ${withText} 相关 ${fmtNum(row.corr_max, 2)}；${row.status}` : row.status}>
-        <Tag color="orange">
-          {row.corr_with ?? '相关'} {fmtNum(row.corr_max, 2)}
-        </Tag>
-      </Tooltip>
-    );
-  }
-  return <Tag>{row.status}</Tag>;
 }
 
 function defenseFactors(row: DefenseCandidate): CoreFactor[] {
@@ -95,25 +79,35 @@ function defenseFactors(row: DefenseCandidate): CoreFactor[] {
   ];
 }
 
-function details(row: DefenseCandidate, names: Map<string, string | null>) {
-  const withText = corrWithText(row, names);
+function details(row: DefenseRankRow, names: Map<string, string | null>) {
+  const candidate = row.candidate;
+  if (!candidate) {
+    return (
+      <Space direction="vertical" size={6} style={{ width: '100%' }}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          当前持仓不在最新防御候选池；保留历史持仓，按账本执行，不参与本次排名。
+        </Typography.Text>
+      </Space>
+    );
+  }
+  const withText = corrWithText(candidate, names);
   return (
     <Space direction="vertical" size={6} style={{ width: '100%' }}>
       <Space size={20} wrap style={{ fontSize: 12 }}>
-        <span>主题：{row.theme}</span>
-        <span>最大相关：{withText ? `${withText} ${fmtNum(row.corr_max, 2)}` : '—'}</span>
-        <span>最新成交额：{fmtNum(row.amount_yi, 2)} 亿</span>
-        <span>状态：{row.status}</span>
+        <span>主题：{candidate.theme}</span>
+        <span>最大相关：{withText ? `${withText} ${fmtNum(candidate.corr_max, 2)}` : '—'}</span>
+        <span>最新成交额：{fmtNum(candidate.amount_yi, 2)} 亿</span>
+        <span>状态：{candidate.status}</span>
       </Space>
       <FactorDetailTable
-        factors={defenseFactors(row)}
+        factors={defenseFactors(candidate)}
         formula="防御分 = 五项截面分均值；截面分越高越好，和原始策略分不是同一口径。"
       />
     </Space>
   );
 }
 
-/** 防御策略全量排名：硬底线后的候选全部可搜索/分页；盘中价格实时，指标按日频数据。 */
+/** 策略+防御排名：与原始策略共用标题/搜索/当前持仓/下一节点预览/表格列顺序，保留防御因子列。 */
 export default function DefenseRankingCard({
   data,
   quotes,
@@ -122,78 +116,146 @@ export default function DefenseRankingCard({
   loading,
   error,
   nodeDate,
+  nextNode,
   entryDateByCode,
 }: {
   data?: DefenseBasket;
   quotes?: Record<string, RealtimeQuote>;
-  currentHoldings?: Array<{ code: string; name: string | null; weight: number }>;
+  currentHoldings?: StrategyEntityToday['holdings'];
   currentState?: 'normal' | 'cash' | 'defense' | null;
   loading: boolean;
   error: unknown;
   nodeDate?: string | null;
+  nextNode?: string | null;
   entryDateByCode: Map<string, string | null>;
 }) {
-  const [keyword, setKeyword] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const filtered = useMemo(() => {
-    const rows = data?.ranking ?? [];
-    const text = keyword.trim().toLowerCase();
-    if (!text) return rows;
-    return rows.filter((row) => `${row.code} ${row.name ?? ''} ${row.theme}`.toLowerCase().includes(text));
-  }, [data, keyword]);
-  const pctOf = (row: DefenseCandidate) => quotes?.[row.code]?.pct ?? row.last_pct ?? null;
-  const comparePct = (a: DefenseCandidate, b: DefenseCandidate) => {
-    const av = pctOf(a);
-    const bv = pctOf(b);
-    if (av == null && bv == null) return 0;
-    if (av == null) return -1;
-    if (bv == null) return 1;
-    return av - bv;
-  };
+  const ranking = data?.ranking ?? [];
   const currentEquity = (currentHoldings ?? []).filter((row) => row.code !== '511010');
-  const currentCodes = new Set(currentEquity.map((row) => row.code));
-  const selectedCodes = new Set((data?.ranking ?? []).filter((row) => row.selected).map((row) => row.code));
-  const previewIn = (data?.ranking ?? []).filter((row) => row.selected && !currentCodes.has(row.code));
-  const previewOut = currentEquity.filter((row) => !selectedCodes.has(row.code));
-  const rankByCode = new Map((data?.ranking ?? []).map((row) => [row.code, row.rank]));
-  const nameByCode = useMemo(() => {
-    const map = new Map<string, string | null>();
-    for (const row of data?.ranking ?? []) map.set(row.code, row.name);
-    for (const pick of data?.picks ?? []) map.set(pick.code, pick.name);
-    return map;
-  }, [data]);
+  const holdingByCode = new Map(currentEquity.map((row) => [row.code, row]));
+  const rankByCode = new Map(ranking.map((row) => [row.code, row.rank]));
+  const nameByCode = new Map<string, string | null>();
+  for (const row of ranking) nameByCode.set(row.code, row.name);
+  for (const pick of data?.picks ?? []) nameByCode.set(pick.code, pick.name);
+  for (const holding of currentEquity) nameByCode.set(holding.code, holding.name);
 
-  if (error) {
-    return <Alert type="error" showIcon message="防御策略排名加载失败" description={String(error)} />;
+  const defenseActive = currentState === 'defense';
+  const selectedCodes = new Set(ranking.filter((row) => row.selected).map((row) => row.code));
+  const currentCodes = new Set(currentEquity.map((row) => row.code));
+  const previewIn = ranking.filter((row) => row.selected && !currentCodes.has(row.code));
+  const previewOut = currentEquity.filter((row) => !selectedCodes.has(row.code));
+
+  const rows: DefenseRankRow[] = ranking.map((candidate) => {
+    const holding = holdingByCode.get(candidate.code);
+    const pct = quotes?.[candidate.code]?.pct ?? candidate.last_pct ?? holding?.day_return ?? null;
+    return {
+      rank: candidate.rank,
+      code: candidate.code,
+      name: candidate.name,
+      score: candidate.score,
+      pct,
+      status: candidate.selected ? 'selected' : 'candidate',
+      nodeRank: defenseActive && holding ? (holding.node_rank ?? null) : null,
+      currentRank: candidate.rank,
+      isHeld: Boolean(holding),
+      theme: candidate.theme,
+      candidate,
+      holding,
+      down_capture: candidate.down_capture,
+      down_excess: candidate.down_excess,
+      selected: candidate.selected,
+      statusText: candidate.status,
+    };
+  });
+
+  for (const holding of currentEquity) {
+    if (rankByCode.has(holding.code)) continue;
+    rows.push({
+      rank: null,
+      code: holding.code,
+      name: holding.name,
+      score: holding.score ?? null,
+      pct: quotes?.[holding.code]?.pct ?? holding.day_return ?? null,
+      status: 'held',
+      nodeRank: defenseActive ? (holding.node_rank ?? null) : null,
+      currentRank: null,
+      isHeld: true,
+      theme: '—',
+      holding,
+      down_capture: holding.down_capture ?? null,
+      down_excess: holding.down_excess ?? null,
+      selected: false,
+      statusText: '当前持仓不在最新候选池',
+    });
+  }
+  rows.sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
+
+  const renderStatus = (row: DefenseRankRow) => {
+    if (row.selected) {
+      return <Tag color={currentState === 'defense' ? 'green' : 'default'}>{currentState === 'defense' ? '入选' : '候选入选'}</Tag>;
+    }
+    if (row.isHeld) {
+      return (
+        <Tooltip title={row.statusText}>
+          <Tag color="orange">当前持仓</Tag>
+        </Tooltip>
+      );
+    }
+    if (row.candidate && row.candidate.status && row.candidate.status !== '入选') {
+      return (
+        <Tooltip title={row.statusText}>
+          <Tag>{row.candidate.corr_with ? `跳过 ${row.candidate.corr_with}` : '候选'}</Tag>
+        </Tooltip>
+      );
+    }
+    return <Tag>候选</Tag>;
+  };
+
+  const rankTone = (row: DefenseRankRow) => {
+    if (row.selected) return 'green';
+    if (row.isHeld) return 'orange';
+    return row.rank == null ? 'default' : 'blue';
+  };
+
+  const heldChips: RankingHeldChip[] = currentEquity.map((holding) => ({
+    code: holding.code,
+    name: holding.name,
+    rank: rankByCode.get(holding.code) ?? null,
+    nodeRank: defenseActive ? (holding.node_rank ?? null) : null,
+    weight: holding.weight,
+    tone: selectedCodes.has(holding.code) ? 'green' : 'orange',
+  }));
+  if (data?.treasury) {
+    heldChips.push({
+      code: data.treasury.code,
+      name: data.treasury.name,
+      rank: null,
+      weight: data.treasury.weight,
+      tone: 'orange',
+      searchable: false,
+    });
   }
 
-  const columns: ColumnsType<DefenseCandidate> = [
-    {
-      title: '排名',
-      width: 64,
-      render: (_, row) => <Tag color={row.selected ? 'green' : 'blue'}>{row.rank}</Tag>,
-    },
-    { title: '代码', dataIndex: 'code', width: 78 },
-    {
-      title: '名称',
-      dataIndex: 'name',
-      width: 130,
-      render: (name: string | null | undefined, row: DefenseCandidate) => name ?? row.code,
-    },
-    { title: '防御分', dataIndex: 'score', width: 76, align: 'right', render: (v: number) => fmtNum(v, 3) },
-    {
-      title: '今日涨跌',
-      key: 'pct',
-      width: 96,
-      align: 'right',
-      sorter: comparePct,
-      sortDirections: ['descend', 'ascend'],
-      render: (_, row) => {
-        const pct = pctOf(row);
-        return <span style={{ color: returnColor(pct) }}>{fmtSignedPct(pct)}</span>;
-      },
-    },
+  const preview =
+    currentState !== 'defense'
+      ? {
+          buy: [],
+          sell: [],
+          note: data?.risk
+            ? '风险成立：收盘确认后次日买入防御篮子，盘中不调仓。'
+            : '风险未成立，继续沿用原始策略；下一节点复核。',
+        }
+      : !data?.risk
+        ? { buy: [], sell: [], note: '风险已解除，下一节点恢复原始策略。' }
+        : {
+            buy: previewIn.map((row) => ({
+              code: row.code,
+              name: row.name,
+              extra: row.rank != null ? `#${row.rank}` : null,
+            })),
+            sell: previewOut.map((row) => ({ code: row.code, name: row.name })),
+          };
+
+  const extraColumns: ColumnsType<DefenseRankRow> = [
     {
       title: (
         <Tooltip title="下跌捕获 < 1 表示跌得比沪深300少；越小越抗跌。">
@@ -201,9 +263,9 @@ export default function DefenseRankingCard({
         </Tooltip>
       ),
       dataIndex: 'down_capture',
-      width: 78,
+      width: 84,
       align: 'right',
-      render: (v: number) => fmtNum(v, 3),
+      render: (value: number | null) => (value == null ? '—' : fmtNum(value, 3)),
     },
     {
       title: (
@@ -212,193 +274,50 @@ export default function DefenseRankingCard({
         </Tooltip>
       ),
       dataIndex: 'down_excess',
-      width: 78,
+      width: 84,
       align: 'right',
-      render: (v: number) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
-    },
-    {
-      title: (
-        <Tooltip title="入选结果，以及和谁的相关性触发了跳过。">
-          <span>结果 / 相关</span>
-        </Tooltip>
+      render: (value: number | null) => (
+        <span style={{ color: returnColor(value) }}>{value == null ? '—' : fmtSignedPct(value)}</span>
       ),
-      width: 150,
-      render: (_, row) => resultTag(row, nameByCode),
     },
   ];
 
   return (
-    <Card
-      size="small"
-      title={
-        <Space size={8} wrap>
-          <span>防御策略排名</span>
-          <Tag color={data?.risk ? 'orange' : 'default'}>{data?.risk ? '防御中' : '未触发'}</Tag>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            全量候选
-          </Typography.Text>
-        </Space>
+    <StrategyRankingCard<DefenseRankRow>
+      title="策略+防御排名"
+      tags={
+        <Tag color={currentState === 'defense' ? 'orange' : 'default'}>
+          {currentState === 'defense' ? '防御中' : currentState === 'cash' ? '空仓' : '正常'}
+        </Tag>
       }
-      extra={
-        <Space size={8} wrap>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {data?.as_of ? `指标 ${data.as_of}` : '—'} · 候选 {data?.candidate_count ?? '—'} · 相关上限{' '}
-            {data?.corr_cap ?? '—'} · 流动性门槛{' '}
-            {data?.liquidity_cutoff_yi != null ? `${fmtNum(data.liquidity_cutoff_yi, 3)} 亿` : '—'}
-          </Typography.Text>
+      meta={`数据日 ${data?.as_of ?? '—'} · 节点 ${nodeDate ?? '—'} · 下次 ${nextNode ?? '—'}`}
+      rows={rows}
+      totalLabel="候选池"
+      scoreLabel="防御分"
+      rankTone={rankTone}
+      renderStatus={renderStatus}
+      extraColumns={extraColumns}
+      held={currentState === 'defense' ? heldChips : []}
+      heldEmpty={currentState === 'cash' ? '当前空仓' : '当前正常，未持有防御篮子'}
+      preview={preview}
+      loading={loading}
+      error={error}
+      errorTitle="防御策略排名加载失败"
+      emptyText="暂无防御候选"
+      rowClassName={(row) => (row.selected || row.isHeld ? 'daily-row-active' : '')}
+      expandedRowRender={(row) => (
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          {details(row, nameByCode)}
+          <ExpandedKline
+            code={row.code}
+            nodeDate={nodeDate}
+            entryDate={entryDateByCode.get(row.code) ?? undefined}
+          />
         </Space>
-      }
-    >
-      <Space size={6} wrap style={{ marginBottom: 8 }}>
-        <Input.Search
-          allowClear
-          size="small"
-          value={keyword}
-          placeholder="搜索代码/名称/主题"
-          style={{ width: 240 }}
-          onSearch={(value) => {
-            setKeyword(value);
-            setPage(1);
-          }}
-          onChange={(event) => {
-            setKeyword(event.target.value);
-            setPage(1);
-          }}
-        />
-        {keyword && (
-          <Button
-            size="small"
-            onClick={() => {
-              setKeyword('');
-              setPage(1);
-            }}
-          >
-            清除筛选
-          </Button>
-        )}
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {keyword ? `已按“${keyword}”筛选` : '支持全量搜索'}
-        </Typography.Text>
-      </Space>
-      <Space direction="vertical" size={4} style={{ width: '100%', marginBottom: 8 }}>
-        <Space size={[4, 4]} wrap>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>本节点入选</Typography.Text>
-          {(data?.picks ?? []).length > 0 ? (
-            data!.picks.map((pick) => {
-              const rank = rankByCode.get(pick.code);
-              return (
-                <Tag key={`selected-${pick.code}`} color="green">
-                  {pick.code} {shortName(pick.name)} #{rank ?? '—'} · 分 {fmtNum(pick.score, 3)}
-                </Tag>
-              );
-            })
-          ) : (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>—</Typography.Text>
-          )}
-        </Space>
-        <Space size={[4, 4]} wrap>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前防御持仓</Typography.Text>
-          {currentState === 'defense' && currentEquity.length > 0 ? (
-            currentEquity.map((row) => {
-              const rank = rankByCode.get(row.code);
-              return (
-                <Tag key={row.code} color={selectedCodes.has(row.code) ? 'green' : 'orange'}>
-                  {row.code} {shortName(row.name)} {fmtPct(row.weight, 0)}
-                  {rank != null ? ` · #${rank}` : ''}
-                </Tag>
-              );
-            })
-          ) : (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {currentState === 'defense' ? '切换中 / 暂无权益' : '当前正常，未持有防御篮子'}
-            </Typography.Text>
-          )}
-          {currentState === 'defense' && <Tag color="orange">国债 60%</Tag>}
-        </Space>
-        <Space size={[4, 4]} wrap>
-          <Tooltip title="只按最新排名预览；防御触发后锁到下一节点，盘中不调仓。">
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>下一节点预览</Typography.Text>
-          </Tooltip>
-          {currentState !== 'defense' ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {data?.risk ? '风险成立：收盘确认后次日买入下方 top3 + 国债。' : '风险未成立，继续沿用原始策略。'}
-            </Typography.Text>
-          ) : !data?.risk ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>风险已解除，下一节点恢复原始策略。</Typography.Text>
-          ) : previewIn.length === 0 && previewOut.length === 0 ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前防御持仓与候选一致，下一节点预计不变。</Typography.Text>
-          ) : (
-            <>
-              {previewIn.length > 0 && (
-                <span style={{ fontSize: 12 }}>
-                  调入：
-                  {previewIn.map((row) => (
-                    <Tag key={row.code} color="red" style={{ marginInlineStart: 4 }}>
-                      {row.code} {shortName(row.name)}
-                    </Tag>
-                  ))}
-                </span>
-              )}
-              {previewOut.length > 0 && (
-                <span style={{ fontSize: 12 }}>
-                  调出：
-                  {previewOut.map((row) => (
-                    <Tag key={row.code} color="green" style={{ marginInlineStart: 4 }}>
-                      {row.code} {shortName(row.name)}
-                    </Tag>
-                  ))}
-                </span>
-              )}
-            </>
-          )}
-        </Space>
-      </Space>
-      <Table<DefenseCandidate>
-        size="small"
-        rowKey="code"
-        loading={loading}
-        columns={columns}
-        dataSource={filtered}
-        pagination={{
-          current: page,
-          pageSize,
-          showSizeChanger: true,
-          pageSizeOptions: ['20', '50', '100'],
-          showTotal: (total) => `共 ${total} 只`,
-          onChange: (nextPage, nextSize) => {
-            setPage(nextPage);
-            setPageSize(nextSize);
-          },
-        }}
-        scroll={{ x: 760 }}
-        onChange={(_pagination, _filters, _sorter, extra) => {
-          if (extra.action === 'sort') setPage(1);
-        }}
-        locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无防御候选' }}
-        rowClassName={(row) => (row.selected ? 'daily-row-active' : '')}
-        onRow={() => ({ style: { cursor: 'pointer' } })}
-        expandable={{
-          expandedRowRender: (row) => {
-            const held = entryDateByCode.has(row.code);
-            return (
-              <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                {details(row, nameByCode)}
-                <ExpandedKline
-                  code={row.code}
-                  nodeDate={held ? nodeDate : (data?.as_of ?? nodeDate)}
-                  entryDate={entryDateByCode.get(row.code) ?? data?.as_of ?? nodeDate}
-                />
-              </Space>
-            );
-          },
-          rowExpandable: () => true,
-          expandRowByClick: true,
-        }}
-      />
-      <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-        硬底线后按防御分排序；与已选正相关 &gt; {data?.corr_cap ?? 0.8} 的候选跳过，最多 top3，入选行可能排在后面。
-        防御分看下跌捕获/Beta/波动/回撤，和原始策略分不是同一口径；指标按日频数据，盘中价格实时。
-      </Typography.Text>
-    </Card>
+      )}
+      footer={`硬底线后按防御分排序；相关上限 ${data?.corr_cap ?? 0.8}，流动性门槛 ${
+        data?.liquidity_cutoff_yi != null ? `${fmtNum(data.liquidity_cutoff_yi, 3)} 亿` : '—'
+      }；与已选正相关 > ${data?.corr_cap ?? 0.8} 的候选跳过，最多 top3。防御分看下跌捕获/Beta/波动/回撤，和原始策略分不是同一口径；排名变化只在防御 active 时显示。`}
+    />
   );
 }

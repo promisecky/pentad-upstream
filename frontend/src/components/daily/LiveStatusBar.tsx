@@ -31,6 +31,7 @@ export default function LiveStatusBar({
   refreshedAt,
   refreshing,
   onRefresh,
+  embedded = false,
 }: {
   overview: StrategyOverview;
   live?: DailyLive;
@@ -38,6 +39,7 @@ export default function LiveStatusBar({
   refreshedAt?: string | null;
   refreshing: boolean;
   onRefresh: () => void;
+  embedded?: boolean;
 }) {
   const liveOn = Boolean(live?.live);
   const statusText = liveOn ? '盘中实时' : live?.reason ?? (live?.is_trading ? '交易中' : '非交易时段');
@@ -48,38 +50,37 @@ export default function LiveStatusBar({
       : `数据日 ${overview.as_of ?? '—'}`;
   const rebalance = liveOn ? (live?.rebalance ? '今日换仓节点' : '今日非换仓日') : null;
 
-  return (
-    <Card size="small">
-      <Row gutter={[16, 8]} align="middle">
-        <Col xs={24} md={7}>
-          <Clock />
-        </Col>
-        <Col xs={24} md={10}>
-          <Space size={8} wrap>
-            <Badge status={liveOn ? 'processing' : 'default'} text={<Typography.Text strong>{statusText}</Typography.Text>} />
-            {rebalance && <Tag color={live?.rebalance ? 'gold' : 'default'}>{rebalance}</Tag>}
-            <Typography.Text type="secondary">{dataText}</Typography.Text>
-            {quoteAsOf && <Typography.Text type="secondary">行情快照 {quoteAsOf}</Typography.Text>}
-          </Space>
-          <div style={{ marginTop: 4 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              最近节点 {overview.latest_node ?? '—'} · 下一节点 {overview.next_node ?? '—'}
+  const content = (
+    <Row gutter={[16, 8]} align="middle">
+      <Col xs={24} md={7}>
+        <Clock />
+      </Col>
+      <Col xs={24} md={10}>
+        <Space size={8} wrap>
+          <Badge status={liveOn ? 'processing' : 'default'} text={<Typography.Text strong>{statusText}</Typography.Text>} />
+          {rebalance && <Tag color={live?.rebalance ? 'gold' : 'default'}>{rebalance}</Tag>}
+          <Typography.Text type="secondary">{dataText}</Typography.Text>
+          {quoteAsOf && <Typography.Text type="secondary">行情快照 {quoteAsOf}</Typography.Text>}
+        </Space>
+        <div style={{ marginTop: 4 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            最近节点 {overview.latest_node ?? '—'} · 下一节点 {overview.next_node ?? '—'}
+          </Typography.Text>
+        </div>
+      </Col>
+      <Col xs={24} md={7} style={{ textAlign: 'right' }}>
+        <Space size={8}>
+          {refreshedAt && (
+            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+              上次刷新 {refreshedAt.slice(11, 19)}
             </Typography.Text>
-          </div>
-        </Col>
-        <Col xs={24} md={7} style={{ textAlign: 'right' }}>
-          <Space size={8}>
-            {refreshedAt && (
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                上次刷新 {refreshedAt.slice(11, 19)}
-              </Typography.Text>
-            )}
-            <Button size="small" loading={refreshing} onClick={onRefresh}>
-              刷新行情
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-    </Card>
+          )}
+          <Button size="small" loading={refreshing} onClick={onRefresh}>
+            刷新行情
+          </Button>
+        </Space>
+      </Col>
+    </Row>
   );
+  return embedded ? content : <Card size="small">{content}</Card>;
 }

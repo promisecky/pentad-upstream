@@ -1,21 +1,14 @@
-import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useMemo, useState } from 'react';
 import type { CoreFactor } from '../../api/types';
-import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
+import { fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
 import FactorDetailTable from './FactorDetailTable';
+import StrategyRankingCard, { type RankingHeldChip, type RankingRowBase } from './StrategyRankingCard';
 
-export interface CoreRankRow {
-  rank: number | null;
-  code: string;
-  name: string | null;
-  score: number | null;
-  pct: number | null;
+export interface CoreRankRow extends RankingRowBase {
   nodePct: number | null;
   status: 'hold' | 'buy' | 'target' | 'none';
-  nodeRank: number | null;
-  theme?: string | null;
   stage?: string | null;
   reasonText?: string | null;
   /** 六因子原始值/截面分/权重/贡献；收盘快照和实时排名都带。 */
@@ -31,29 +24,11 @@ export interface CoreHeldRank {
   status: 'hold' | 'buy';
 }
 
-function shortName(name?: string | null, max = 10) {
-  if (!name) return '';
-  return name.length > max ? `${name.slice(0, max)}…` : name;
-}
-
 function statusTag(row: CoreRankRow) {
   if (row.status === 'hold') return <Tag color="blue">持有</Tag>;
   if (row.status === 'buy') return <Tag color="red">新买入</Tag>;
   if (row.status === 'target') return <Tag color="orange">目标买入</Tag>;
   return <Typography.Text type="secondary" style={{ fontSize: 12 }}>未持有</Typography.Text>;
-}
-
-function rankTag(rank: number | null, holdTop: number, bufferRank: number, held: boolean) {
-  if (rank == null) return <Tag>—</Tag>;
-  const color = held && rank > bufferRank ? 'red' : rank <= holdTop ? 'gold' : 'blue';
-  return <Tag color={color}>{rank}</Tag>;
-}
-
-function comparePct(a: CoreRankRow, b: CoreRankRow): number {
-  if (a.pct == null && b.pct == null) return 0;
-  if (a.pct == null) return -1;
-  if (b.pct == null) return 1;
-  return a.pct - b.pct;
 }
 
 function FactorDetail({ row }: { row: CoreRankRow }) {
@@ -98,228 +73,87 @@ export default function CoreRankingCard({
   error: unknown;
   entryDateByCode: Map<string, string | null>;
 }) {
-  const [keyword, setKeyword] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
   const sortedHeld = [...held].sort((a, b) => (a.todayRank ?? 9999) - (b.todayRank ?? 9999));
-  const filtered = useMemo(() => {
-    const text = keyword.trim().toLowerCase();
-    if (!text) return rows;
-    return rows.filter((row) => `${row.code} ${row.name ?? ''} ${row.theme ?? ''}`.toLowerCase().includes(text));
-  }, [rows, keyword]);
-  // 只做“按最新排名的下一节点预览”，不改变策略状态；排名变化后预览一起变。
   const heldCodes = new Set(held.map((row) => row.code));
   const previewKeep = held.filter((row) => row.todayRank != null && row.todayRank <= bufferRank);
   const previewSell = held.filter((row) => row.todayRank == null || row.todayRank > bufferRank);
   const previewBuy = rows
     .filter((row) => row.rank != null && !heldCodes.has(row.code))
     .slice(0, Math.max(0, holdTop - previewKeep.length));
-
-  const columns: ColumnsType<CoreRankRow> = [
+  const rankTone = (row: CoreRankRow) => {
+    if (row.rank == null) return 'default';
+    if (row.isHeld && row.rank > bufferRank) return 'red';
+    if (row.rank <= holdTop) return 'gold';
+    return 'blue';
+  };
+  const heldTone = (row: CoreHeldRank) => {
+    if (row.todayRank == null || row.todayRank > bufferRank) return 'red';
+    return row.todayRank <= holdTop ? 'gold' : 'blue';
+  };
+  const heldChips: RankingHeldChip[] = sortedHeld.map((row) => ({
+    code: row.code,
+    name: row.name,
+    rank: row.todayRank,
+    nodeRank: row.nodeRank,
+    tone: heldTone(row),
+  }));
+  const extraColumns: ColumnsType<CoreRankRow> = [
     {
-      title: '排名',
-      width: 64,
-      render: (_, row) => rankTag(row.rank, holdTop, bufferRank, row.status !== 'none'),
-    },
-    { title: '代码', dataIndex: 'code', width: 78 },
-    {
-      title: '名称',
-      dataIndex: 'name',
-      width: 130,
-      render: (name: string | null | undefined, row: CoreRankRow) => name ?? row.code,
-    },
-    { title: '策略分', dataIndex: 'score', width: 76, align: 'right', render: (v: number | null) => fmtNum(v, 3) },
-    {
-      title: '今日涨跌',
-      dataIndex: 'pct',
-      width: 96,
-      align: 'right',
-      sorter: comparePct,
-      sortDirections: ['descend', 'ascend'],
-      render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
-    },
-    {
-      title: (
-        <Tooltip title="节点日收盘 → 现价；未持有=若节点买入至今">
-          <span>节点涨跌</span>
-        </Tooltip>
-      ),
+      title: '节点涨跌',
       dataIndex: 'nodePct',
       width: 88,
       align: 'right',
-      render: (v: number | null) => <span style={{ color: returnColor(v) }}>{fmtSignedPct(v)}</span>,
-    },
-    { title: '状态', width: 88, render: (_, row) => statusTag(row) },
-    {
-      title: '排名变化',
-      width: 108,
-      render: (_, row) => {
-        if (row.nodeRank == null) return <Typography.Text type="secondary">—</Typography.Text>;
-        return (
-          <Space size={4}>
-            <Tag color="default">{row.nodeRank}</Tag>
-            <Typography.Text type="secondary">→</Typography.Text>
-            {rankTag(row.rank, holdTop, bufferRank, row.status !== 'none')}
-          </Space>
-        );
-      },
+      render: (value: number | null) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
     },
   ];
 
-  if (error) {
-    return <Alert type="error" showIcon message="原始策略排名加载失败" description={String(error)} />;
-  }
-
   return (
-    <Card
-      size="small"
-      title={
-        <Space size={8} wrap>
-          <span>原始策略排名</span>
-          <Tag color={mode === 'live' ? 'processing' : 'default'}>
-            {mode === 'live' ? '盘中实时' : '收盘快照'}
-          </Tag>
-          {rebalance != null && <Tag color={rebalance ? 'gold' : 'default'}>{rebalance ? '今日换仓节点' : '今日非换仓日'}</Tag>}
-        </Space>
+    <StrategyRankingCard<CoreRankRow>
+      title="原始策略排名"
+      tags={
+        <Tag color={mode === 'live' ? 'processing' : 'default'}>
+          {mode === 'live' ? '盘中实时' : '收盘快照'}
+        </Tag>
       }
-      extra={
-        <Space size={8} wrap>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {asOf ? `${mode === 'live' ? '行情' : '收盘'} ${asOf}` : '—'} · 节点 {nodeDate ?? '—'} · 下次 {nextNode ?? '—'}
-          </Typography.Text>
+      meta={`数据日 ${asOf ?? '—'} · 节点 ${nodeDate ?? '—'} · 下次 ${nextNode ?? '—'}`}
+      rows={rows}
+      totalLabel="评分池"
+      scoreLabel="策略分"
+      rankTone={rankTone}
+      renderStatus={(row) => statusTag(row)}
+      extraColumns={extraColumns}
+      held={heldChips}
+      heldEmpty="当前空仓"
+      preview={{
+        buy: previewBuy.map((row) => ({
+          code: row.code,
+          name: row.name,
+          extra: row.rank != null ? `#${row.rank}` : null,
+        })),
+        sell: previewSell.map((row) => ({
+          code: row.code,
+          name: row.name,
+          extra: row.todayRank == null ? '掉出排名' : `#${row.todayRank}`,
+        })),
+      }}
+      loading={loading}
+      error={error}
+      errorTitle="原始策略排名加载失败"
+      emptyText="暂无排名数据"
+      rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
+      expandedRowRender={(row) => (
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <FactorDetail row={row} />
+          <ExpandedKline
+            code={row.code}
+            nodeDate={nodeDate}
+            entryDate={entryDateByCode.get(row.code) ?? undefined}
+          />
         </Space>
-      }
-    >
-      <Space size={6} wrap style={{ marginBottom: 8 }}>
-        <Input.Search
-          allowClear
-          size="small"
-          value={keyword}
-          placeholder="搜索代码/名称/主题"
-          style={{ width: 240 }}
-          onSearch={(value) => {
-            setKeyword(value);
-            setPage(1);
-          }}
-          onChange={(event) => {
-            setKeyword(event.target.value);
-            setPage(1);
-          }}
-        />
-        {keyword && (
-          <Button
-            size="small"
-            onClick={() => {
-              setKeyword('');
-              setPage(1);
-            }}
-          >
-            清除筛选
-          </Button>
-        )}
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {keyword ? `已按“${keyword}”筛选` : '支持全量搜索'}
-        </Typography.Text>
-      </Space>
-      <Space size={[6, 6]} wrap style={{ marginBottom: 8 }}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>持仓排名</Typography.Text>
-        {sortedHeld.length > 0 ? (
-          sortedHeld.map((row) => {
-            const rank = row.todayRank;
-            const color = rank == null || rank > bufferRank ? 'red' : rank <= holdTop ? 'gold' : 'blue';
-            return (
-              <Tooltip key={row.code} title={`节点 ${row.nodeRank ?? '—'} → 今日 ${rank ?? '掉出候选池'}；点击搜索`}>
-                <Tag
-                  color={color}
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    setKeyword(row.code);
-                    setPage(1);
-                  }}
-                >
-                  {row.code} {shortName(row.name)} {rank ?? '—'}
-                </Tag>
-              </Tooltip>
-            );
-          })
-        ) : (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前空仓</Typography.Text>
-        )}
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          全量 {rows.length} 只 · 当前筛选 {filtered.length} 只
-        </Typography.Text>
-      </Space>
-      <Space size={[6, 6]} wrap style={{ marginBottom: 8 }}>
-        <Tooltip title="按最新排名套用 top5 + 缓冲带 15 的规则；只在下一节点执行，盘中不调仓。">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>下一节点预览</Typography.Text>
-        </Tooltip>
-        {previewBuy.length > 0 && (
-          <span style={{ fontSize: 12 }}>
-            买入：
-            {previewBuy.map((row) => (
-              <Tag key={row.code} color="red" style={{ marginInlineStart: 4 }}>
-                {row.code} {shortName(row.name)} #{row.rank}
-              </Tag>
-            ))}
-          </span>
-        )}
-        {previewSell.length > 0 && (
-          <span style={{ fontSize: 12 }}>
-            卖出：
-            {previewSell.map((row) => (
-              <Tag key={row.code} color="green" style={{ marginInlineStart: 4 }}>
-                {row.code} {shortName(row.name)} {row.todayRank == null ? '掉出排名' : `#${row.todayRank}`}
-              </Tag>
-            ))}
-          </span>
-        )}
-        {previewBuy.length === 0 && previewSell.length === 0 && (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>当前持仓均在缓冲带内，下一节点预计不变。</Typography.Text>
-        )}
-      </Space>
-      <Table<CoreRankRow>
-        size="small"
-        rowKey="code"
-        loading={loading}
-        columns={columns}
-        dataSource={filtered}
-        pagination={{
-          current: page,
-          pageSize,
-          showSizeChanger: true,
-          pageSizeOptions: ['20', '50', '100'],
-          showTotal: (total) => `共 ${total} 只`,
-          onChange: (nextPage, nextSize) => {
-            setPage(nextPage);
-            setPageSize(nextSize);
-          },
-        }}
-        scroll={{ x: 760 }}
-        onChange={(_pagination, _filters, _sorter, extra) => {
-          if (extra.action === 'sort') setPage(1);
-        }}
-        locale={{ emptyText: keyword ? '没有匹配的 ETF' : '暂无排名数据' }}
-        rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
-        onRow={() => ({ style: { cursor: 'pointer' } })}
-        expandable={{
-          expandedRowRender: (row) => (
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <FactorDetail row={row} />
-              <ExpandedKline
-                code={row.code}
-                nodeDate={nodeDate}
-                entryDate={entryDateByCode.get(row.code) ?? nodeDate}
-              />
-            </Space>
-          ),
-          rowExpandable: () => true,
-          expandRowByClick: true,
-        }}
-      />
-      <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-        前 {holdTop} 名是新买入区；已持有排名 ≤ {bufferRank} 继续持有，跌出 {bufferRank} 下次节点卖出。
-        持有行已并入全量列表；展开行可看六因子与贡献。
-      </Typography.Text>
-    </Card>
+      )}
+      footer={`前 ${holdTop} 名是新买入区；已持有排名 ≤ ${bufferRank} 继续持有，跌出 ${bufferRank} 下次节点卖出。排名变化只对当前持仓显示。${
+        rebalance == null ? '' : rebalance ? '今日为换仓节点。' : '今日非换仓日。'
+      }`}
+    />
   );
 }

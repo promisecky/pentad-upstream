@@ -487,7 +487,11 @@ export function buildRegimeOption(history: MacroHistoryPoint[], compact = false)
 }
 
 /** 今日盘中 breadth60：左轴自动缩放看波动，右轴同时展示上涨占比。 */
-export function buildIntradayBreadthOption(points: MacroIntradayPoint[], threshold = 0.3): EChartsOption {
+export function buildIntradayBreadthOption(
+  points: MacroIntradayPoint[],
+  threshold = 0.3,
+  compact = false,
+): EChartsOption {
   const times = points.map((point) => point.time);
   const values = points.map((point) => (point.breadth60 == null ? null : Number((point.breadth60 * 100).toFixed(2))));
   const upRatios = points.map((point) => {
@@ -505,12 +509,14 @@ export function buildIntradayBreadthOption(points: MacroIntradayPoint[], thresho
   const thresholdVisible = thresholdPct >= yMin && thresholdPct <= yMax;
   return {
     animation: false,
-    grid: { left: 48, right: 52, top: 30, bottom: 28 },
+    grid: compact
+      ? { left: 42, right: 42, top: 38, bottom: 26 }
+      : { left: 48, right: 52, top: 30, bottom: 28 },
     legend: {
       data: ["breadth60", "上涨占比"],
       top: 0,
-      right: 8,
-      itemWidth: 14,
+      ...(compact ? { left: 4, itemGap: 8 } : { right: 8 }),
+      itemWidth: compact ? 12 : 14,
       itemHeight: 8,
       textStyle: { fontSize: 10, color: "#8c8c8c" },
     },
@@ -533,13 +539,13 @@ export function buildIntradayBreadthOption(points: MacroIntradayPoint[], thresho
     xAxis: {
       type: "category",
       data: times,
-      axisLabel: { fontSize: 10, hideOverlap: true },
+      axisLabel: { fontSize: compact ? 9 : 10, hideOverlap: true },
       axisLine: { lineStyle: { color: "#d9d9d9" } },
     },
     yAxis: [
       {
         type: "value",
-        name: "breadth60",
+        name: compact ? "" : "breadth60",
         nameTextStyle: { fontSize: 10, color: "#8c8c8c" },
         min: yMin,
         max: yMax,
@@ -548,7 +554,7 @@ export function buildIntradayBreadthOption(points: MacroIntradayPoint[], thresho
       },
       {
         type: "value",
-        name: "上涨占比",
+        name: compact ? "" : "上涨占比",
         nameTextStyle: { fontSize: 10, color: "#8c8c8c" },
         min: 0,
         max: 100,
