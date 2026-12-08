@@ -450,6 +450,103 @@ def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None
     assert fallback["strategies"]["core"]["holdings"][0]["last_price"] == 1.05
 
 
+def _seed_ledger(*, settled: str, node: str, bars: list[tuple[str, float]]) -> None:
+    """日度账本口径的种子：state_daily/position_daily 结算到 settled，K 线单独给。"""
+    conn = get_conn()
+    with conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO etfs (code, name, fund_type) VALUES ('510300', '沪深300ETF测试', '指数型-股票')"
+        )
+        conn.executemany("INSERT INTO etf_daily (date, code, close) VALUES (?, '510300', ?)", bars)
+        conn.executemany(
+            "INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)",
+            [("2026-11-19",), ("2026-11-20",), ("2026-11-23",)],
+        )
+    for sid in ("core", "gated", "defense"):
+        strategy_store.replace_state_daily(
+            conn,
+            sid,
+            [{"date": settled, "state": "normal", "reason": "test", "decision_date": node, "node_date": node}],
+        )
+        strategy_store.replace_positions_daily(
+            conn,
+            sid,
+            [{"date": settled, "code": "510300", "weight": 1.0, "entry_date": node, "signal_date": node}],
+        )
+
+
+def test_overview_uses_ledger_date_when_bars_run_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
+    """K 线先落库、账本未结算时，官方 as_of 必须停在账本日，涨跌只用现价估算。"""
+    _seed_ledger(
+        settled="2026-11-20",
+        node="2026-11-19",
+        bars=[("2026-11-19", 1.0), ("2026-11-20", 1.05), ("2026-11-23", 1.06)],
+    )
+    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(
+        router.realtime,
+        "fetch_quotes",
+        lambda codes, timeout=None: {"510300": {"price": 1.1, "time": "2026-11-23 11:20:00"}},
+    )
+
+    data = router.overview()
+
+    assert data["as_of"] == "2026-11-20"
+    assert data["live"] is True
+    for sid in ("core", "gated", "defense"):
+        assert data["strategies"][sid]["as_of"] == data["as_of"]
+    core = data["strategies"]["core"]
+    assert core["holdings"][0]["day_return"] == pytest.approx(1.1 / 1.05 - 1, abs=1e-6)
+    assert core["day_return"] == pytest.approx(1.1 / 1.05 - 1, abs=1e-6)
+    assert core["node_return"] == pytest.approx(0.1)
+
+
+def test_overview_skips_live_when_ledger_lags_more_than_one_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """结算链落后超过一个交易日时不做现价估算，避免多日涨跌被标成「今日」。"""
+    _seed_ledger(
+        settled="2026-11-19",
+        node="2026-11-19",
+        bars=[("2026-11-19", 1.0), ("2026-11-20", 1.05), ("2026-11-23", 1.06)],
+    )
+    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+
+    def _no_quotes(codes: list[str], timeout: float | None = None):
+        raise AssertionError("账本落后超过一个交易日时不应取现价")
+
+    monkeypatch.setattr(router.realtime, "fetch_quotes", _no_quotes)
+
+    data = router.overview()
+
+    assert data["as_of"] == "2026-11-19"
+    assert data["live"] is False
+    assert data["quote_as_of"] is None
+
+
+def test_overview_does_not_estimate_when_already_settled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """账本已结算到当天时以官方收盘为准，即使时钟仍在交易时段也不叠加现价。"""
+    _seed_ledger(
+        settled="2026-11-23",
+        node="2026-11-19",
+        bars=[("2026-11-19", 1.0), ("2026-11-20", 1.05), ("2026-11-23", 1.06)],
+    )
+    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+
+    def _no_quotes(codes: list[str], timeout: float | None = None):
+        raise AssertionError("已结算不应取现价")
+
+    monkeypatch.setattr(router.realtime, "fetch_quotes", _no_quotes)
+
+    data = router.overview()
+
+    assert data["as_of"] == "2026-11-23"
+    assert data["live"] is False
+    assert data["is_trading"] is False
+    assert data["strategies"]["core"]["as_of"] == "2026-11-23"
+
+
 def test_strategy_plan_groups_latest_node_actions_and_marks_pending() -> None:
     """最近节点的持有/买入/卖出要能直接给今日页；账本未推进时标 pending。"""
     conn = get_conn()

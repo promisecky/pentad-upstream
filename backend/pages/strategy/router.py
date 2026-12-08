@@ -15,7 +15,7 @@ from domain.contracts import STRATEGIES
 from domain.entities import StrategyId
 from ops import strategy_ledger
 from pages.daily.review import defense as defense_service
-from services import read_model, strategy_store
+from services import data_clock, read_model, strategy_store
 from services.scoring import features
 from services.scoring.core import rebalance
 from services.scoring.core import store as core_store
@@ -334,7 +334,8 @@ def _apply_weighted_returns(data: dict[str, Any]) -> None:
         )
 
 
-def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]:
+def _strategy_today(conn: sqlite3.Connection, sid: StrategyId, as_of: str | None) -> dict[str, Any]:
+    """as_of 必须由 data_clock 提供；这里不再自行读 MAX(etf_daily)，避免两套时钟。"""
     daily_state = strategy_store.latest_state_daily(conn, sid.value, "9999-12-31")
     if daily_state is not None:
         state = {
@@ -348,7 +349,6 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId) -> dict[str, Any]
         if state is None:
             raise HTTPException(status_code=404, detail=f"{sid.value} 尚无策略状态")
         holdings = strategy_store.holdings(conn, sid.value, state["date"])
-    as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     segment_start = state.get("decision_date") or state.get("node_date") or state["date"]
     enriched = _enrich(conn, holdings)
     node_ranks = _node_ranks(conn, sid, state, [row["code"] for row in enriched])
@@ -422,12 +422,11 @@ def _today() -> str:
 
 def _live_quotes(
     conn: sqlite3.Connection,
-    as_of: str | None,
+    clock: data_clock.DataClock,
     strategies: dict[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
-    """当日现价：今天尚未结算且行情时间已是当天，才覆盖收益。"""
-    today = _today()
-    if not as_of or today <= as_of or today not in features.trading_days(conn):
+    """当日现价：仅时钟判定可估算、且行情时间已是当天时才取价。"""
+    if not clock.live or not clock.as_of:
         return {}
     codes = sorted({h["code"] for data in strategies.values() for h in data["holdings"]})
     if not codes:
@@ -437,7 +436,7 @@ def _live_quotes(
     return {
         code: quote
         for code, quote in quotes.items()
-        if quote.get("price") and str(quote.get("time") or "").startswith(today)
+        if quote.get("price") and str(quote.get("time") or "").startswith(clock.today)
     }
 
 
@@ -561,28 +560,29 @@ def _defense_preview_summary(preview: dict[str, Any] | None) -> dict[str, Any] |
 
 @router.get("/overview")
 def overview() -> dict[str, Any]:
-    """三策略今日总览：收盘后读 api_read_model；盘中实时预演不缓存。"""
+    """三策略今日总览：时钟未落定（盘中/待结算）走现价估算且不缓存，否则读结算缓存。"""
     conn = get_conn()
     strategy_store.ensure_schema(conn)
     analytics_repo.ensure_schema(conn)
     core_store.ensure_schema(conn)
     read_model.ensure_schema(conn)
-    if realtime.is_trading_time():
-        return _overview_payload(conn)
+    clock = data_clock.resolve(conn, today=_today())
+    if clock.live or clock.trading_now:
+        return _overview_payload(conn, clock)
     revision = read_model.overview_revision(conn)
     hit = read_model.get(conn, read_model.OVERVIEW_KEY, revision)
     if hit is not None:
         hit["defense_preview"] = _defense_preview_summary(defense_service.cached_preview(conn))
         return hit
-    data = _overview_payload(conn)
+    data = _overview_payload(conn, clock)
     cached = {**data, "defense_preview": None}
     read_model.put(conn, read_model.OVERVIEW_KEY, revision, cached)
     return data
 
 
-def _overview_payload(conn: sqlite3.Connection) -> dict[str, Any]:
-    """构建 overview 响应；只读事实表，不写缓存。"""
-    as_of = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+def _overview_payload(conn: sqlite3.Connection, clock: data_clock.DataClock) -> dict[str, Any]:
+    """构建 overview 响应；只读事实表，不写缓存。官方口径日由 data_clock 统一裁定。"""
+    as_of = clock.as_of
     macro = None
     if as_of:
         row = conn.execute(
@@ -591,10 +591,10 @@ def _overview_payload(conn: sqlite3.Connection) -> dict[str, Any]:
         ).fetchone()
         macro = dict(row) if row else None
     latest_node = core_store.node_at(conn, as_of) if as_of else None
-    strategies = {sid.value: _strategy_today(conn, sid) for sid in StrategyId}
+    strategies = {sid.value: _strategy_today(conn, sid, as_of) for sid in StrategyId}
     live = False
     quote_as_of = None
-    quotes = _live_quotes(conn, as_of, strategies)
+    quotes = _live_quotes(conn, clock, strategies)
     if quotes:
         applied = [sid.value for sid in StrategyId if _apply_live_returns(conn, strategies[sid.value], as_of, quotes)]
         if applied:
@@ -625,7 +625,7 @@ def _overview_payload(conn: sqlite3.Connection) -> dict[str, Any]:
         "strategies": strategies,
         "defense_preview": preview,
         "live": live,
-        "is_trading": live and realtime.is_trading_time(),
+        "is_trading": live and clock.trading_now,
         "quote_as_of": quote_as_of,
     }
 
@@ -1089,7 +1089,8 @@ def today(strategy_id: str) -> dict[str, Any]:
     sid = _validate(strategy_id)
     conn = get_conn()
     strategy_store.ensure_schema(conn)
-    return _strategy_today(conn, sid)
+    clock = data_clock.resolve(conn, today=_today())
+    return _strategy_today(conn, sid, clock.as_of)
 
 
 @router.get("/{strategy_id}/state")

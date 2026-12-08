@@ -25,7 +25,7 @@ def test_overview_cache_hits_outside_trading(monkeypatch) -> None:
     first = router.overview()
     assert first["as_of"] == "2026-11-20"
 
-    def boom(conn):  # noqa: ANN001 - 故意让 cache miss 暴露
+    def boom(conn, clock):  # noqa: ANN001 - 故意让 cache miss 暴露
         raise AssertionError("overview should hit api_read_model")
 
     monkeypatch.setattr(router, "_overview_payload", boom)
@@ -60,7 +60,7 @@ def test_bump_read_models_clears_cache_and_bumps_both() -> None:
 
 def test_overview_trading_path_is_not_cached(monkeypatch) -> None:
     monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
-    monkeypatch.setattr(router, "_overview_payload", lambda conn: {"as_of": "live"})
+    monkeypatch.setattr(router, "_overview_payload", lambda conn, clock: {"as_of": "live"})
     assert router.overview()["as_of"] == "live"
 
     conn = get_conn()
@@ -75,7 +75,7 @@ def test_overview_cache_invalidated_after_revision_bump(monkeypatch) -> None:
     conn = get_conn()
     read_model.bump_read_models(conn)
     calls: list[int] = []
-    monkeypatch.setattr(router, "_overview_payload", lambda conn: calls.append(1) or {"as_of": "rebuilt"})
+    monkeypatch.setattr(router, "_overview_payload", lambda conn, clock: calls.append(1) or {"as_of": "rebuilt"})
     assert router.overview()["as_of"] == "rebuilt"
     assert calls == [1]
 
