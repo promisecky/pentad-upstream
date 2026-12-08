@@ -184,25 +184,30 @@ class _MonthSeries:
 class _CodeStates:
     __slots__ = ("day", "week", "month")
 
-    def __init__(self, bars: list[dict[str, Any]]) -> None:
-        self.day = _Series(macd.attach(bars))
-        self.week = _Series(macd.attach(aggregate.resample(bars, "week")))
-        self.month = _MonthSeries(bars)
+    def __init__(self, bars: list[dict[str, Any]], periods: tuple[str, ...]) -> None:
+        self.day = _Series(macd.attach(bars)) if "day" in periods else None
+        self.week = _Series(macd.attach(aggregate.resample(bars, "week"))) if "week" in periods else None
+        self.month = _MonthSeries(bars) if "month" in periods else None
 
     def states(self, signal: str, close: float | None) -> dict[str, dict[str, Any] | None]:
         key = _date_key(signal)
         return {
-            "day": self.day.state_at(key, "day"),
-            "week": self.week.state_at(key, "week", WEEK_LAG),
-            "month": self.month.state_at(key, close),
+            "day": self.day.state_at(key, "day") if self.day else None,
+            "week": self.week.state_at(key, "week", WEEK_LAG) if self.week else None,
+            "month": self.month.state_at(key, close) if self.month else None,
         }
 
 
-def _iter_by_code(conn: sqlite3.Connection, end: str) -> Iterator[tuple[str, list[dict[str, Any]]]]:
-    cursor = conn.execute(
-        "SELECT code, date, open, close, high, low, volume FROM etf_daily WHERE date <= ? ORDER BY code, date",
-        (end,),
-    )
+def _iter_by_code(
+    conn: sqlite3.Connection, end: str, start: str | None = None
+) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    sql = "SELECT code, date, open, close, high, low, volume FROM etf_daily WHERE date <= ?"
+    params: tuple[Any, ...] = (end,)
+    if start:
+        sql += " AND date >= ?"
+        params = (end, start)
+    sql += " ORDER BY code, date"
+    cursor = conn.execute(sql, params)
     code: str | None = None
     bars: list[dict[str, Any]] = []
     for row in cursor:
@@ -216,19 +221,27 @@ def _iter_by_code(conn: sqlite3.Connection, end: str) -> Iterator[tuple[str, lis
 
 
 class MacdStateProvider:
-    """一次加载全历史, 之后按 (code, signal) 查询; 不缓存 607 个信号的结果以省内存。"""
+    """一次加载指定区间的 K 线, 之后按 (code, signal) 查询；core 可只载日线窗口以省内存。"""
 
     def __init__(self, series: dict[str, _CodeStates] | None = None) -> None:
         self._series = series or {}
 
     @classmethod
-    def load(cls, conn: sqlite3.Connection, end: str) -> MacdStateProvider:
-        return cls({code: _CodeStates(bars) for code, bars in _iter_by_code(conn, end)})
+    def load(
+        cls,
+        conn: sqlite3.Connection,
+        end: str,
+        start: str | None = None,
+        periods: tuple[str, ...] = ("day", "week", "month"),
+    ) -> MacdStateProvider:
+        return cls(
+            {code: _CodeStates(bars, periods) for code, bars in _iter_by_code(conn, end, start)}
+        )
 
     @classmethod
     def from_bars(cls, bars_by_code: dict[str, list[dict[str, Any]]]) -> MacdStateProvider:
         """内存 K 线构造: 盘中实时预选要把今日合成 bar 并入序列, 只读库拿不到这根。"""
-        return cls({code: _CodeStates(bars) for code, bars in bars_by_code.items()})
+        return cls({code: _CodeStates(bars, ("day", "week", "month")) for code, bars in bars_by_code.items()})
 
     def day_series(self, code: str) -> _Series | None:
         """core8 需要柱体原值(dif/dea/hist), 而不是四象限状态。"""

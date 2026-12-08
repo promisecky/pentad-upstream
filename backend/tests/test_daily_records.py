@@ -344,3 +344,56 @@ def test_day_headers_do_not_parse_eval_json() -> None:
             "rank_ic": None,
         }
     ]
+
+
+def test_defense_breadth_excludes_codes_without_current_bar() -> None:
+    """停牌/退市标的即使被 ffill 出收盘价，也不能进入当日 breadth 分母。"""
+    dates = pd.date_range("2024-01-01", periods=3)
+    close = pd.DataFrame({"A": [2.0, 2.0, 2.0], "B": [1.0, 1.0, 1.0]}, index=dates)
+    ma60 = pd.DataFrame({"A": [1.0, 1.0, 1.0], "B": [2.0, 2.0, 2.0]}, index=dates)
+    has_bar = pd.DataFrame({"A": [True, True, True], "B": [True, False, False]}, index=dates)
+    got = defense._breadth(close, ma60, {"A", "B"}, has_bar)
+    assert list(got) == [0.5, 1.0, 1.0]
+
+
+def test_defense_candidates_require_bar_on_as_of() -> None:
+    """停牌/退市标的不能靠 ffill 的陈旧收盘进入防御候选。"""
+    import math
+    from datetime import date, timedelta
+
+    conn = get_conn()
+    days: list[str] = []
+    cur = date(2024, 1, 2)
+    while len(days) < 100:
+        if cur.weekday() < 5:
+            days.append(cur.isoformat())
+        cur += timedelta(days=1)
+    active = ("A", "B")
+    dead = "D"
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, '指数型-股票')",
+            [(code, code) for code in (*active, dead)],
+        )
+        conn.executemany("INSERT INTO trade_calendar (date) VALUES (?)", [(day,) for day in days])
+        for i, day in enumerate(days):
+            market = 100 * (1 + 0.002 * math.sin(i / 4))
+            conn.execute(
+                "INSERT INTO index_daily (date, code, close) VALUES (?, '000300', ?)",
+                (day, market),
+            )
+            for code, drift in (("A", 0.0005), ("B", 0.0003)):
+                conn.execute(
+                    "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, ?, ?, 1000000)",
+                    (day, code, 100 * (1 + drift) ** i),
+                )
+            if i < 90:
+                # D 在最后 10 个交易日没有真实 K 线；旧逻辑会把它 ffill 成低波候选。
+                conn.execute(
+                    "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, ?, 100, 1000000)",
+                    (day, dead),
+                )
+
+    data = defense.build_at(conn, as_of=days[-1], with_ma60=True)
+    codes = {row["code"] for row in data["ranking"]}
+    assert dead not in codes

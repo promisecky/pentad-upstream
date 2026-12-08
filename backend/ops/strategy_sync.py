@@ -298,21 +298,22 @@ def sync_all(
     conn: sqlite3.Connection | None = None,
     macro: dict[str, Any] | None = None,
     basket_fn: Any = None,
+    since: str | None = None,
 ) -> dict[str, Any]:
-    """全量重建 L3：core/gated/defense 共用合并决策，nav 由日度账本统一写。"""
+    """重建 L3：core/gated 共用合并决策，defense 可按 since 增量，nav 由日度账本统一写。"""
     conn = conn or get_conn()
     for ensure in (core_store.ensure_schema, analytics_repo.ensure_schema, strategy_store.ensure_schema):
         ensure(conn)
 
     # gated 的节点状态依赖 MA250/breadth60；调用方已重建 macro 时直接复用。
-    macro = macro or analytics_backfill.rebuild_macro(conn)
+    macro = macro or analytics_backfill.rebuild_macro(conn, start=since or "2015-01-01")
 
     attr = attribution.build(conn)
 
     counts = _sync_core_gated(conn, attr)
-    # core/gated 排名来自 fitted 数据；防御排名/持仓/事件由 live defense 全量写。
+    # core/gated 排名来自 fitted 数据；防御排名/持仓/事件由 live defense 按 since 增量写。
     strategy_backfill.backfill_rankings(conn)
-    live = defense_live.rebuild(conn, basket_fn=basket_fn)
+    live = defense_live.rebuild(conn, basket_fn=basket_fn, since=since)
     # defense normal 节点按定义沿用 core 的持仓/交易；defense active 节点保留 live 篮子。
     counts["defense_normal_nodes"] = _sync_defense_normal(conn)
     # 日度账本最后重建：三策略的 nav/state_daily/positions/trades 同一口径。

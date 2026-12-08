@@ -38,15 +38,15 @@ TABLES: list[dict[str, Any]] = [
      "description": "指数日线；沪深300 用于 MA250 风险门控"},
 
     {"name": "fact_macro_daily", "layer": "L2", "kind": "computed", "origin": "etf_daily + index_daily",
-     "description": "沪深300/MA250、breadth60、risk_condition；三策略共享"},
+     "description": "沪深300/MA250、breadth60（仅当日有真实 K 线的权益 ETF）、risk_condition"},
     {"name": "fact_macro_breadth", "layer": "L2", "kind": "computed", "origin": "etf_daily + fact_macro_daily",
-     "description": "MA60 水位快照，宏观页直接读，避免每次重算全历史"},
+     "description": "MA60 水位快照（仅当日有真实 K 线的 ETF），宏观页直接读"},
     {"name": "fact_macro_intraday", "layer": "L2", "kind": "computed", "origin": "盘中行情采样",
      "description": "交易时段每 15 秒的广度/温度序列"},
     {"name": "factor_core_daily", "layer": "L2", "kind": "computed", "origin": "迁移对账基线（analytics_backfill）",
      "description": "核心因子/排名的 L2 迁移表；当前链路的权威结果仍在 fitted_*"},
     {"name": "factor_defense_daily", "layer": "L2", "kind": "computed", "origin": "defense.build_at + defense_live",
-     "description": "防御候选的下跌捕获、beta、波动、MA60 状态与入选结果"},
+     "description": "防御候选（as_of 当天有真实 K 线）的下跌捕获、beta、波动、MA60 与入选结果"},
 
     {"name": "fitted_core_summary", "layer": "L3", "kind": "computed", "origin": "core_backfill 节点网格",
      "description": "5 日节点摘要：排名池、防御排除依据、generated_at"},

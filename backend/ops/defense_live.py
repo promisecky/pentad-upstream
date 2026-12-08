@@ -197,11 +197,55 @@ def _empty(end: str) -> dict[str, Any]:
     }
 
 
+def _parse_trigger(reason: str | None) -> str | None:
+    if not reason:
+        return None
+    for prefix in ("defense_trigger=", "defense_node="):
+        if reason.startswith(prefix):
+            return reason.split("=", 1)[1]
+    return None
+
+
+def _seed_state(
+    conn: sqlite3.Connection, before: str
+) -> tuple[str, str | None, dict[str, float], dict[str, str]] | None:
+    """取 before 之前最后一次防御状态作为增量起点；没有状态则返回 None（退回全量）。"""
+    row = conn.execute(
+        "SELECT date, state, reason FROM strategy_state "
+        "WHERE strategy_id='defense' AND date < ? ORDER BY date DESC LIMIT 1",
+        (before,),
+    ).fetchone()
+    if not row:
+        return None
+    state = str(row["state"])
+    trigger = _parse_trigger(row["reason"])
+    if state == "defense" and trigger is None:
+        event = conn.execute(
+            "SELECT event_date FROM strategy_event "
+            "WHERE strategy_id='defense' AND event_type='defense_trigger' AND event_date < ? "
+            "ORDER BY event_date DESC LIMIT 1",
+            (before,),
+        ).fetchone()
+        trigger = str(event[0])[:10] if event else None
+    holdings = strategy_store.holdings(conn, "defense", str(row["date"])[:10])
+    if not holdings and state == "normal":
+        # 历史库可能还没跑过 _sync_defense_normal；用 core 持仓兜底，仍保持点时口径。
+        holdings = strategy_store.holdings(conn, "core", str(row["date"])[:10])
+    previous = {str(item["code"]): float(item["weight"]) for item in holdings if float(item["weight"] or 0) > EPS}
+    entry_dates = {
+        str(item["code"]): str(item.get("entry_date") or row["date"])[:10]
+        for item in holdings
+        if float(item["weight"] or 0) > EPS
+    }
+    return state, trigger, previous, entry_dates
+
+
 def build(
     conn: sqlite3.Connection,
     start: str | None = None,
     end: str | None = None,
     basket_fn: BasketFn | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """Build live defense decisions; does not write."""
     end = end or str(conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0])[:10]
@@ -215,15 +259,24 @@ def build(
     if not nodes_all:
         return _empty(end)
     start = start or nodes_all[0]
+    seeded = None
+    if resume and start <= nodes_all[0]:
+        resume = False
+    if resume:
+        seeded = _seed_state(conn, start)
+        if seeded is None:
+            resume = False
+            start = nodes_all[0]
     nodes = [node for node in nodes_all if node >= start]
-    if not nodes:
+    if not nodes and not resume:
         return _empty(end)
     node_set = set(nodes)
+    cal_start = start if resume else nodes[0]
     all_calendar = [
         str(row["date"])[:10]
         for row in conn.execute(
             "SELECT date FROM trade_calendar WHERE date>=? ORDER BY date",
-            (nodes[0],),
+            (cal_start,),
         )
     ]
     calendar = [day for day in all_calendar if day <= end]
@@ -233,14 +286,17 @@ def build(
         str(row["signal_date"])[:10]: bool(row["risk_condition"])
         for row in conn.execute(
             "SELECT signal_date, risk_condition FROM fact_macro_daily WHERE signal_date>=? AND signal_date<=?",
-            (nodes[0], end),
+            (cal_start, end),
         )
     }
     basket_fn = basket_fn or _default_basket
-    state = "normal"
-    trigger: str | None = None
-    previous: dict[str, float] = {}
-    entry_dates: dict[str, str] = {}
+    if seeded is not None:
+        state, trigger, previous, entry_dates = seeded
+    else:
+        state = "normal"
+        trigger: str | None = None
+        previous: dict[str, float] = {}
+        entry_dates: dict[str, str] = {}
     decisions: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
     states: list[dict[str, Any]] = []
@@ -386,10 +442,16 @@ def build(
         for row in decisions
         if row.get("effective_date") and row["effective_date"] > row["date"]
     ]
-    result = build_ledger(calendar, ledger_decisions, end_date=end)
-    nav = _nav_from_ledger(conn, result, calendar, nodes[0], end)
+    if resume:
+        # 增量段没有区间前的账本起点；nav/ledger 由后续 strategy_ledger.rebuild 统一写。
+        nav: list[dict[str, Any]] = []
+        ledger_positions: dict[str, list[dict[str, Any]]] = {}
+    else:
+        result = build_ledger(calendar, ledger_decisions, end_date=end)
+        nav = _nav_from_ledger(conn, result, calendar, nodes[0], end)
+        ledger_positions = result.positions_by_day
     return {
-        "start": nodes[0],
+        "start": start if resume else nodes[0],
         "end": end,
         "decisions": decisions,
         "events": events,
@@ -399,7 +461,7 @@ def build(
         "rankings": rankings,
         "factors": factors,
         "nav": nav,
-        "ledger_positions": result.positions_by_day,
+        "ledger_positions": ledger_positions,
     }
 
 
@@ -408,9 +470,14 @@ def rebuild(
     start: str | None = None,
     end: str | None = None,
     basket_fn: BasketFn | None = None,
+    since: str | None = None,
 ) -> dict[str, Any]:
-    """Replace defense L3 tables with the live decision chain."""
-    data = build(conn, start=start, end=end, basket_fn=basket_fn)
+    """Replace defense L3 tables with the live decision chain.
+
+    since 不为空时只重算并替换该日期之后的节点/持仓/交易/事件/因子；起点状态从
+    已有 strategy_state/holding 读取。nav/ledger 由后续 strategy_ledger.rebuild 写。
+    """
+    data = build(conn, start=since or start, end=end, basket_fn=basket_fn, resume=bool(since))
     if not data["start"]:
         return {
             "start": None,
@@ -422,13 +489,20 @@ def rebuild(
             "factors": 0,
             "nav": 0,
         }
-    strategy_store.delete_strategy_nodes(conn, "defense")
+    incremental = bool(since) and data["start"] == since
+    if incremental:
+        strategy_store.delete_strategy_range(conn, "defense", since)
+    else:
+        strategy_store.delete_strategy_nodes(conn, "defense")
     strategy_store.replace_state(conn, data["states"])
     for day, rows in data["holdings"].items():
         strategy_store.replace_holdings(conn, "defense", day, rows)
     for day, rows in data["trades"].items():
         strategy_store.replace_trades(conn, "defense", day, rows)
-    strategy_store.replace_events(conn, "defense", data["events"])
+    if incremental:
+        strategy_store.insert_events(conn, "defense", data["events"])
+    else:
+        strategy_store.replace_events(conn, "defense", data["events"])
     for day, rows in data["rankings"].items():
         strategy_store.replace_ranking(conn, "defense", day, "weekly", rows)
     with conn:
@@ -438,7 +512,8 @@ def rebuild(
         )
     for day, rows in data["factors"].items():
         analytics_repo.replace_defense(conn, day, rows)
-    strategy_store.replace_nav(conn, "defense", data["nav"])
+    if not incremental:
+        strategy_store.replace_nav(conn, "defense", data["nav"])
     return {
         "start": data["start"],
         "end": data["end"],

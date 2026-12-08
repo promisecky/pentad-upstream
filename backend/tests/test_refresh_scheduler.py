@@ -328,3 +328,37 @@ def test_chain_falls_back_to_inprocess_when_spawn_unavailable(monkeypatch) -> No
     monkeypatch.setattr(scheduler, "_chain_inprocess", lambda slot: {"fallback": slot})
 
     assert scheduler._chain("shares") == {"fallback": "shares"}
+
+
+def test_core_stale_node_returns_first_missing_node() -> None:
+    """有缺口时从最早的缺失节点开始增量重算，而不是只看最新节点。"""
+    conn = get_conn()
+    calendar_repo.replace_all(NODE_DAYS)
+    _seed_node(conn, node=NODE_DAYS[0])
+    with conn:
+        conn.execute(
+            "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '510300', 1.0, 1000)",
+            (NODE_DAYS[-1],),
+        )
+
+    # 锚点网格下 NODE_DAYS 里只有 01-05 / 01-12 两个节点，01-12 缺失。
+    assert refresh_chain._core_stale_node(conn, NODE_DAYS, NODE_DAYS[-1]) == NODE_DAYS[-1]  # noqa: SLF001
+
+
+def test_refresh_strategy_layer_passes_since(monkeypatch: pytest.MonkeyPatch) -> None:
+    conn = get_conn()
+    calls: dict[str, object] = {}
+
+    def fake_sync(conn, macro=None, since=None):
+        calls.update({"macro": macro, "since": since})
+        return {}
+
+    monkeypatch.setattr(refresh_chain.strategy_sync, "sync_all", fake_sync)
+    monkeypatch.setattr(refresh_chain.macro_snapshot, "materialize_latest", lambda *args, **kwargs: None)
+    monkeypatch.setattr(refresh_chain.defense, "warm_async", lambda *args, **kwargs: None)
+
+    refresh_chain._refresh_strategy_layer(  # noqa: SLF001
+        conn, lambda stage, detail: None, macro={"rows": 1}, since="2026-01-05"
+    )
+
+    assert calls == {"macro": {"rows": 1}, "since": "2026-01-05"}

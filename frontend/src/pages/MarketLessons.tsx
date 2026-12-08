@@ -293,11 +293,11 @@ function holdingsRows(ctx: TipCtx, idx: number, extra?: { core: string; defense:
   const defense = ctx.hd.defense[idx];
   const gate = ctx.hd.gate[idx];
   return [
-    tipRow(`<b style="color:#fa541c">●</b> 原始策略（核心）${extra ? ` ${extra.core}` : ''} · 当日 ${fmtSigned(ctx.hd.core_day[idx])}`),
+    tipRow(`<b style="color:#fa541c">●</b> 进攻策略${extra ? ` ${extra.core}` : ''} · 当日 ${fmtSigned(ctx.hd.core_day[idx])}`),
     tipRow(`<span style="color:#8c8c8c">持仓 </span>${holdingsText(core, ctx.names)}`),
-    tipRow(`<b style="color:#13c2c2">●</b> 策略+防御${extra ? ` ${extra.defense}` : ''} · 当日 ${defense ? fmtSigned(ctx.hd.defense_day[idx]) : '—'}`),
-    tipRow(`<span style="color:#8c8c8c">持仓 </span>${defense ? holdingsText(defense, ctx.names) : '<span style="color:#8c8c8c">同核心（未触发防御）</span>'}`),
-    tipRow(`<b style="color:#8c8c8c">●</b> ${ctx.cashLabel}${extra ? ` ${extra.cash}` : ''} · ${gate === false ? '现金 0%' : gate === true ? '同核心' : '—'}`),
+    tipRow(`<b style="color:#13c2c2">●</b> 防御策略${extra ? ` ${extra.defense}` : ''} · 当日 ${defense ? fmtSigned(ctx.hd.defense_day[idx]) : '—'}`),
+    tipRow(`<span style="color:#8c8c8c">持仓 </span>${defense ? holdingsText(defense, ctx.names) : '<span style="color:#8c8c8c">同进攻策略（未触发防御）</span>'}`),
+    tipRow(`<b style="color:#8c8c8c">●</b> ${ctx.cashLabel}${extra ? ` ${extra.cash}` : ''} · ${gate === false ? '现金 0%' : gate === true ? '同进攻策略' : '—'}`),
   ];
 }
 
@@ -317,8 +317,8 @@ function candleOption(
   const navIndex = nav ? new Map(nav.dates.map((d, i) => [d, i])) : null;
   const navLines = nav
     ? [
-        { name: '原始策略（核心）', color: '#fa541c', data: nav.core, dashed: false, width: 2 },
-        { name: '策略+防御', color: '#13c2c2', data: nav.defense, dashed: false, width: 2 },
+        { name: '进攻策略', color: '#fa541c', data: nav.core, dashed: false, width: 2 },
+        { name: '防御策略', color: '#13c2c2', data: nav.defense, dashed: false, width: 2 },
         { name: '年线空仓（现金）', color: '#8c8c8c', data: nav.gated, dashed: true, width: 1.5 },
       ]
     : [];
@@ -611,8 +611,8 @@ function defenseOption(dw: DefenseWindow, names: Record<string, string>): EChart
     dw.kline,
     c.base_close,
     [
-      { name: '原始策略（核心）', color: '#fa541c', dates: c.dates, data: c.core, end: c.core[c.core.length - 1] },
-      { name: '策略+防御', color: '#13c2c2', dates: c.dates, data: c.defense, end: c.defense[c.defense.length - 1] },
+      { name: '进攻策略', color: '#fa541c', dates: c.dates, data: c.core, end: c.core[c.core.length - 1] },
+      { name: '防御策略', color: '#13c2c2', dates: c.dates, data: c.defense, end: c.defense[c.defense.length - 1] },
       { name: '年线限制（现金）', color: '#8c8c8c', dates: c.dates, data: c.gated ?? [], end: c.gated ? c.gated[c.gated.length - 1] : 0, dashed: true, width: 1.5 },
     ],
     [{ date: dw.switch_date, label: `${dw.switch_date.slice(5)} 节点切防御`, color: MA250 }],
@@ -626,8 +626,8 @@ function turnKlineOption(tw: TurnWindow, names: Record<string, string>): ECharts
     tw.kline,
     c.base_close,
     [
-      { name: '原始策略（核心）', color: '#fa541c', dates: c.dates, data: c.core, end: c.core[c.core.length - 1] },
-      { name: '策略+防御', color: '#13c2c2', dates: c.dates, data: c.defense, end: c.defense[c.defense.length - 1] },
+      { name: '进攻策略', color: '#fa541c', dates: c.dates, data: c.core, end: c.core[c.core.length - 1] },
+      { name: '防御策略', color: '#13c2c2', dates: c.dates, data: c.defense, end: c.defense[c.defense.length - 1] },
       { name: '空仓（现金）', color: '#8c8c8c', dates: tw.kline.categories, data: [], end: 0, dashed: true, width: 1.5, flat: true },
     ],
     [{ date: tw.decline.to, label: `${tw.decline.to.slice(5)} 反转起点`, color: UP }],
@@ -671,11 +671,11 @@ function ReferenceChapter({ windows, turn, names }: { windows: DefenseWindow[]; 
         </Typography.Paragraph>
         {late && (
           <Typography.Paragraph type="warning" style={{ marginBottom: 8 }}>
-            注意：这一段切换太晚，执行时核心已经 {fmtPct(w.switch_cum.core)}，三条线都没守住 120 万——能守住的只有“从切换那天重新记账”的起点。
+            注意：这一段切换太晚，执行时进攻策略已经 {fmtPct(w.switch_cum.core)}，三条线都没守住 120 万——能守住的只有“从切换那天重新记账”的起点。
           </Typography.Paragraph>
         )}
         <Row gutter={[12, 12]}>
-          <Stat title="继续核心 · 120 万起" value={`${money(w.end.core)} 万`} suffix={fmtPct(w.end.core)} />
+          <Stat title="继续进攻策略 · 120 万起" value={`${money(w.end.core)} 万`} suffix={fmtPct(w.end.core)} />
           <Stat title="切防御 · 120 万起" value={`${money(w.end.defense)} 万`} suffix={fmtPct(w.end.defense)} />
           <Stat title="年线空仓 · 120 万起" value={`${money(w.end.gated)} 万`} suffix={fmtPct(w.end.gated)} />
           <Stat title="沪深300 · 120 万起" value={`${money(w.end.hs300)} 万`} suffix={fmtPct(w.end.hs300)} />
@@ -683,7 +683,7 @@ function ReferenceChapter({ windows, turn, names }: { windows: DefenseWindow[]; 
         <BlockLabel>把切防御那一刻当成 100 万新起点</BlockLabel>
         <Row gutter={[12, 12]}>
           <Col xs={12} md={6}>
-            <Statistic title={`核心 · ${w.switch_date} 之后`} value={`${afterMoney(w.after.core)} 万`} suffix={sub(fmtPct(w.after.core))} />
+            <Statistic title={`进攻策略 · ${w.switch_date} 之后`} value={`${afterMoney(w.after.core)} 万`} suffix={sub(fmtPct(w.after.core))} />
           </Col>
           <Col xs={12} md={6}>
             <Statistic title="防御 · 切防御之后" value={`${afterMoney(w.after.defense)} 万`} suffix={sub(fmtPct(w.after.defense))} />
@@ -692,16 +692,16 @@ function ReferenceChapter({ windows, turn, names }: { windows: DefenseWindow[]; 
             <Statistic title="现金 · 年线空仓之后" value={`${afterMoney(w.after.gated)} 万`} suffix={sub(fmtPct(w.after.gated))} />
           </Col>
           <Col xs={12} md={6}>
-            <Statistic title="核心回本需要" value={`+${recover.toFixed(1)}%`} suffix={sub(`从 ${afterMoney(w.after.core)} 万回到 100 万`)} />
+            <Statistic title="进攻策略回本需要" value={`+${recover.toFixed(1)}%`} suffix={sub(`从 ${afterMoney(w.after.core)} 万回到 100 万`)} />
           </Col>
         </Row>
         <BlockLabel>为什么 100 万在不在手上，取决于你拿什么记账</BlockLabel>
         <LessonNotes
           items={[
             '回本的算术站在新起点这边：−10% 要 +11%，−20% 要 +25%，−30% 要 +43%，−50% 要 +100%。亏损越深，回本越贵；而“回本”本身就是把参照点锁在高点的说法。',
-            `数字不靠感觉：切防御后核心再走 ${fmtPct(w.after.core)}，防御 ${fmtPct(w.after.defense)}，现金 ${fmtPct(w.after.gated)}。防御不会让你赚钱，它让你还留在 100 万这个新起点上。`,
+            `数字不靠感觉：切防御后进攻策略再走 ${fmtPct(w.after.core)}，防御 ${fmtPct(w.after.defense)}，现金 ${fmtPct(w.after.gated)}。防御不会让你赚钱，它让你还留在 100 万这个新起点上。`,
             '空仓要求两次都对（卖出点、买回点）；2024-09 那 5 天指数 +25%，等“确认牛市”再进的人第一周不在场——下面的图 2 就是这段。换仓只要求方向大致对：40% 权益 + 60% 国债。',
-            `切防御不会挑时点：${w.switch_date} 执行时核心已经 ${fmtPct(w.switch_cum.core)}，这部分是“慢”的成本。不想付，就需要单镜头更快、但误报更多（2016 年就会在攻防之间反复切换）。`,
+            `切防御不会挑时点：${w.switch_date} 执行时进攻策略已经 ${fmtPct(w.switch_cum.core)}，这部分是“慢”的成本。不想付，就需要单镜头更快、但误报更多（2016 年就会在攻防之间反复切换）。`,
           ]}
         />
       </Card>
@@ -719,7 +719,7 @@ function ReferenceChapter({ windows, turn, names }: { windows: DefenseWindow[]; 
         <Divider style={{ margin: '14px 0 10px' }} />
         <BlockLabel>释义 · 空仓要求两次都对，换仓只要求方向大致对</BlockLabel>
         <Typography.Paragraph style={{ marginBottom: 8 }}>
-          全程空仓就是一条 0% 的直线：下跌段（{turn.decline.from} → {turn.decline.to}）核心最深 {fmtPct(turn.decline.core_min)}，空仓确实躲过了；但反转段（{turn.rally.from} → {turn.rally.to}）沪深300 {fmtPct(turn.rally.hs300)}、核心 {fmtPct(turn.rally.core)}、防御 {fmtPct(turn.rally.defense)}，空仓一分没赚。等年线重新确认再进场，第一波已经走完；防御保留 40% 权益，所以它一直在场。
+          全程空仓就是一条 0% 的直线：下跌段（{turn.decline.from} → {turn.decline.to}）进攻策略最深 {fmtPct(turn.decline.core_min)}，空仓确实躲过了；但反转段（{turn.rally.from} → {turn.rally.to}）沪深300 {fmtPct(turn.rally.hs300)}、进攻策略 {fmtPct(turn.rally.core)}、防御 {fmtPct(turn.rally.defense)}，空仓一分没赚。等年线重新确认再进场，第一波已经走完；防御保留 40% 权益，所以它一直在场。
         </Typography.Paragraph>
         <BlockLabel>下跌段：{turn.decline.from} → {turn.decline.to}</BlockLabel>
         <Row gutter={[12, 12]}>
@@ -727,10 +727,10 @@ function ReferenceChapter({ windows, turn, names }: { windows: DefenseWindow[]; 
             <Statistic title="空仓" value="0.0%" suffix={sub(`沪深300 ${fmtPct(turn.decline.hs300)}`)} />
           </Col>
           <Col xs={12} md={6}>
-            <Statistic title="原始策略（核心）" value={fmtPct(turn.decline.core)} suffix={sub(`段内最深 ${fmtPct(turn.decline.core_min)}`)} />
+            <Statistic title="进攻策略" value={fmtPct(turn.decline.core)} suffix={sub(`段内最深 ${fmtPct(turn.decline.core_min)}`)} />
           </Col>
           <Col xs={12} md={6}>
-            <Statistic title="策略+防御" value={fmtPct(turn.decline.defense)} suffix={sub('40% 权益缓冲')} />
+            <Statistic title="防御策略" value={fmtPct(turn.decline.defense)} suffix={sub('40% 权益缓冲')} />
           </Col>
           <Col xs={12} md={6}>
             <Statistic title="沪深300" value={fmtPct(turn.decline.hs300)} />
@@ -742,10 +742,10 @@ function ReferenceChapter({ windows, turn, names }: { windows: DefenseWindow[]; 
             <Statistic title="空仓" value="0.0%" suffix={sub('一分没赚')} />
           </Col>
           <Col xs={12} md={6}>
-            <Statistic title="原始策略（核心）" value={fmtPct(turn.rally.core)} suffix={sub(`段末 ${fmtPct(turn.end.core)}`)} />
+            <Statistic title="进攻策略" value={fmtPct(turn.rally.core)} suffix={sub(`段末 ${fmtPct(turn.end.core)}`)} />
           </Col>
           <Col xs={12} md={6}>
-            <Statistic title="策略+防御" value={fmtPct(turn.rally.defense)} suffix={sub(`段末 ${fmtPct(turn.end.defense)}`)} />
+            <Statistic title="防御策略" value={fmtPct(turn.rally.defense)} suffix={sub(`段末 ${fmtPct(turn.end.defense)}`)} />
           </Col>
           <Col xs={12} md={6}>
             <Statistic title="沪深300" value={fmtPct(turn.rally.hs300)} />
@@ -775,7 +775,7 @@ function LongBearChapter({ win, stats, names }: { win: LessonWin; stats: LongBea
         notMerge
       />
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        背景四色 = 宏观四象限逐日状态（红 危险 / 蓝 短期情绪扰动 / 橙 尝试复苏 / 绿 正常），不做节点锁定——这正是“一会脱离危险区、一会又回来”的样子；悬停查看当日持仓、单只涨跌与组合当日；折线为 {stats.nav.dates[0]} 把 1 份钱按各策略记账、折算成指数点位（右轴即净值倍数，起点 1.0×）：原始策略 {navX(stats.nav_end.core)}、策略+防御 {navX(stats.nav_end.defense)}、年线空仓 {navX(stats.nav_end.gated)}；蜡烛本身即沪深300（{navX(stats.nav_end.hs300)}）。
+        背景四色 = 宏观四象限逐日状态（红 危险 / 蓝 短期情绪扰动 / 橙 尝试复苏 / 绿 正常），不做节点锁定——这正是“一会脱离危险区、一会又回来”的样子；悬停查看当日持仓、单只涨跌与组合当日；折线为 {stats.nav.dates[0]} 把 1 份钱按各策略记账、折算成指数点位（右轴即净值倍数，起点 1.0×）：进攻策略 {navX(stats.nav_end.core)}、防御策略 {navX(stats.nav_end.defense)}、年线空仓 {navX(stats.nav_end.gated)}；蜡烛本身即沪深300（{navX(stats.nav_end.hs300)}）。
       </Typography.Text>
       <Divider style={{ margin: '14px 0 10px' }} />
       <BlockLabel>释义 · 规则不消除噪声，只把噪声压缩成少数几次决策</BlockLabel>
@@ -786,7 +786,7 @@ function LongBearChapter({ win, stats, names }: { win: LessonWin; stats: LongBea
         <Stat title="逐日双条件触发" value={`${stats.episodes_raw} 次`} suffix={`${stats.short_episodes} 次只持续 1–2 天`} />
         <Stat title="节点锁定后实际防御" value={`${stats.entries_locked} 次`} suffix={`防御天数占比 ${stats.defense_share_locked}%`} />
         <Stat title="指数峰 → 谷" value={fmtPct(stats.peak_trough)} suffix={`${stats.index_peak.date} → ${stats.index_trough.date}`} />
-        <Stat title="防御策略 · 1 起点" value={fmtPct(stats.nav_end.defense)} suffix={`核心 ${fmtPct(stats.nav_end.core)} · 指数 ${fmtPct(stats.nav_end.hs300)}`} />
+        <Stat title="防御策略 · 1 起点" value={fmtPct(stats.nav_end.defense)} suffix={`进攻策略 ${fmtPct(stats.nav_end.core)} · 指数 ${fmtPct(stats.nav_end.hs300)}`} />
       </Row>
       <BlockLabel>为什么反复会逼人交易</BlockLabel>
       <LessonNotes
@@ -794,7 +794,7 @@ function LongBearChapter({ win, stats, names }: { win: LessonWin; stats: LongBea
           `反复是常态：2021 年 9–11 月就 4 次触发，每次只待 1 个交易日；2022-01 那次却持续到 05-30。事前分不清“假摔”还是“真破位”，没有规则就只能被行情牵着走。`,
           `谁的体验最差：公募有申赎确认与仓位约束，来不及在这种节奏里进出；私募能快，但一旦押错风格（比如反弹里选错板块），亏损会比指数更深。市场就是用这种反复逼你交易。`,
           `规则的作用：节点锁定把 ${stats.episodes_raw} 次逐日触发压缩成 ${stats.entries_locked} 次实际切换，防御还是 40% 权益 + 60% 国债而不是清仓；代价是反转第一波慢半拍（见上一节的图 2）。`,
-          `单押一个策略的体验：纯指数在 2024-09 一周 +25% 很爽，但前面要先扛住 ${fmtPct(stats.peak_trough)}；同一起点跑完三年半，防御 ${fmtPct(stats.nav_end.defense)}、核心 ${fmtPct(stats.nav_end.core)}、年线空仓 ${fmtPct(stats.nav_end.gated)}、指数 ${fmtPct(stats.nav_end.hs300)}，代价是 ${stats.entries_locked} 次决策。没有一种拿法能同时给你“不回撤”和“不错过”。`,
+          `单押一个策略的体验：纯指数在 2024-09 一周 +25% 很爽，但前面要先扛住 ${fmtPct(stats.peak_trough)}；同一起点跑完三年半，防御 ${fmtPct(stats.nav_end.defense)}、进攻策略 ${fmtPct(stats.nav_end.core)}、年线空仓 ${fmtPct(stats.nav_end.gated)}、指数 ${fmtPct(stats.nav_end.hs300)}，代价是 ${stats.entries_locked} 次决策。没有一种拿法能同时给你“不回撤”和“不错过”。`,
         ]}
       />
     </Card>

@@ -165,3 +165,26 @@ def test_live_defense_midweek_trigger_locks_to_node_and_recovers() -> None:
     assert nav["2024-01-02"]["daily_return"] is None
     assert nav["2024-01-10"]["daily_return"] is not None
     assert nav["2024-01-16"]["daily_return"] is not None
+
+
+def test_resume_build_reuses_state_before_start() -> None:
+    """增量 defense 从库里的上一次状态恢复，并与全量从 start 之后的决策一致。"""
+    conn = get_conn()
+    _seed(conn)
+    full = defense_live.build(conn, start="2024-01-02", end="2024-01-18", basket_fn=_basket)
+    defense_live.rebuild(conn, start="2024-01-02", end="2024-01-18", basket_fn=_basket)
+    start = "2024-01-10"
+
+    incremental = defense_live.build(
+        conn, start=start, end="2024-01-18", basket_fn=_basket, resume=True
+    )
+
+    assert incremental["start"] == start
+    full_states = {row["date"]: row for row in full["states"] if row["date"] >= start}
+    inc_states = {row["date"]: row for row in incremental["states"]}
+    assert inc_states == full_states
+    full_decisions = {row["date"]: row for row in full["decisions"] if row["date"] >= start}
+    inc_decisions = {row["date"]: row for row in incremental["decisions"]}
+    assert inc_decisions == full_decisions
+    full_events = [row for row in full["events"] if row["event_date"] >= start]
+    assert incremental["events"] == full_events

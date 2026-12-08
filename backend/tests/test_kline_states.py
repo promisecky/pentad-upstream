@@ -167,3 +167,27 @@ def test_score_uses_trend_as_main_factor() -> None:
     assert first["core_score"] == second["core_score"] == 0.0
     # 趋势分占 60%: ±0.5 的趋势差直接拉开 ±0.3 的综合分
     assert first["baseline_score"] == -0.3 and second["baseline_score"] == 0.3
+
+
+def test_day_only_provider_can_load_window_without_full_history() -> None:
+    """core 只需要日线；窗口加载的日线状态应与全历史加载一致，周/月不参与。"""
+    conn = get_conn()
+    bars = _weekday_bars(320)
+    with conn:
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '510300', ?, 1000000)",
+            bars,
+        )
+    signal, close = bars[-1]
+    full = states.MacdStateProvider.load(conn, signal)
+    windowed = states.MacdStateProvider.load(
+        conn, signal, start=bars[-250][0], periods=("day",)
+    )
+
+    expected = full.states("510300", signal, close)["day"]
+    got = windowed.states("510300", signal, close)
+    assert got["week"] is None and got["month"] is None
+    assert got["day"] is not None and expected is not None
+    assert got["day"]["zone"] == expected["zone"]
+    assert got["day"]["trend"] == expected["trend"]
+    assert got["day"]["hist"] == pytest.approx(expected["hist"], abs=1e-6)

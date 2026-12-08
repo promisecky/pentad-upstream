@@ -50,12 +50,22 @@ def _has_bar(conn: Any, day: str) -> bool:
     return conn.execute("SELECT 1 FROM etf_daily WHERE date = ? LIMIT 1", (day,)).fetchone() is not None
 
 
-def _core_stale(conn: Any, calendar: list[str], last_bar: str) -> bool:
-    """日历上的最新换仓节点是否还没落库(节点日必须有行情, 否则等下一晚)。"""
+def _core_stale_node(conn: Any, calendar: list[str], last_bar: str) -> str | None:
+    """最早的缺失/旧规则节点；节点日必须有行情，否则等下一晚。"""
     nodes = rebalance.rebalance_nodes(calendar, core.CORE_ANCHOR, last_bar)
     if not nodes or not _has_bar(conn, nodes[-1]):
-        return False
-    return core_store.node_at(conn, last_bar) != nodes[-1]
+        return None
+    existing = {
+        str(row["signal_date"])[:10]
+        for row in core_store.list_nodes(conn, end=last_bar)
+    }
+    for node in nodes:
+        if node not in existing:
+            return node
+    for row in core_store.list_nodes(conn, start=nodes[0], end=last_bar):
+        if row.get("rule_version") != core_backfill.RULE_VERSION:
+            return str(row["signal_date"])[:10]
+    return None
 
 
 def _final_node_needs_rebuild(conn: Any, calendar: list[str], last_bar: str) -> bool:
@@ -125,8 +135,14 @@ def records_start(conn: Any, calendar: list[str], last_bar: str) -> str | None:
     return min(start, lagging[0]) if lagging else start
 
 
-def _rebuild_records(conn: Any, calendar: list[str], last_bar: str, report: Report) -> int:
-    start = records_start(conn, calendar, last_bar)
+def _rebuild_records(
+    conn: Any,
+    calendar: list[str],
+    last_bar: str,
+    report: Report,
+    start: str | None = None,
+) -> int:
+    start = start or records_start(conn, calendar, last_bar)
     if not start:
         return 0
     report("records", f"重算 {start} → {last_bar}")
@@ -162,10 +178,11 @@ def _refresh_strategy_layer(
     conn: Any,
     report: Report,
     macro: dict[str, Any] | None = None,
+    since: str | None = None,
 ) -> None:
     """节点/日度记录落库后刷新 L3 策略读模型, 保证三个 tab 同一事实源。"""
     report("strategy", "同步三策略实体")
-    strategy_sync.sync_all(conn, macro=macro)
+    strategy_sync.sync_all(conn, macro=macro, since=since)
     # 日度广度物化一次，宏观页不再每次请求重算全历史。
     report("macro_breadth", "物化 MA60 水位快照")
     macro_snapshot.materialize_latest(conn, force=True)
@@ -210,14 +227,22 @@ def close_chain(report: Report) -> dict[str, Any]:
     if last_bar is None or last_bar < today:
         return {"skipped": "今日行情尚未发布", "last_bar": last_bar}
 
-    # 宏观先重建一次：后面的 gated 状态与防御读模型共用，避免 sync_all 再算一遍。
-    report("macro", "重建宏观(供 gated/防御)")
-    macro = analytics_backfill.rebuild_macro(conn)
+    record_start = records_start(conn, calendar, last_bar)
+    core_start = _core_stale_node(conn, calendar, last_bar)
+    since = min(
+        [day for day in (record_start, core_start) if day] or [last_bar]
+    )
+
+    # 只重建 since 起的宏观窗口；gated 状态和防御读模型共用这份结果。
+    report("macro", f"重建宏观 {since} → {last_bar}")
+    macro = analytics_backfill.rebuild_macro(conn, start=since, end=last_bar)
 
     core_written = 0
-    if _core_stale(conn, calendar, last_bar):
-        report("core", "换仓节点重算")
-        result = core_backfill.rebuild(conn, end=last_bar, on_progress=_progress(report, "core"))
+    if core_start:
+        report("core", f"增量重算节点 {core_start} → {last_bar}")
+        result = core_backfill.rebuild(
+            conn, start=core_start, end=last_bar, on_progress=_progress(report, "core")
+        )
         core_written = int(result.get("written") or 0)
         calendar = features.trading_days(conn)
     elif _final_node_needs_rebuild(conn, calendar, last_bar):
@@ -230,10 +255,11 @@ def close_chain(report: Report) -> dict[str, Any]:
         report("core", f"{heal} 旧节点未完成, 兜底重算")
         core_backfill.rebuild_node(conn, heal)
         core_written += 1
+        since = min(since, heal)
 
-    record_days = _rebuild_records(conn, calendar, last_bar, report)
+    record_days = _rebuild_records(conn, calendar, last_bar, report, start=record_start)
     _warm_screen(conn, last_bar, report)
-    _refresh_strategy_layer(conn, report, macro=macro)
+    _refresh_strategy_layer(conn, report, macro=macro, since=since)
     report(None, None)
     return {"last_bar": last_bar, "core_nodes": core_written, "record_days": record_days}
 
@@ -252,18 +278,22 @@ def shares_chain(report: Report) -> dict[str, Any]:
     _refresh_etf_list(report)
     report("shares", f"重拉最近 {SHARES_RESYNC_DAYS} 个交易日份额")
     raw_jobs.backfill_shares(on_progress=_progress(report, "shares"), recent_days=SHARES_RESYNC_DAYS, end_date=last_bar)
-    # 份额链也可能承担收盘链失败后的兜底：先刷新 macro，再补节点。
-    report("macro", "重建宏观(供 gated/防御)")
-    macro = analytics_backfill.rebuild_macro(conn)
-    nodes = 0
+    # 份额链也可能承担收盘链失败后的兜底：只重建最近的宏观/节点窗口。
+    record_start = records_start(conn, calendar, last_bar)
     heal = node_to_complete(conn, calendar, last_bar)
+    since = min(
+        [day for day in (record_start, heal) if day] or [last_bar]
+    )
+    report("macro", f"重建宏观 {since} → {last_bar}")
+    macro = analytics_backfill.rebuild_macro(conn, start=since, end=last_bar)
+    nodes = 0
     if heal:
         report("core", f"{heal} 旧节点未完成, 兜底重算")
         core_backfill.rebuild_node(conn, heal)
         nodes = 1
-    record_days = _rebuild_records(conn, calendar, last_bar, report)
+    record_days = _rebuild_records(conn, calendar, last_bar, report, start=record_start)
     _warm_screen(conn, last_bar, report)
-    _refresh_strategy_layer(conn, report, macro=macro)
+    _refresh_strategy_layer(conn, report, macro=macro, since=since)
     report(None, None)
     return {
         "last_bar": last_bar,

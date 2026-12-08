@@ -123,8 +123,16 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
     raw["date"] = pd.to_datetime(raw["date"])
     close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
     volume = raw.pivot(index="date", columns="code", values="volume").sort_index()
+    has_bar = (
+        raw.assign(_bar=1)
+        .pivot(index="date", columns="code", values="_bar")
+        .sort_index()
+        .reindex(index=close.index, columns=close.columns)
+        .fillna(0)
+        .astype(bool)
+    )
     ma60 = close.rolling(60).mean()
-    valid = ma60.iloc[-1].notna()
+    valid = ma60.iloc[-1].notna() & has_bar.iloc[-1]
     last = close.iloc[-1]
     ma_last = ma60.iloc[-1]
     vol5 = volume.tail(5).mean()

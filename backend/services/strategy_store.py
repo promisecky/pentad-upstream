@@ -321,6 +321,31 @@ def replace_events(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[s
     return len(rows)
 
 
+def insert_events(conn: sqlite3.Connection, strategy_id: str, rows: list[dict[str, Any]]) -> int:
+    """增量插入事件，不清除历史；调用方负责先删除重叠区间。"""
+    if not rows:
+        return 0
+    with conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_event "
+            "(strategy_id, event_date, event_type, from_state, to_state, node_date, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    strategy_id,
+                    r["event_date"],
+                    r["event_type"],
+                    r.get("from_state"),
+                    r.get("to_state"),
+                    r.get("node_date"),
+                    r.get("reason"),
+                )
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
 def events(
     conn: sqlite3.Connection, strategy_id: str, start: str | None = None, end: str | None = None
 ) -> list[dict[str, Any]]:
@@ -549,6 +574,22 @@ def delete_strategy_nodes(conn: sqlite3.Connection, strategy_id: str) -> None:
             "strategy_event",
         ):
             conn.execute(f"DELETE FROM {table} WHERE strategy_id=?", (strategy_id,))
+
+
+def delete_strategy_range(conn: sqlite3.Connection, strategy_id: str, start: str) -> None:
+    """只清 start 及之后的节点读模型，保留更早历史，供增量 defense 重建。"""
+    with conn:
+        for table, column in (
+            ("strategy_ranking", "as_of_date"),
+            ("strategy_state", "date"),
+            ("strategy_holding", "signal_date"),
+            ("strategy_trade", "signal_date"),
+            ("strategy_event", "event_date"),
+        ):
+            conn.execute(
+                f"DELETE FROM {table} WHERE strategy_id=? AND {column}>=?",
+                (strategy_id, start),
+            )
 
 
 def delete_strategy(conn: sqlite3.Connection, strategy_id: str) -> None:

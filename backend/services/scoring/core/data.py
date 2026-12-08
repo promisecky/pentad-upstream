@@ -41,7 +41,10 @@ def load_context(conn: sqlite3.Connection, signal: str, load_end: str | None = N
         "shares_dates": {c: [pt["date"] for pt in pts] for c, pts in shares_all.items()},
         "shares_through": max((pts[-1]["date"] for pts in shares_all.values() if pts), default=None),
         "bench": indices.get(cross_section.HS300_CODE, []),
-        "provider": macd_states.MacdStateProvider.load(conn, end),
+        # core 只用日线穿轴年龄；从窗口起点加载日线，避免为一次评分载入全部历史三周期。
+        "provider": macd_states.MacdStateProvider.load(
+            conn, end, start=data_start, periods=("day",)
+        ),
     }
 
 

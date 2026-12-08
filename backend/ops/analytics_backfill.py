@@ -33,27 +33,54 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
         return {"rows": 0}
     end = end or latest
     codes = _equity_codes(conn)
+    # 只取 start 前约 320 个交易日做滚动窗口；这样增量刷新不会每次 pivot 2013 年至今。
+    calendar = [
+        str(row[0])
+        for row in conn.execute(
+            "SELECT date FROM trade_calendar WHERE date <= ? ORDER BY date",
+            (start,),
+        )
+    ]
+    data_start = (
+        "2013-01-01"
+        if start <= "2015-01-01"
+        else calendar[max(0, len(calendar) - 321)] if calendar else "2013-01-01"
+    )
     raw = pd.read_sql(
-        "SELECT code, date, close FROM etf_daily WHERE date >= '2013-01-01' AND close > 0",
+        "SELECT code, date, close FROM etf_daily WHERE date >= ? AND close > 0",
         conn,
+        params=(data_start,),
     )
     raw["date"] = pd.to_datetime(raw.date)
     raw = raw[raw.code.isin(codes)]
     close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
+    # 只有当天真有 K 线的标的才进入广度分母；不能用 ffill 后的陈旧收盘无限计数。
+    bar_mask = (
+        raw.assign(_bar=1)
+        .pivot(index="date", columns="code", values="_bar")
+        .sort_index()
+        .reindex(index=close.index, columns=close.columns)
+        .fillna(0)
+        .astype(bool)
+    )
     ma60 = close.rolling(60).mean()
-    valid = ma60.notna()
+    valid = ma60.notna() & bar_mask
     breadth = ((close > ma60) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, pd.NA)
     breadth = pd.to_numeric(breadth, errors="coerce").dropna()
-    # 与 breadth60 同一权益 ETF 口径：MA60 有效且有前收盘。
+    # 当日和前一交易日都必须有真实 K 线；停牌期间的陈旧收盘不能算成 0% 涨跌。
     ret1 = close.pct_change()
-    ret1_valid = ret1.notna() & valid
+    ret1_valid = ret1.notna() & valid & bar_mask.shift(1, fill_value=False)
     ret1_up = ((ret1 > 0) & ret1_valid).sum(axis=1)
     ret1_down = ((ret1 < 0) & ret1_valid).sum(axis=1)
     ret1_flat = ((ret1 == 0) & ret1_valid).sum(axis=1)
     ret1_n = ret1_valid.sum(axis=1)
     ret1_median = ret1.where(ret1_valid).median(axis=1)
 
-    idx = pd.read_sql("SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01'", conn)
+    idx = pd.read_sql(
+        "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= ?",
+        conn,
+        params=(data_start,),
+    )
     idx["date"] = pd.to_datetime(idx.date)
     hs = idx.set_index("date").close.sort_index()
     hs_ma = hs.rolling(250).mean()

@@ -163,3 +163,57 @@ def test_provisional_row_merges_intraday_points_without_writing_facts() -> None:
     assert row["ret1_down_ratio"] == 0.5
     assert row["ret1_flat_ratio"] == 0.1
     assert router._provisional_row(history, {**live, "points": []}) is None
+
+
+def test_incremental_macro_matches_full_and_preserves_earlier_rows() -> None:
+    conn = get_conn()
+    days = _seed(conn)
+    analytics_backfill.rebuild_macro(conn, start=days[0], end=days[-1])
+    full = {
+        row["signal_date"]: dict(row)
+        for row in conn.execute("SELECT * FROM fact_macro_daily WHERE signal_date BETWEEN ? AND ?", (days[0], days[-1]))
+    }
+    start = days[60]
+    with conn:
+        conn.execute("DELETE FROM fact_macro_daily WHERE signal_date >= ?", (start,))
+
+    result = analytics_backfill.rebuild_macro(conn, start=start, end=days[-1])
+
+    assert result["start"] == start
+    increment = {
+        row["signal_date"]: dict(row)
+        for row in conn.execute("SELECT * FROM fact_macro_daily WHERE signal_date >= ?", (start,))
+    }
+    assert set(increment) == {day for day in days if day >= start}
+    for day, row in increment.items():
+        keys = (
+            "hs300_close", "hs300_ma250", "breadth60", "risk_condition",
+            "ret1_valid", "ret1_up", "ret1_down", "ret1_flat", "median_ret1",
+        )
+        for key in keys:
+            assert row[key] == full[day][key], (day, key)
+    assert conn.execute("SELECT COUNT(*) FROM fact_macro_daily WHERE signal_date < ?", (start,)).fetchone()[0] >= 1
+
+
+def test_macro_excludes_etf_without_current_bar() -> None:
+    """停牌/退市标的不能用 ffill 的陈旧收盘进入 breadth 分母或涨跌家数。"""
+    conn = get_conn()
+    days = _seed(conn)
+    with conn:
+        conn.execute(
+            "INSERT INTO etfs (code, name, fund_type) VALUES ('513999', '退市测试ETF', '指数型-股票')"
+        )
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '513999', 100, 1000000)",
+            [(day,) for day in days[:65]],
+        )
+
+    analytics_backfill.rebuild_macro(conn, start=days[0], end=days[-1])
+    row = conn.execute(
+        "SELECT breadth60, ret1_valid, ret1_flat FROM fact_macro_daily WHERE signal_date=?",
+        (days[-1],),
+    ).fetchone()
+
+    assert row["ret1_valid"] == 3
+    assert row["ret1_flat"] == 1
+    assert row["breadth60"] == pytest.approx(1 / 3, abs=1e-4)

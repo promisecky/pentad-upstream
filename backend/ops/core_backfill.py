@@ -156,21 +156,27 @@ def rebuild(
     if not calendar:
         return {"nodes": 0, "written": 0, "overrides": 0}
     end = end or calendar[-1]
-    start = start or core.CORE_ANCHOR
-    nodes = rebalance.rebalance_nodes(calendar, core.CORE_ANCHOR, end)
+    all_nodes = rebalance.rebalance_nodes(calendar, core.CORE_ANCHOR, end)
+    if not all_nodes:
+        return {"nodes": 0, "written": 0, "overrides": 0}
+
+    # start 之后的节点才重算；更早节点用已有决策提供 held，不再逐节点评分。
+    # 只有空库/规则版本过期/找不到前置决策时才退回锚点全量。
+    requested = start or core.CORE_ANCHOR
+    if full or _stale_rule(conn, requested, end):
+        requested = core.CORE_ANCHOR
+    held = _resume_holdings(conn, requested, core.CORE_ANCHOR)
+    if held is None:
+        requested = core.CORE_ANCHOR
+        held = []
+    nodes = [node for node in all_nodes if node >= requested]
     if not nodes:
         return {"nodes": 0, "written": 0, "overrides": 0}
-    if full or _stale_rule(conn, start, end):
-        start = core.CORE_ANCHOR
 
+    # 只加载从第一个待重算节点起的 270 日窗口；不再从 2015 起加载全历史。
     ctx = core_data.load_context(conn, nodes[0], load_end=end)
-    held = _resume_holdings(conn, start, core.CORE_ANCHOR)
-    resume = held is not None
-    held = held or []
     written: list[str] = []
     for signal in nodes:
-        if resume and signal < start:
-            continue
         full_scored = core_data.score_signal(
             ctx, signal, min_aum, shares_before=True,
             min_amount_yi=None, relative_liquidity=False,
@@ -180,19 +186,18 @@ def rebuild(
             # 交易日历含未来日期, 尾部还没有行情: 不落空决策, 持仓延续。
             continue
         target = rebalance.rebalance(held, [r["code"] for r in scored])
-        if signal >= start:
-            _write_node(
-                conn, signal, _next_node(calendar, signal), scored, held, target, min_aum,
-                details=full_scored,
-            )
-            written.append(signal)
-            if on_progress:
-                on_progress(len(written), len([d for d in nodes if d >= start]), f"{signal} 持仓 {len(target)} 只")
+        _write_node(
+            conn, signal, _next_node(calendar, signal), scored, held, target, min_aum,
+            details=full_scored,
+        )
+        written.append(signal)
+        if on_progress:
+            on_progress(len(written), len(nodes), f"{signal} 持仓 {len(target)} 只")
         held = target
 
-    core_store.prune_nodes(conn, start, end, written)
+    core_store.prune_nodes(conn, requested, end, written)
     # v7 起 core 不再写防御联动 override; 同时清理历史 v3-v6 遗留。
-    core_store.prune_overrides(conn, start, end, [])
+    core_store.prune_overrides(conn, requested, end, [])
     return {
         "nodes": len(nodes),
         "written": len(written),

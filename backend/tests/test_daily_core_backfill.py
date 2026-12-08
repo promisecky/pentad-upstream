@@ -307,3 +307,28 @@ def test_node_keeps_sell_row_when_holding_drops_below_liquidity() -> None:
     assert [(pick["code"], pick["action"]) for pick in data["sells"] if pick["code"] == victim] == [
         (victim, "sell")
     ]
+
+
+def test_incremental_rebuild_only_scores_nodes_from_start(monkeypatch) -> None:
+    """增量重算只从 start 节点开始评分，更早节点不动。"""
+    conn = get_conn()
+    _seed_days(conn)
+    core_backfill.rebuild(conn)
+    nodes = [row["signal_date"] for row in core_store.list_nodes(conn)]
+    target = nodes[5]
+    before = {day: core_store.get_node(conn, day) for day in nodes[:5]}
+
+    calls: list[str] = []
+    original = core_backfill.core_data.score_signal
+
+    def spy(ctx, signal, *args, **kwargs):
+        calls.append(signal)
+        return original(ctx, signal, *args, **kwargs)
+
+    monkeypatch.setattr(core_backfill.core_data, "score_signal", spy)
+    result = core_backfill.rebuild(conn, start=target)
+
+    assert result["start"] == target
+    assert min(calls) >= target
+    assert set(calls) <= set(nodes[5:])
+    assert {day: core_store.get_node(conn, day) for day in nodes[:5]} == before

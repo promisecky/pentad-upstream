@@ -57,10 +57,17 @@ def _theme(name: str | None) -> str:
     return "其他"
 
 
-def _breadth(close: pd.DataFrame, ma60: pd.DataFrame, codes: set[str]) -> pd.Series:
+def _breadth(
+    close: pd.DataFrame,
+    ma60: pd.DataFrame,
+    codes: set[str],
+    has_bar: pd.DataFrame | None = None,
+) -> pd.Series:
     """市场广度只统计权益候选；国债 511010 只用于防御组合，不能进 breadth60 分母。"""
     columns = [code for code in close.columns if code in codes]
     valid = ma60[columns].notna()
+    if has_bar is not None:
+        valid = valid & has_bar[columns].astype(bool)
     return ((close[columns] > ma60[columns]) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, math.nan)
 
 
@@ -159,6 +166,7 @@ def build_at(
 ) -> dict[str, Any]:
     """按指定日期重建防御篮子；只使用 <= as_of 的数据。
 
+    候选必须在 as_of 当天有真实 K 线；ffill 出的停牌/退市陈旧收盘不参与候选和 breadth。
     with_ma60=True 时，评分仍用全部通过硬底线的候选，只在选 top3 时跳过
     自身收盘价低于 MA60 的标的（不改变其他标的的分数）。
     min_amount/amount_window 供资金量敏感的流动性研究使用；默认按 v6 相对口径：
@@ -191,11 +199,19 @@ def build_at(
     close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
     if close.empty or latest_ts not in close.index:
         return _empty_build(latest, with_ma60, "行情不足")
+    bar_mask = (
+        raw.assign(_bar=1)
+        .pivot(index="date", columns="code", values="_bar")
+        .sort_index()
+        .reindex(index=close.index, columns=close.columns)
+        .fillna(0)
+        .astype(bool)
+    )
     amount = (raw.pivot(index="date", columns="code", values="volume").sort_index().ffill() * close * 100)
     returns = close.pct_change(fill_method=None)
 
     ma60 = close.rolling(60).mean()
-    breadth = _breadth(close, ma60, all_codes)
+    breadth = _breadth(close, ma60, all_codes, bar_mask)
     breadth_now = float(breadth.get(latest_ts, math.nan))
     index = pd.read_sql(
         "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01' ORDER BY date",
@@ -235,10 +251,14 @@ def build_at(
     hist = hist.loc[common]
     market = market.loc[common]
     mkt = market.iloc[1:]
+    latest_codes = set(raw.loc[raw["date"] == latest_ts, "code"])
 
     candidates: list[dict[str, Any]] = []
     for code in hist.columns:
         if code == TREASURY_CODE or code not in all_codes:
+            continue
+        if code not in latest_codes:
+            # 停牌/退市没有 as_of 当天真实 K 线，不能用陈旧收盘进入防御候选。
             continue
         rr = hist[code].iloc[1:].dropna()
         idx = rr.index.intersection(mkt.dropna().index)
@@ -429,8 +449,16 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
     raw["date"] = pd.to_datetime(raw.date)
     raw = raw[raw.code.isin(codes)]
     close = raw.pivot(index="date", columns="code", values="close").sort_index().ffill()
+    bar_mask = (
+        raw.assign(_bar=1)
+        .pivot(index="date", columns="code", values="_bar")
+        .sort_index()
+        .reindex(index=close.index, columns=close.columns)
+        .fillna(0)
+        .astype(bool)
+    )
     ma60 = close.rolling(60).mean()
-    valid = ma60.notna()
+    valid = ma60.notna() & bar_mask
     breadth = ((close > ma60) & valid).sum(axis=1) / valid.sum(axis=1).replace(0, math.nan)
     index = pd.read_sql(
         "SELECT date, close FROM index_daily WHERE code = '000300' AND date >= '2013-01-01' ORDER BY date",
