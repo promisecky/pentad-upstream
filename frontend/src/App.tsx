@@ -12,6 +12,7 @@ const EtfList = lazy(() => import('./pages/EtfList'));
 const Home = lazy(() => import('./pages/Home'));
 const MacroOverview = lazy(() => import('./pages/MacroOverview'));
 const FactorGuide = lazy(() => import('./pages/FactorGuide'));
+const MarketLessons = lazy(() => import('./pages/MarketLessons'));
 const Jobs = lazy(() => import('./pages/Jobs'));
 const Schedules = lazy(() => import('./pages/Schedules'));
 
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { to: '/macro', label: '宏观', match: (path: string) => path === '/macro' },
   { to: '/strategy/today', label: '策略', match: (path: string) => path.startsWith('/strategy') || path === '/daily' },
   { to: '/factors', label: '因子说明', match: (path: string) => path === '/factors' },
+  { to: '/lessons', label: '市场课', match: (path: string) => path === '/lessons' },
 ];
 
 const OPS_ITEMS = [
@@ -185,6 +187,7 @@ export default function App() {
             <Route path="/schedules" element={<Schedules />} />
             <Route path="/architecture" element={<ArchitecturePage />} />
             <Route path="/factors" element={<FactorGuide />} />
+            <Route path="/lessons" element={<MarketLessons />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
