@@ -113,10 +113,28 @@ def _daily_ranges(
     return [(start, today)]
 
 
+def _attach_raw_close(code: str, rows: list[dict], start: str, end: str) -> None:
+    """给 qfq 日线补未复权收盘；raw 拉取失败不阻断 qfq 落库，后续回填脚本可补齐。"""
+    if not rows:
+        return
+    try:
+        raw_bars = kline_fetch.fetch_kline(code, start_date=start, end_date=end, fq="")
+    except Exception as exc:  # noqa: BLE001 - 未复权是辅助口径，失败不应丢 qfq 行情
+        print(f"[FETCH] raw_close {code} failed: {type(exc).__name__}: {exc}")
+        return
+    raw = {str(bar["date"])[:10]: bar.get("close") for bar in raw_bars if bar.get("date")}
+    for row in rows:
+        value = raw.get(str(row.get("date", ""))[:10])
+        if value is not None:
+            row["raw_close"] = value
+
+
 def _daily_one(code: str, stats: dict[str, tuple[str, str, int]], today: str, calendar: list[str]) -> int:
     written = 0
     for start, end in _daily_ranges(code, stats, today, calendar, final_bar_ready()):
-        written += daily_repo.upsert_rows(code, kline_fetch.fetch_kline(code, start_date=start, end_date=end))
+        rows = kline_fetch.fetch_kline(code, start_date=start, end_date=end)
+        _attach_raw_close(code, rows, start, end)
+        written += daily_repo.upsert_rows(code, rows)
     return written
 
 

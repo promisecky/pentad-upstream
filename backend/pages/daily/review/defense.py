@@ -185,7 +185,7 @@ def build_at(
 
     start = (latest_ts - pd.Timedelta(days=260)).strftime("%Y-%m-%d")
     raw = pd.read_sql(
-        "SELECT code, date, close, volume FROM etf_daily "
+        "SELECT code, date, close, raw_close, volume FROM etf_daily "
         "WHERE date >= ? AND date <= ? AND close > 0 AND volume IS NOT NULL",
         conn,
         params=(start, latest),
@@ -207,7 +207,12 @@ def build_at(
         .fillna(0)
         .astype(bool)
     )
-    amount = (raw.pivot(index="date", columns="code", values="volume").sort_index().ffill() * close * 100)
+    # 成交额用未复权收盘；qfq close 仍用于收益/MA。
+    raw["amount_close"] = pd.to_numeric(raw["raw_close"], errors="coerce").fillna(
+        pd.to_numeric(raw["close"], errors="coerce")
+    )
+    amount_price = raw.pivot(index="date", columns="code", values="amount_close").sort_index().ffill()
+    amount = raw.pivot(index="date", columns="code", values="volume").sort_index().ffill() * amount_price * 100
     returns = close.pct_change(fill_method=None)
 
     ma60 = close.rolling(60).mean()

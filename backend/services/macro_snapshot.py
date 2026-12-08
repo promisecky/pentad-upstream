@@ -112,7 +112,7 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
     names = meta.set_index("code")["name"].to_dict() if not meta.empty else {}
 
     raw = pd.read_sql(
-        "SELECT code, date, close, volume FROM etf_daily "
+        "SELECT code, date, close, raw_close, volume FROM etf_daily "
         "WHERE date >= 2013-01-01 AND date <= ? AND close > 0 ORDER BY code, date",
         conn,
         params=(signal_date,),
@@ -134,6 +134,7 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
     ma60 = close.rolling(60).mean()
     valid = ma60.iloc[-1].notna() & has_bar.iloc[-1]
     last = close.iloc[-1]
+    raw_last = raw.sort_values("date").groupby("code").tail(1).set_index("code")["raw_close"].to_dict()
     ma_last = ma60.iloc[-1]
     vol5 = volume.tail(5).mean()
 
@@ -157,6 +158,8 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
         if not bool(valid.get(code, False)):
             continue
         price = float(last[code])
+        raw_value = raw_last.get(code)
+        raw_price = float(raw_value) if pd.notna(raw_value) else price
         ma = float(ma_last[code])
         if not price or not ma:
             continue
@@ -167,8 +170,9 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
         theme = themes.theme_of(names.get(str(code)))
         group = _group_theme(theme)
         amount = vol5.get(code)
-        amount_yi = float(amount) * price / 1e8 if pd.notna(amount) else None
-        aum_yi = shares_last.get(str(code), 0.0) * price if str(code) in shares_last else None
+        # volume 单位为手(1 手=100 份)，成交额(亿) = 手 × 100 × 未复权价 / 1e8。
+        amount_yi = float(amount) * 100 * raw_price / 1e8 if pd.notna(amount) else None
+        aum_yi = shares_last.get(str(code), 0.0) * raw_price if str(code) in shares_last else None
         rows.append(
             {
                 "code": str(code),

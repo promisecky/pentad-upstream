@@ -124,7 +124,7 @@ def _load_by_code(conn: sqlite3.Connection, sql: str, start: str, end: str) -> d
 def load_daily(conn: sqlite3.Connection, start: str, end: str) -> dict[str, list[dict[str, Any]]]:
     return _load_by_code(
         conn,
-        "SELECT date, code, close, volume FROM etf_daily WHERE date BETWEEN ? AND ? ORDER BY code, date",
+        "SELECT date, code, close, volume, raw_close FROM etf_daily WHERE date BETWEEN ? AND ? ORDER BY code, date",
         start,
         end,
     )
@@ -198,6 +198,9 @@ def build_features(
                 split_5d = scale.split_events(window)
         info = meta.get(code, {})
         r20 = _ret(closes, 20)
+        raw_close = bars[-1].get("raw_close")
+        # raw_close 是未复权价，必须配未复权份额；折算后的 shares_yi 只用于 qfq 口径。
+        aum_shares = shares_raw if raw_close and shares_raw else shares_yi
         rows.append(
             {
                 "code": code,
@@ -217,7 +220,7 @@ def build_features(
                 "flow_5d_raw": flow_raw,
                 "flow_suspect": suspect,
                 "share_split_5d": split_5d,
-                "aum_yi": closes[-1] * shares_yi if shares_yi else None,
+                "aum_yi": ((raw_close or closes[-1]) * aum_shares) if aum_shares else None,
                 **profile.build(bars, pool, r20 or 0.0),
                 **factors.build(bars, bench),
             }

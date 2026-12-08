@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS etf_daily (
     date TEXT NOT NULL,
     code TEXT NOT NULL,
     open REAL, close REAL, high REAL, low REAL, volume REAL,
+    raw_close REAL,
     PRIMARY KEY (date, code)
 );
 CREATE INDEX IF NOT EXISTS idx_daily_code_date ON etf_daily (code, date);
@@ -97,6 +98,14 @@ def _migrate_etfs(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_etf_daily(conn: sqlite3.Connection) -> None:
+    """兼容已有库：补 raw_close（未复权收盘）；历史数据回填前允许为 NULL。"""
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(etf_daily)")}
+    if "raw_close" not in columns:
+        conn.execute("ALTER TABLE etf_daily ADD COLUMN raw_close REAL")
+        conn.commit()
+
+
 def get_conn() -> sqlite3.Connection:
     """每线程独立连接(WAL 允许读写并发); 共用连接曾被 API 线程池并发使用导致连接损坏。"""
     conn: sqlite3.Connection | None = getattr(_local, "conn", None)
@@ -108,5 +117,6 @@ def get_conn() -> sqlite3.Connection:
         conn.execute("PRAGMA busy_timeout=10000")
         conn.executescript(SCHEMA)
         _migrate_etfs(conn)
+        _migrate_etf_daily(conn)
         _local.conn = conn
     return conn

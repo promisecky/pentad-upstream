@@ -41,7 +41,12 @@ def _turnover_series(bars: list[dict[str, Any]], pool: list[dict[str, Any]], n: 
 def build(bars: list[dict[str, Any]], pool: list[dict[str, Any]], r20: float) -> dict[str, Any]:
     closes = [b["close"] for b in bars]
     volumes = [b["volume"] for b in bars]
-    amounts = [v * VOLUME_SHARES_MULTIPLIER * c / 1e8 for v, c in zip(volumes[-PROFILE_BARS:], closes[-PROFILE_BARS:])]
+    # 成交额用未复权收盘（真实成交价）；收益/回撤仍用前复权 close。
+    raw_closes = [b.get("raw_close") or b["close"] for b in bars]
+    amounts = [
+        v * VOLUME_SHARES_MULTIPLIER * c / 1e8
+        for v, c in zip(volumes[-PROFILE_BARS:], raw_closes[-PROFILE_BARS:])
+    ]
     turnovers = _turnover_series(bars, pool, PROFILE_BARS)
     amount_ok = len(amounts) == PROFILE_BARS and max(amounts) <= MAX_PLAUSIBLE_AMOUNT_YI
     turnover_ok = amount_ok and all(t is not None and t <= MAX_PLAUSIBLE_TURNOVER for t in turnovers)

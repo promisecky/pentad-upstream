@@ -158,7 +158,7 @@ def describe(
     if len(bars) >= 61 and math.isfinite(r20) and math.isfinite(vol20) and vol20:
         out["z20"] = r20 / (vol20 / math.sqrt(252) * math.sqrt(20))
     if len(bars) >= 60:
-        amounts = [float(b["volume"]) * float(b["close"]) for b in bars[-60:]]
+        amounts = [float(b["volume"]) * float(b.get("raw_close") or b["close"]) for b in bars[-60:]]
         sd = statistics.pstdev(amounts)
         if sd and math.isfinite(sd):
             out["amount_z_60"] = (statistics.fmean(amounts[-5:]) - statistics.fmean(amounts)) / sd

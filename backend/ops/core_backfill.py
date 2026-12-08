@@ -25,7 +25,7 @@ from services.scoring.core import rebalance
 from services.scoring.core import score as core
 from services.scoring.core import store as core_store
 
-RULE_VERSION = "core8-t1-v7"
+RULE_VERSION = "core8-t1-v8"
 KEEP_TOP = 20  # 页面展示前 20; 持仓即使排名掉队也强制保留
 
 ProgressFn = Callable[[int, int, str], None]

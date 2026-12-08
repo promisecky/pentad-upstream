@@ -25,7 +25,7 @@ TABLES: list[dict[str, Any]] = [
     {"name": "etfs", "layer": "L1", "kind": "remote", "origin": "AkShare 基金名录 + seed 快照",
      "description": "ETF 名录、fund_type、上市日、跟踪指数与生命周期状态（active/delisted）"},
     {"name": "etf_daily", "layer": "L1", "kind": "remote", "origin": "腾讯/新浪日K + seed 快照",
-     "description": "ETF 日K（开高低收/量）；16:15 后覆盖为收盘终值"},
+     "description": "ETF 日K（前复权 OHLCV + raw_close 未复权收盘）；16:15 后覆盖为终值"},
     {"name": "etf_shares", "layer": "L1", "kind": "remote", "origin": "交易所份额（T+1）+ seed 快照",
      "description": "ETF 每日份额（亿份）"},
     {"name": "etf_share_scale", "layer": "L1", "kind": "computed", "origin": "etf_daily + etf_shares 折算甄别",

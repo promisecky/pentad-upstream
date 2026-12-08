@@ -74,8 +74,26 @@ strategy_ledger_period / strategy_ledger_period_meta
 - `api_read_model`：导入后由 API 重新读穿；
 - `fitted_daily_*`：由生产日度记录链维护。
 
+## raw_close 迁移
+
+`etf_daily.raw_close`（未复权收盘）属于原始行情列，不在 `TABLES` 里。首次启用或大规模补历史时：
+
+```bash
+# 本地 shadow 导出（只含 code/date/raw_close）
+cd backend
+../.venv/bin/python scripts/import_raw_close.py export \
+  --db /tmp/pentad-shadow/home/dailyscope.db --out /tmp/raw_close.sqlite
+
+# 生产导入：只 UPDATE 已存在的 (code, date)，不新增/覆盖其它原始列
+scp /tmp/raw_close.sqlite root@47.93.237.127:/tmp/raw_close.sqlite
+ssh root@47.93.237.127 'cd /root/pentad/backend && DAILYSCOPE_HOME=/root/pentad-data \
+  ../.venv/bin/python scripts/import_raw_close.py import --source /tmp/raw_close.sqlite --yes'
+```
+
+导入后必须用同一份原始数据的 shadow 重算派生表（core `RULE_VERSION` 已升到 `core8-t1-v8`），再按上面的 `derived.sqlite` 流程导入；否则生产下一次增量链会把旧节点当成旧规则并触发全量重算。日常增量由收盘链的 `backfill_daily` 自动补 `raw_close`。
+
 ## 注意
 
 - 导入期间生产服务可以继续响应读请求，但会短暂持有写锁；建议避开 18:30/00:20/22:30 刷新链。
 - 全量计算只在本地/临时大实例执行，生产永远只跑增量链。
-- 生产原始 ETF 数据不要用本地库覆盖；本地可能缺少新上市 ETF。
+- 生产原始 ETF 数据不要用本地库覆盖；本地可能缺少新上市 ETF。`raw_close` 导入只补新列，不覆盖其它行情。

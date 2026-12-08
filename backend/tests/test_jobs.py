@@ -29,6 +29,8 @@ def test_backfill_daily_incremental(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_kline(
         code: str, limit: int = 60, start_date: str | None = None, end_date: str | None = None, fq: str = "qfq"
     ) -> list[dict]:
+        if fq != "qfq":
+            return []
         calls.append((code, start_date))
         return [{"date": "2024-01-02", "open": 1, "close": 1, "high": 1, "low": 1, "volume": 1}]
 
@@ -40,6 +42,37 @@ def test_backfill_daily_incremental(monkeypatch: pytest.MonkeyPatch) -> None:
     jobs.backfill_daily()
     assert calls[1][1] == "2024-01-03"
     assert daily_repo.coverage("510300")["rows"] == 1
+
+
+def test_backfill_daily_attaches_raw_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    """qfq 日线落库时同步补 raw_close；未复权失败只丢辅助列，不影响 qfq 行情。"""
+    etf_repo.upsert_list([{"code": "510300", "name": "沪深300ETF"}])
+
+    def fake_kline(
+        code: str, limit: int = 60, start_date: str | None = None, end_date: str | None = None, fq: str = "qfq"
+    ) -> list[dict]:
+        if fq == "qfq":
+            return [{"date": "2024-01-02", "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0, "volume": 100}]
+        return [{"date": "2024-01-02", "open": 2.0, "close": 2.0, "high": 2.0, "low": 2.0, "volume": 100}]
+
+    monkeypatch.setattr(kline_fetch, "fetch_kline", fake_kline)
+    jobs.backfill_daily()
+    row = daily_repo.history("510300")[-1]
+    assert row["close"] == 1.0
+    assert row["raw_close"] == 2.0
+
+    daily_repo.upsert_rows("510300", [{"date": "2024-01-03", "close": 1.1}])
+
+    def broken_raw(
+        code: str, limit: int = 60, start_date: str | None = None, end_date: str | None = None, fq: str = "qfq"
+    ) -> list[dict]:
+        if fq != "qfq":
+            raise RuntimeError("raw source down")
+        return [{"date": "2024-01-03", "open": 1.1, "close": 1.1, "high": 1.1, "low": 1.1, "volume": 100}]
+
+    monkeypatch.setattr(kline_fetch, "fetch_kline", broken_raw)
+    jobs.backfill_daily()
+    assert daily_repo.history("510300")[-1]["close"] == 1.1
 
 
 def test_backfill_daily_advances_after_full_history(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,6 +177,8 @@ def test_backfill_daily_refreshes_today_after_final_time(monkeypatch: pytest.Mon
     def fake_kline(
         code: str, limit: int = 60, start_date: str | None = None, end_date: str | None = None, fq: str = "qfq"
     ) -> list[dict]:
+        if fq != "qfq":
+            return []
         calls.append((start_date, end_date))
         return [{"date": today, "open": 1, "close": 1.2, "high": 1.2, "low": 1, "volume": 10}]
 
