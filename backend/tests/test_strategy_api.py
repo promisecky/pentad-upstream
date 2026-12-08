@@ -660,3 +660,97 @@ def test_overview_defense_preview_excludes_full_ranking(monkeypatch: pytest.Monk
     assert preview["picks"] == full["picks"]
     assert preview["risk"] is False
     assert preview["candidate_count"] == 1
+
+
+def test_defense_midweek_trigger_reads_trigger_decision_not_lock_node() -> None:
+    """周中触发时 node_date 是锁定节点；Today 的排名/指标/计划要用 decision_date。"""
+    conn = get_conn()
+    analytics_repo.ensure_schema(conn)
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, '指数型-股票')",
+            [("D", "防御D"), ("T", "国债T")],
+        )
+        conn.executemany(
+            "INSERT INTO trade_calendar (date) VALUES (?)",
+            [("2026-09-09",), ("2026-09-10",), ("2026-09-11",), ("2026-09-16",)],
+        )
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close) VALUES (?, ?, ?)",
+            [
+                ("2026-09-09", "D", 1.0),
+                ("2026-09-10", "D", 1.1),
+                ("2026-09-11", "D", 1.2),
+                ("2026-09-09", "T", 1.0),
+                ("2026-09-10", "T", 1.0),
+                ("2026-09-11", "T", 1.0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO factor_defense_daily "
+            "(signal_date, code, hard_floor_pass, defense_score, selected, selection_status) "
+            "VALUES (?, ?, 1, ?, 1, '入选')",
+            [("2026-09-10", "D", 0.9), ("2026-09-10", "T", 0.8), ("2026-09-16", "D", 0.1), ("2026-09-16", "T", 0.2)],
+        )
+
+    strategy_store.replace_state_daily(
+        conn,
+        "defense",
+        [
+            {
+                "date": "2026-09-11",
+                "state": "defense",
+                "reason": "defense_trigger=2026-09-10",
+                "decision_date": "2026-09-10",
+                "node_date": "2026-09-16",
+                "decision_kind": "defense_trigger",
+                "source": "ledger",
+            }
+        ],
+    )
+    strategy_store.replace_positions_daily(
+        conn,
+        "defense",
+        [
+            {"date": "2026-09-11", "code": "D", "weight": 0.4, "entry_date": "2026-09-10", "signal_date": "2026-09-10"},
+            {"date": "2026-09-11", "code": "T", "weight": 0.6, "entry_date": "2026-09-10", "signal_date": "2026-09-10"},
+        ],
+    )
+    strategy_store.replace_ranking(
+        conn, "defense", "2026-09-10", "weekly",
+        [{"rank": 1, "code": "D", "score": 0.9}, {"rank": 2, "code": "T", "score": 0.8}],
+    )
+    strategy_store.replace_ranking(
+        conn, "defense", "2026-09-16", "weekly",
+        [{"rank": 9, "code": "D", "score": 0.1}, {"rank": 10, "code": "T", "score": 0.2}],
+    )
+    strategy_store.replace_trades(
+        conn, "defense", "2026-09-10",
+        [
+            {
+                "trade_date": "2026-09-10", "code": "D", "action": "buy",
+                "weight": 0.4, "price": 1.1, "reason": "defense_trigger=2026-09-10",
+            },
+            {
+                "trade_date": "2026-09-10", "code": "T", "action": "buy",
+                "weight": 0.6, "price": 1.0, "reason": "defense_trigger=2026-09-10",
+            },
+        ],
+    )
+
+    data = router._strategy_today(conn, StrategyId.DEFENSE, "2026-09-11")  # noqa: SLF001
+
+    assert data["state"]["decision_date"] == "2026-09-10"
+    assert data["state"]["node_date"] == "2026-09-16"
+    assert data["segment_start"] == "2026-09-10"
+    holdings = {row["code"]: row for row in data["holdings"]}
+    assert holdings["D"]["node_rank"] == 1
+    assert holdings["T"]["node_rank"] == 2
+    assert holdings["D"]["score"] == pytest.approx(0.9)
+
+    plan_node = router._strategy_plan_node(StrategyId.DEFENSE, data, "2026-09-09")  # noqa: SLF001
+    assert plan_node == "2026-09-10"
+    plan = router._strategy_plan(conn, StrategyId.DEFENSE, plan_node, data)  # noqa: SLF001
+    assert plan is not None
+    assert plan["node_date"] == "2026-09-10"
+    assert {row["code"] for row in plan["buy"]} == {"D", "T"}

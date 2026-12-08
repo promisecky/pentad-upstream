@@ -288,7 +288,9 @@ def _node_ranks(
     wanted = set(codes)
     day = state.get("decision_date") or state.get("node_date") or state["date"]
     if sid == StrategyId.DEFENSE and state.get("state") == "defense":
-        node = state.get("node_date") or day
+        # 周中触发时 decision_date=触发日，node_date=锁定的下一个节点；
+        # 排名必须用真正买入的触发日，不能用锁定节点。
+        node = state.get("decision_date") or state.get("node_date") or day
         rows = conn.execute(
             "SELECT code, rank FROM strategy_ranking "
             "WHERE strategy_id=? AND frequency='weekly' AND as_of_date=? ORDER BY rank",
@@ -354,7 +356,8 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId, as_of: str | None
     node_ranks = _node_ranks(conn, sid, state, [row["code"] for row in enriched])
     enriched = [{**row, "node_rank": node_ranks.get(row["code"])} for row in enriched]
     if sid == StrategyId.DEFENSE:
-        metric_day = state.get("node_date") or state["date"]
+        # 防御触发段用触发日 basket 的因子；node_date 是锁定的未来节点，不能拿来取指标。
+        metric_day = state.get("decision_date") or state.get("node_date") or state["date"]
         enriched = _enrich_defense(conn, metric_day, enriched)
     enriched = _with_returns(conn, as_of, segment_start, enriched)
     nav = strategy_store.nav(conn, sid.value)
@@ -374,6 +377,20 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId, as_of: str | None
     }
     _apply_weighted_returns(result)
     return result
+
+
+def _strategy_plan_node(
+    sid: StrategyId,
+    strategy: dict[str, Any],
+    latest_node: str | None,
+) -> str | None:
+    """防御周中触发日不是 core 节点；计划锚定该策略自己的最近决策日。"""
+    if sid == StrategyId.DEFENSE:
+        state = strategy.get("state") or {}
+        decision = state.get("decision_date") or state.get("node_date")
+        if decision and (latest_node is None or decision > latest_node):
+            return decision
+    return latest_node
 
 
 def _strategy_plan(
@@ -606,7 +623,8 @@ def _overview_payload(conn: sqlite3.Connection, clock: data_clock.DataClock) -> 
         calendar = features.trading_days(conn)
         next_node = rebalance.next_rebalance(calendar, latest_node)
     for sid in StrategyId:
-        strategies[sid.value]["plan"] = _strategy_plan(conn, sid, latest_node, strategies[sid.value])
+        plan_node = _strategy_plan_node(sid, strategies[sid.value], latest_node)
+        strategies[sid.value]["plan"] = _strategy_plan(conn, sid, plan_node, strategies[sid.value])
         strategies[sid.value]["action"] = _strategy_action(
             sid,
             strategies[sid.value],
@@ -828,7 +846,8 @@ def _compare_days(
                 "pct": round(pct, 6) if pct is not None else None,
             }
             if strategy_id == StrategyId.DEFENSE.value:
-                metric_node = (state_row or {}).get("node_date") or node_date
+                # 触发段用触发日的防御指标；node_date 只是锁定节点。
+                metric_node = (state_row or {}).get("decision_date") or (state_row or {}).get("node_date") or node_date
                 row.update(metrics.get((metric_node or "", code), {}))
             rows.append(row)
             weight = holding.get("weight")

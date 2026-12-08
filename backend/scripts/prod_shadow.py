@@ -33,6 +33,7 @@ from pathlib import Path
 
 TABLES = (
     "fact_macro_daily",
+    "fact_macro_breadth",
     "factor_defense_daily",
     "fitted_core_summary",
     "fitted_core_pick",
@@ -116,10 +117,12 @@ def rebuild(args: argparse.Namespace) -> None:
     code = """
 from data.store.database import get_conn
 from ops import core_backfill, strategy_sync
+from services import macro_snapshot
 
 conn = get_conn()
 print("core", core_backfill.rebuild(conn, full=True), flush=True)
 print("sync", strategy_sync.sync_all(conn), flush=True)
+print("breadth", macro_snapshot.materialize_latest(conn, force=True), flush=True)
 """
     _run([sys.executable, "-c", code], env=env, cwd=str(backend))
     if str(backend) not in sys.path:

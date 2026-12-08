@@ -66,6 +66,7 @@ def test_pages_reference_existing_apis_and_every_page_has_route() -> None:
         "/etfs",
         "/etf/:code",
         "/factors",
+        "/lessons",
         "/jobs",
         "/schedules",
         "/architecture",

@@ -326,7 +326,11 @@ export default function TodayPanel() {
             currentState={data.strategies.defense.state.state}
             loading={defense.isLoading}
             error={defense.error}
-            nodeDate={data.strategies.defense.state.node_date ?? data.strategies.defense.state.date}
+            nodeDate={
+              data.strategies.defense.state.decision_date ??
+              data.strategies.defense.state.node_date ??
+              data.strategies.defense.state.date
+            }
             nextNode={data.next_node}
             entryDateByCode={defenseEntry}
           />

@@ -1,5 +1,10 @@
 # DailyScope 技术文档
 
+> **历史文档（2026-12-09）**：本文记录重构前后的技术细节，部分命名、页面和链路已过时。
+> 当前行为以 `CLAUDE.md`、`AGENTS.md`、`docs/rules/`、`docs/architecture/` 为准。
+> 已知过时点：系统日历页面已移除；策略展示名为进攻策略/年线限制/防御策略（内部 ID 仍为 core/gated/defense）；
+> v7 起 core 与防御独立，不再写 `fitted_core_override`；刷新链已改为窗口增量；`etf_daily` 为前复权价格。
+
 > 项目：DailyScope — ETF 日度复盘系统（core8 缓冲带口径）
 > 代码范围：`backend/`（FastAPI + SQLite）+ `frontend/`（React 18 + antd 5 + ECharts）
 > 代码版本：重构后快照（`main`）；第 14 节附录与仓库逐字一致，可据此还原全套源码。
