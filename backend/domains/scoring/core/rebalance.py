@@ -12,6 +12,8 @@ from collections.abc import Sequence
 
 from domains.scoring.core.score import CORE_ANCHOR, HOLD_BUFFER_RANK, HOLD_TOP, REBALANCE_EVERY
 
+NODE_CYCLE_LENGTH = REBALANCE_EVERY
+
 
 def rebalance(
     held: Sequence[str],
@@ -91,6 +93,16 @@ def next_rebalance(
     start = bisect_left(calendar, anchor)
     nxt = idx + step - (idx - start) % step
     return calendar[nxt] if nxt < len(calendar) else None
+
+
+def cycle_day(calendar: Sequence[str], signal: str, day: str) -> int | None:
+    """节点周期进度：节点日 0，之后按交易日递增并 clamp 到节点长度。"""
+    if not signal or signal not in calendar:
+        return None
+    if day <= signal:
+        return 0
+    count = sum(1 for current in calendar if signal < current <= day)
+    return min(count, NODE_CYCLE_LENGTH)
 
 
 def rebalance_nodes(calendar: Sequence[str], start: str = CORE_ANCHOR, end: str | None = None) -> list[str]:

@@ -173,3 +173,21 @@ def test_clear_read_model_prefix_keeps_facts() -> None:
     assert result["ok"] is True
     assert read_model.get(conn, read_model.compare_key(None, None), "r") is None
     assert read_model.get(conn, read_model.ledger_key("core", None, None), "r") == {"kind": "ledger"}
+
+
+def test_overview_cache_excludes_dynamic_clock_fields(monkeypatch) -> None:
+    """缓存只能存静态 payload；server_now/交易日/周期进度必须在响应边界注入。"""
+    _seed_live_overview()
+    monkeypatch.setattr(today_router, "_today", lambda: "2026-11-24")
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: False)
+    monkeypatch.setattr(today_router.realtime, "fetch_quotes", lambda codes, timeout=None: {})
+
+    payload = today_router.overview()
+    assert payload["server_now_ms"] > 0
+
+    conn = get_conn()
+    revision = read_model.overview_revision(conn)
+    cached = read_model.get(conn, read_model.OVERVIEW_KEY, revision)
+    assert cached is not None
+    for key in ("server_now_ms", "trading_day", "market_open", "node_cycle_day"):
+        assert key not in cached

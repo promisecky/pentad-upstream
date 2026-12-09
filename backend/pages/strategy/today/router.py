@@ -219,6 +219,25 @@ def _strategy_action(
         "decision_date": (data.get("state") or {}).get("decision_date"),
     }
 
+def _with_clock_fields(
+    conn: sqlite3.Connection, payload: dict[str, Any], clock: data_clock.DataClock
+) -> dict[str, Any]:
+    """在响应边界注入会随请求变化的时钟字段；缓存里不能存这些值。"""
+    latest = payload.get("latest_node")
+    next_node = payload.get("next_node")
+    calendar = features.trading_days(conn) if latest else []
+    return {
+        **payload,
+        "server_now_ms": data_clock.now_ms(),
+        "trading_day": clock.trading_day,
+        "market_open": bool(clock.trading_day and clock.trading_now),
+        "node_cycle_day": rebalance.cycle_day(calendar, latest, clock.today) if latest else None,
+        "next_node_at_ms": payload.get("next_node_at_ms")
+        or (data_clock.at_ms(next_node, 15, 0) if next_node else None),
+        "node_cycle_length": payload.get("node_cycle_length") or rebalance.NODE_CYCLE_LENGTH,
+    }
+
+
 @router.get("/overview")
 def overview() -> dict[str, Any]:
     """三策略今日总览：时钟未落定（盘中/待结算）走现价估算且不缓存，否则读结算缓存。"""
@@ -229,16 +248,16 @@ def overview() -> dict[str, Any]:
     read_model.ensure_schema(conn)
     clock = data_clock.resolve(conn, today=_today())
     if clock.live or clock.trading_now:
-        return _overview_payload(conn, clock)
+        return _with_clock_fields(conn, _overview_payload(conn, clock), clock)
     revision = read_model.overview_revision(conn)
     hit = read_model.get(conn, read_model.OVERVIEW_KEY, revision)
     if hit is not None:
-        hit["defense_preview"] = _defense_preview_summary(defense_service.cached_preview(conn))
-        return hit
+        payload = {**hit, "defense_preview": _defense_preview_summary(defense_service.cached_preview(conn))}
+        return _with_clock_fields(conn, payload, clock)
     data = _overview_payload(conn, clock)
     cached = {**data, "defense_preview": None}
     read_model.put(conn, read_model.OVERVIEW_KEY, revision, cached)
-    return data
+    return _with_clock_fields(conn, data, clock)
 
 def _overview_payload(conn: sqlite3.Connection, clock: data_clock.DataClock) -> dict[str, Any]:
     """构建 overview 响应；只读事实表，不写缓存。官方口径日由 data_clock 统一裁定。"""
@@ -288,4 +307,6 @@ def _overview_payload(conn: sqlite3.Connection, clock: data_clock.DataClock) -> 
         "live": live,
         "is_trading": live and clock.trading_now,
         "quote_as_of": quote_as_of,
+        "next_node_at_ms": data_clock.at_ms(next_node, 15, 0) if next_node else None,
+        "node_cycle_length": rebalance.NODE_CYCLE_LENGTH,
     }

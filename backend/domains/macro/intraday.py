@@ -14,6 +14,7 @@ from typing import Any
 from domains.contracts import BREADTH_THRESHOLD
 from domains.facts import store as analytics_repo
 from domains.marketdata.sources import realtime
+from domains.shared import clock as data_clock
 from domains.shared.db import get_conn
 
 SAMPLE_INTERVAL_SEC = 15
@@ -239,8 +240,28 @@ def compute(conn: Any, now: datetime | None = None, force: bool = False) -> dict
                 "hs300_pct": state["hs300"]["pct"] if state["hs300"] else None,
             },
         )
-        _last = {**state, "_cached_at": time.time()}
+        _last = {**state, "_cached_at": time.time(), "_sampled_at_ms": data_clock.now_ms(now)}
         return state
+
+
+def _next_sample_ms(
+    now: datetime,
+    last_sample_ms: int | None,
+    sampling_active: bool,
+    trading_day: bool,
+) -> int | None:
+    """下一次采样/恢复采样的服务端毫秒时间；收盘后和非交易日为 None。"""
+    if not trading_day:
+        return None
+    today = _today(now)
+    if sampling_active:
+        return (last_sample_ms or data_clock.now_ms(now)) + SAMPLE_INTERVAL_SEC * 1000
+    hm = (now.hour, now.minute)
+    if hm < SESSION_START:
+        return data_clock.at_ms(today, 9, 15)
+    if (11, 30) <= hm < (13, 0):
+        return data_clock.at_ms(today, 13, 0)
+    return None
 
 
 def snapshot(conn: Any, now: datetime | None = None, force: bool = False) -> dict[str, Any]:
@@ -275,12 +296,22 @@ def snapshot(conn: Any, now: datetime | None = None, force: bool = False) -> dic
         current = (
             _state_from_point(trade_date, as_of, points[-1]) if points else _empty_state(trade_date, as_of)
         )
+    sampling_active = trading_day and in_window
+    last_sample_ms = None
+    if _last is not None and _last.get("trade_date") == trade_date:
+        last_sample_ms = _last.get("_sampled_at_ms")
     return {
         **current,
         "trade_date": trade_date,
         "is_trading": realtime.is_trading_time(now),
+        "is_trading_day": trading_day,
         "is_previous": is_previous,
         "threshold": BREADTH_THRESHOLD,
+        "server_now_ms": data_clock.now_ms(now),
+        "sample_interval_sec": SAMPLE_INTERVAL_SEC,
+        "last_sample_at_ms": last_sample_ms,
+        "next_sample_at_ms": _next_sample_ms(now, last_sample_ms, sampling_active, trading_day),
+        "sampling_active": sampling_active,
         "points": points,
     }
 

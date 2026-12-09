@@ -164,3 +164,72 @@ def test_snapshot_does_not_fall_back_after_0915(monkeypatch) -> None:
 
     assert state["is_previous"] is False
     assert state["points"] == []
+
+
+def test_snapshot_reports_sampling_clock(monkeypatch) -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    quotes = {
+        "510300": {"price": 11.0, "time": "2026-11-23 13:04:59", "pct": 0.01},
+        "159915": {"price": 19.0, "time": "2026-11-23 13:04:59", "pct": -0.02},
+        "000300": {"price": 4000.0, "time": "2026-11-23 13:04:59", "pct": -0.003},
+    }
+    monkeypatch.setattr(macro_intraday.realtime, "fetch_quotes", lambda codes, timeout=None: quotes)
+
+    state = macro_intraday.snapshot(conn, now=_at(13, 5), force=True)
+
+    expected_now = int(_at(13, 5).timestamp() * 1000)
+    assert state["server_now_ms"] == expected_now
+    assert state["sample_interval_sec"] == 15
+    assert state["is_trading_day"] is True
+    assert state["sampling_active"] is True
+    assert state["last_sample_at_ms"] == expected_now
+    assert state["next_sample_at_ms"] == expected_now + 15_000
+
+
+def test_snapshot_lunch_points_to_next_window(monkeypatch) -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    quotes = {
+        "510300": {"price": 11.0, "time": "2026-11-23 11:29:00", "pct": 0.01},
+        "159915": {"price": 19.0, "time": "2026-11-23 11:29:00", "pct": -0.02},
+    }
+    monkeypatch.setattr(macro_intraday.realtime, "fetch_quotes", lambda codes, timeout=None: quotes)
+    macro_intraday.compute(conn, now=_at(11, 29), force=True)
+
+    state = macro_intraday.snapshot(conn, now=_at(12, 0))
+
+    assert state["sampling_active"] is False
+    assert state["next_sample_at_ms"] == int(
+        datetime(2026, 11, 23, 13, 0, tzinfo=SHANGHAI).timestamp() * 1000
+    )
+
+
+def test_snapshot_pre_open_points_to_0915() -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    state = macro_intraday.snapshot(conn, now=_at(8, 0))
+
+    assert state["sampling_active"] is False
+    assert state["next_sample_at_ms"] == int(
+        datetime(2026, 11, 23, 9, 15, tzinfo=SHANGHAI).timestamp() * 1000
+    )
+
+
+def test_snapshot_after_1505_ends_sampling() -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    state = macro_intraday.snapshot(conn, now=datetime(2026, 11, 23, 15, 6, tzinfo=SHANGHAI))
+
+    assert state["sampling_active"] is False
+    assert state["next_sample_at_ms"] is None
+
+
+def test_snapshot_non_trading_day_has_no_next_sample() -> None:
+    conn = get_conn()
+    _seed_thresholds(conn)
+    state = macro_intraday.snapshot(conn, now=datetime(2026, 11, 24, 10, 0, tzinfo=SHANGHAI))
+
+    assert state["is_trading_day"] is False
+    assert state["sampling_active"] is False
+    assert state["next_sample_at_ms"] is None

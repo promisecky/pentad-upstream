@@ -1,5 +1,6 @@
 import { Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import type { ReactNode } from 'react';
 import type { CoreFactor } from '../../api/types';
 import { fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
@@ -59,6 +60,7 @@ export default function CoreRankingCard({
   loading,
   error,
   entryDateByCode,
+  progress,
 }: {
   rows: CoreRankRow[];
   held: CoreHeldRank[];
@@ -72,6 +74,7 @@ export default function CoreRankingCard({
   loading: boolean;
   error: unknown;
   entryDateByCode: Map<string, string | null>;
+  progress?: ReactNode;
 }) {
   const sortedHeld = [...held].sort((a, b) => (a.todayRank ?? 9999) - (b.todayRank ?? 9999));
   const heldCodes = new Set(held.map((row) => row.code));
@@ -139,6 +142,7 @@ export default function CoreRankingCard({
       loading={loading}
       error={error}
       errorTitle="进攻策略排名加载失败"
+      progress={progress}
       emptyText="暂无排名数据"
       rowClassName={(row) => (row.status === 'none' ? '' : 'daily-row-active')}
       expandedRowRender={(row) => (

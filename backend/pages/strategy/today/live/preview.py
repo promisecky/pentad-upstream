@@ -54,17 +54,32 @@ def _now_meta() -> dict[str, Any]:
     return {"is_trading": realtime.is_trading_time(), "server_now": int(time.time())}
 
 
+def _decorate(data: dict[str, Any], stamp: float, ttl: int) -> dict[str, Any]:
+    """给缓存响应补新鲜的服务端时钟与缓存到期时间；不写回缓存。"""
+    now = time.time()
+    computed_at_ms = int(stamp * 1000)
+    return {
+        **data,
+        "server_now": int(now),
+        "server_now_ms": int(now * 1000),
+        "computed_at_ms": computed_at_ms,
+        "expires_at_ms": computed_at_ms + ttl * 1000,
+        "ttl_sec": ttl,
+    }
+
+
 def _cached(cache: dict[str, Any], day: str, ttl: int) -> dict[str, Any] | None:
     with _guard:
         if cache["date"] == day and time.time() - cache["stamp"] < ttl:
-            return dict(cache["data"])
+            return _decorate(dict(cache["data"]), float(cache["stamp"]), ttl)
     return None
 
 
-def _store(cache: dict[str, Any], day: str, data: dict[str, Any]) -> dict[str, Any]:
+def _store(cache: dict[str, Any], day: str, data: dict[str, Any], ttl: int) -> dict[str, Any]:
     with _guard:
-        cache.update(date=day, stamp=time.time(), data=data)
-    return dict(data)
+        stamp = time.time()
+        cache.update(date=day, stamp=stamp, data=data)
+    return _decorate(dict(data), stamp, ttl)
 
 
 def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
@@ -86,6 +101,7 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
                 "last_day": prior[-1] if prior else None,
                 **_now_meta(),
             },
+            _ttl(),
         )
     ctx = context.load_context(conn, day, calendar)
     if ctx is None:
@@ -93,6 +109,7 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
             _compute_cache,
             day,
             {"live": False, "reason": "无历史交易日", "signal_date": day, "last_day": None, **_now_meta()},
+            _ttl(),
         )
 
     t0 = time.time()
@@ -123,6 +140,7 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
                 "last_day": ctx["last_day"],
                 **_now_meta(),
             },
+            _ttl(),
         )
 
     t1 = time.time()
@@ -174,7 +192,7 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
         "live_bars": live_bars,
         "timing": {"quotes_sec": round(quotes_sec, 3), "scoring_sec": round(scoring_sec, 3)},
     }
-    return _store(_compute_cache, day, data)
+    return _store(_compute_cache, day, data, _ttl())
 
 
 def _pick(bucket: str, rank: int, row: dict[str, Any], text: str, reason: dict[str, Any]) -> dict[str, Any]:
@@ -268,7 +286,7 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
             return hit
     c = _compute(conn, day, force=force)
     if not c.get("live"):
-        return _store(_picks_cache, day, c)
+        return _store(_picks_cache, day, c, _ttl())
     baseline_sorted = sorted(c["candidates"], key=lambda r: -r["baseline_score"])
     today_rank = {r["code"]: r["core_rank"] for r in c["scored"]}
     top_rows = c["scored"][:TODAY_TOP_N]
@@ -325,7 +343,7 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
         "server_now": int(time.time()),
         "timing": c["timing"],
     }
-    return _store(_picks_cache, day, payload)
+    return _store(_picks_cache, day, payload, _ttl())
 
 
 def _attach_node_marks(conn: sqlite3.Connection, built: list[dict[str, Any]], node: str | None) -> None:
@@ -373,7 +391,7 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
             return hit
     c = _compute(conn, day, force=force)
     if not c.get("live"):
-        return _store(_ranking_cache, day, c)
+        return _store(_ranking_cache, day, c, RANKING_TTL_SEC)
     built = rows.build_rows(
         c["meta"], c["daily_all"], c["rows"], c["candidates"], c["scored"], set(c["held_codes"]), c["quotes"], day
     )
@@ -389,17 +407,25 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
         "excluded": c.get("defense_excluded") or [],
         "rows": built,
     }
-    return _store(_ranking_cache, day, payload)
+    return _store(_ranking_cache, day, payload, RANKING_TTL_SEC)
 
 
-def refresh(conn: sqlite3.Connection, day: str | None = None) -> dict[str, Any]:
+def refresh(
+    conn: sqlite3.Connection,
+    day: str | None = None,
+    on_phase: Any = None,
+) -> dict[str, Any]:
     """手动全量拉取: 清行情缓存与全部预演缓存, 立即重建 picks 与排名, 返回实测耗时。"""
     d = day or datetime.now().strftime("%Y-%m-%d")
     realtime.clear_cache()
     with _guard:
         for cache in (_compute_cache, _picks_cache, _ranking_cache):
             cache.update(date=None, stamp=0.0, data=None)
+    if on_phase:
+        on_phase(0, "picks")
     picks = build_picks(conn, d, force=True)
+    if on_phase:
+        on_phase(1, "ranking")
     ranking = build_ranking(conn, d, force=True)
     return {
         "refreshed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -409,39 +435,65 @@ def refresh(conn: sqlite3.Connection, day: str | None = None) -> dict[str, Any]:
 
 
 _REFRESH_LOCK = threading.Lock()
+REFRESH_PHASES = ("picks", "ranking")
 _REFRESH_STATE: dict[str, Any] = {
     "state": "idle",
+    "phase": "idle",
+    "phase_index": 0,
+    "phase_total": len(REFRESH_PHASES),
     "started_at": None,
+    "started_at_ms": None,
     "finished_at": None,
+    "finished_at_ms": None,
     "refreshed_at": None,
     "ranking_rows": 0,
     "error": None,
 }
 
 
+def _refresh_snapshot_locked() -> dict[str, Any]:
+    now = time.time()
+    state = dict(_REFRESH_STATE)
+    state["server_now_ms"] = int(now * 1000)
+    started = state.get("started_at_ms")
+    end = state.get("finished_at_ms") or state["server_now_ms"]
+    state["elapsed_ms"] = max(0, end - started) if started else None
+    return state
+
+
 def refresh_status() -> dict[str, Any]:
     with _REFRESH_LOCK:
-        return dict(_REFRESH_STATE)
+        return _refresh_snapshot_locked()
 
 
 def _refresh_worker() -> None:
     from domains.shared.db import get_conn
 
     conn = get_conn()
+
+    def phase(index: int, name: str) -> None:
+        with _REFRESH_LOCK:
+            _REFRESH_STATE.update(phase=name, phase_index=index + 1)
+
     try:
-        result = refresh(conn)
+        result = refresh(conn, on_phase=phase)
     except Exception as e:  # noqa: BLE001 - 后台刷新失败写状态，不杀线程
         with _REFRESH_LOCK:
             _REFRESH_STATE.update(
                 state="failed",
+                phase="failed",
                 finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                finished_at_ms=int(time.time() * 1000),
                 error=str(e),
             )
         return
     with _REFRESH_LOCK:
         _REFRESH_STATE.update(
             state="done",
+            phase="done",
+            phase_index=len(REFRESH_PHASES),
             finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            finished_at_ms=int(time.time() * 1000),
             refreshed_at=result.get("refreshed_at"),
             ranking_rows=int(result.get("ranking_rows") or 0),
             error=None,
@@ -452,14 +504,18 @@ def refresh_async() -> dict[str, Any]:
     """Kick a background full refresh and return immediately; status is polled."""
     with _REFRESH_LOCK:
         if _REFRESH_STATE["state"] == "running":
-            return dict(_REFRESH_STATE)
+            return _refresh_snapshot_locked()
         _REFRESH_STATE.update(
             state="running",
+            phase="starting",
+            phase_index=0,
             started_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            started_at_ms=int(time.time() * 1000),
             finished_at=None,
+            finished_at_ms=None,
             refreshed_at=None,
             ranking_rows=0,
             error=None,
         )
         threading.Thread(target=_refresh_worker, name="live-refresh", daemon=True).start()
-        return dict(_REFRESH_STATE)
+        return _refresh_snapshot_locked()

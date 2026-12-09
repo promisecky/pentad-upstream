@@ -68,6 +68,10 @@ export interface DailyLive {
   held?: LiveHeldPick[];
   /** 服务端响应时的 unix 秒, 前端与 as_of 一起算行情新鲜度。 */
   server_now?: number;
+  server_now_ms?: number;
+  computed_at_ms?: number;
+  expires_at_ms?: number;
+  ttl_sec?: number;
   /** 实测耗时(秒): 全量行情冷拉 + 评分重算, 「手动全量拉取」按钮的结果展示。 */
   timing?: { quotes_sec: number; scoring_sec: number };
 }
@@ -80,6 +84,10 @@ export interface DailyLiveRanking {
   as_of?: string | null;
   scored?: number;
   server_now?: number;
+  server_now_ms?: number;
+  computed_at_ms?: number;
+  expires_at_ms?: number;
+  ttl_sec?: number;
   /** 防御排名排除集；进攻排名列表据此隐藏。 */
   excluded?: string[];
   rows: DailyScreenRow[];
@@ -88,8 +96,15 @@ export interface DailyLiveRanking {
 /** 手动全量拉取现在是后台任务；前端轮询这个状态。 */
 export interface DailyLiveRefresh {
   state: 'idle' | 'running' | 'done' | 'failed';
+  phase?: 'idle' | 'starting' | 'picks' | 'ranking' | 'done' | 'failed';
+  phase_index?: number;
+  phase_total?: number;
   started_at: string | null;
+  started_at_ms?: number | null;
   finished_at: string | null;
+  finished_at_ms?: number | null;
+  elapsed_ms?: number | null;
+  server_now_ms?: number;
   refreshed_at: string | null;
   ranking_rows: number;
   error: string | null;

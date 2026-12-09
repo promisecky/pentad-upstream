@@ -55,25 +55,61 @@ def test_ranking_rows_attach_node_close_and_node_rank() -> None:
 def test_async_live_refresh_returns_running_then_done(monkeypatch: pytest.MonkeyPatch) -> None:
     """手动刷新不能阻塞请求：POST 立即返回 running，后台完成后状态可轮询。"""
     preview._REFRESH_STATE.update(  # noqa: SLF001
-        state="idle", started_at=None, finished_at=None, refreshed_at=None, ranking_rows=0, error=None
+        state="idle",
+        phase="idle",
+        phase_index=0,
+        started_at=None,
+        started_at_ms=None,
+        finished_at=None,
+        finished_at_ms=None,
+        refreshed_at=None,
+        ranking_rows=0,
+        error=None,
     )
-    monkeypatch.setattr(
-        preview,
-        "refresh",
-        lambda conn: {"refreshed_at": "2026-11-26 19:00:00", "ranking_rows": 3, "picks": {}},
-    )
+
+    def fake_refresh(conn, day=None, on_phase=None):
+        if on_phase:
+            on_phase(0, "picks")
+            on_phase(1, "ranking")
+        return {"refreshed_at": "2026-11-26 19:00:00", "ranking_rows": 3, "picks": {}}
+
+    monkeypatch.setattr(preview, "refresh", fake_refresh)
 
     started = preview.refresh_async()
 
     assert started["state"] == "running"
+    assert started["phase"] == "starting"
+    assert started["phase_total"] == 2
+    assert started["started_at_ms"] and started["started_at_ms"] > 0
     for _ in range(100):
         if preview.refresh_status()["state"] != "running":
             break
         time.sleep(0.01)
     finished = preview.refresh_status()
     assert finished["state"] == "done"
+    assert finished["phase"] == "done"
+    assert finished["phase_index"] == 2
+    assert finished["phase_total"] == 2
     assert finished["refreshed_at"] == "2026-11-26 19:00:00"
     assert finished["ranking_rows"] == 3
+    assert finished["finished_at_ms"] >= finished["started_at_ms"]
+    assert finished["elapsed_ms"] >= 0
+    assert finished["server_now_ms"] >= finished["finished_at_ms"]
+
+
+def test_cache_payload_has_fresh_clock_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    preview._ranking_cache.update(date=None, stamp=0.0, data=None)  # noqa: SLF001
+    first = preview._store(preview._ranking_cache, "2026-11-26", {"live": True, "rows": []}, 600)  # noqa: SLF001
+    assert first["ttl_sec"] == 600
+    assert first["expires_at_ms"] == first["computed_at_ms"] + 600_000
+    assert first["server_now_ms"] >= first["computed_at_ms"]
+
+    monkeypatch.setattr(preview.time, "time", lambda: first["computed_at_ms"] / 1000 + 5)
+    second = preview._cached(preview._ranking_cache, "2026-11-26", 600)  # noqa: SLF001
+    assert second is not None
+    assert second["computed_at_ms"] == first["computed_at_ms"]
+    assert second["expires_at_ms"] == first["expires_at_ms"]
+    assert second["server_now_ms"] == first["computed_at_ms"] + 5_000
 
 
 def test_core_actions_split_hold_buy_sell() -> None:

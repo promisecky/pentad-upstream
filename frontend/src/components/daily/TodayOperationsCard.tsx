@@ -11,6 +11,7 @@ import type {
 } from '../../api/types';
 import { fmtPct } from '../common/format';
 import StrategyStateTag from './StrategyStateTag';
+import TodayNodeCountdown from './TodayNodeCountdown';
 import { STRATEGY_META } from './strategyMeta';
 
 function PlanSummary({ plan, live = false }: { plan: StrategyPlan; live?: boolean }) {
@@ -162,9 +163,11 @@ function StrategyOperation({
 export default function TodayOperationsCard({
   overview,
   live,
+  updatedAt,
 }: {
   overview: StrategyOverview;
   live?: DailyLive | null;
+  updatedAt: number;
 }) {
   const order: StrategyIdKey[] = ['core', 'defense'];
   return (
@@ -177,6 +180,9 @@ export default function TodayOperationsCard({
         </Typography.Text>
       }
     >
+      <div style={{ marginBottom: 10 }}>
+        <TodayNodeCountdown overview={overview} updatedAt={updatedAt} />
+      </div>
       <Row gutter={[16, 12]}>
         {order.map((id) => (
           <Col xs={24} lg={12} key={id}>

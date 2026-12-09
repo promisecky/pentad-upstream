@@ -57,6 +57,7 @@ interface Props<T extends RankingRowBase> {
   error?: unknown;
   errorTitle: string;
   footer?: ReactNode;
+  progress?: ReactNode;
   expandedRowRender?: (row: T) => ReactNode;
   rowClassName?: (row: T) => string;
   emptyText?: string;
@@ -185,6 +186,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
   error,
   errorTitle,
   footer,
+  progress,
   expandedRowRender,
   rowClassName,
   emptyText,
@@ -293,6 +295,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
         </Tooltip>
       }
     >
+      {progress && <div style={{ marginBottom: 8 }}>{progress}</div>}
       <Space size={6} wrap style={{ marginBottom: 8 }}>
         <Input.Search
           allowClear

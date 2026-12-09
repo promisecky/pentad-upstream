@@ -108,9 +108,18 @@ export interface MacroIntraday {
   quote_as_of: string | null;
   live: boolean;
   is_trading: boolean;
+  /** trade_calendar 判定的交易日（节假日为 false）。 */
+  is_trading_day?: boolean;
   /** 9:15 前/非交易日回退展示上一交易日盘中走势。 */
   is_previous: boolean;
   threshold: number;
+  /** 服务端请求时刻与采样时钟。 */
+  server_now_ms?: number;
+  sample_interval_sec?: number;
+  last_sample_at_ms?: number | null;
+  next_sample_at_ms?: number | null;
+  /** 当前处于可采样窗口（含 15:00–15:05 收盘采样）。 */
+  sampling_active?: boolean;
   breadth60: number | null;
   above: number;
   below: number;

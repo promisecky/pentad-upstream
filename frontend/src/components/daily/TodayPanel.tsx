@@ -19,6 +19,7 @@ import DefenseRankingCard from './DefenseRankingCard';
 import TodayDashboard from './TodayDashboard';
 import TodayHoldingsCard from './TodayHoldingsCard';
 import TodayOperationsCard from './TodayOperationsCard';
+import TodayRankingProgress from './TodayRankingProgress';
 
 interface HeldRef {
   coreRank: number | null;
@@ -294,7 +295,7 @@ export default function TodayPanel() {
         settled={latestSettled}
         daysLoading={days.isLoading}
       />
-      <TodayOperationsCard overview={data} live={live.data} />
+      <TodayOperationsCard overview={data} live={live.data} updatedAt={overview.dataUpdatedAt} />
       <TodayHoldingsCard
         overview={data}
         ranks={rankByCode}
@@ -316,6 +317,18 @@ export default function TodayPanel() {
             loading={liveOn ? liveRanking.isLoading : screen.isLoading}
             error={liveOn ? liveRanking.error : screen.error}
             entryDateByCode={coreEntry}
+            progress={
+              liveOn ? (
+                <TodayRankingProgress
+                  live={liveOn}
+                  ranking={liveRanking.data}
+                  rankingUpdatedAt={liveRanking.dataUpdatedAt}
+                  refresh={refreshStatus.data}
+                  refreshUpdatedAt={refreshStatus.dataUpdatedAt}
+                  fetching={liveRanking.isFetching}
+                />
+              ) : undefined
+            }
           />
         </Col>
         <Col xs={24} xl={12}>

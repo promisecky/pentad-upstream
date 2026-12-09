@@ -243,3 +243,12 @@ def test_factor_rows_appends_penalty_only_when_bound() -> None:
     free = core.factor_rows({"vol20": 0.20, "dd250": 0.0}, {})
     assert len(free) == len(core.CORE_FEATURES)
     assert sum(f["contrib"] for f in free) == 0.0
+
+
+def test_cycle_day_counts_trading_sessions_since_node() -> None:
+    calendar = ["2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
+    assert rebalance.cycle_day(calendar, "2026-12-03", "2026-12-03") == 0
+    assert rebalance.cycle_day(calendar, "2026-12-03", "2026-12-04") == 1
+    assert rebalance.cycle_day(calendar, "2026-12-03", "2026-12-10") == 5
+    assert rebalance.cycle_day(calendar, "2026-12-03", "2026-12-11") == 5, "超过节点长度要 clamp"
+    assert rebalance.cycle_day(calendar, "2026-12-02", "2026-12-03") is None

@@ -650,6 +650,16 @@ export interface StrategyOverview {
   is_trading?: boolean;
   /** 估算所用现价快照时间（YYYY-MM-DD HH:MM:SS）。 */
   quote_as_of?: string | null;
+  /** 服务端请求时刻；倒计时以此校准，避免浏览器时钟/时区漂移。 */
+  server_now_ms?: number;
+  trading_day?: boolean;
+  /** 交易日且处于连续竞价时段（与 is_trading 的“行情叠加”语义区分）。 */
+  market_open?: boolean;
+  /** 下一换仓节点决策收盘（节点日 15:00 +08:00）的 epoch 毫秒。 */
+  next_node_at_ms?: number | null;
+  /** 最新节点之后已运行的交易日数，0=节点日；用于周期进度条。 */
+  node_cycle_day?: number | null;
+  node_cycle_length?: number;
 }
 
 /** 三策略回测对比: /api/strategies/compare。数组均对齐 dates。 */

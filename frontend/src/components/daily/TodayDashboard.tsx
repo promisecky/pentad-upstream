@@ -6,6 +6,7 @@ import ThemedECharts from '../common/ThemedECharts';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import { buildIntradayBreadthOption } from '../macro/macroOptions';
 import LiveStatusBar from './LiveStatusBar';
+import TodayBreadthProgress from './TodayBreadthProgress';
 
 interface Props {
   overview: StrategyOverview;
@@ -44,7 +45,7 @@ export default function TodayDashboard({
   settled,
   daysLoading,
 }: Props) {
-  const intraday = useMacroIntraday();
+  const intraday = useMacroIntraday({ adaptive: true });
   const screens = Grid.useBreakpoint();
   const compact = !screens.md;
   const macro = overview.macro;
@@ -148,9 +149,10 @@ export default function TodayDashboard({
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
         <Typography.Text strong>{previous ? '上一交易日盘中走势' : '今日盘中走势'}</Typography.Text>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {chartDate} · {hasIntraday ? `${points?.length ?? 0} 个采样点 · 每 60 秒` : '等待开盘采样'}
+          {chartDate} · {hasIntraday ? `${points?.length ?? 0} 个采样点 · 每 ${intraday.data?.sample_interval_sec ?? 15} 秒` : '等待开盘采样'}
         </Typography.Text>
       </div>
+      <TodayBreadthProgress data={intraday.data} updatedAt={intraday.dataUpdatedAt} />
       {intraday.error ? (
         <Alert type="error" showIcon message="今日实时广度加载失败" description={String(intraday.error)} />
       ) : loading ? (
@@ -158,7 +160,13 @@ export default function TodayDashboard({
       ) : (points?.length ?? 0) > 1 ? (
         <ThemedECharts option={option} style={{ height: compact ? 200 : 230, overflow: 'hidden' }} notMerge />
       ) : (
-        <Empty description={intraday.data?.is_trading ? '采样点不足，60 秒后自动更新' : '非交易时段暂无今日采样'} />
+        <Empty
+          description={
+            intraday.data?.sampling_active
+              ? `采样点不足，${intraday.data?.sample_interval_sec ?? 15} 秒后自动更新`
+              : '非交易时段暂无今日采样'
+          }
+        />
       )}
       <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 6 }}>
         {previous

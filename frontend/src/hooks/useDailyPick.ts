@@ -41,12 +41,20 @@ export function useMacroOverview() {
   });
 }
 
-export function useMacroIntraday(refetchInterval = 60000) {
+export function useMacroIntraday(options: { adaptive?: boolean; refetchInterval?: number } = {}) {
+  const { adaptive = false, refetchInterval = 60000 } = options;
   return useQuery({
     queryKey: ['macro', 'intraday'],
     queryFn: fetchMacroIntraday,
     staleTime: 10000,
-    refetchInterval,
+    refetchInterval: adaptive
+      ? (query) => {
+          const data = query.state.data;
+          if (data?.sampling_active) return 15000;
+          if (data?.is_trading_day && data?.next_sample_at_ms != null) return 60000;
+          return 300000;
+        }
+      : refetchInterval,
   });
 }
 
@@ -99,7 +107,12 @@ export function useDailyLiveRanking(enabled: boolean) {
     queryKey: ['daily', 'live-ranking'],
     queryFn: fetchDailyLiveRanking,
     enabled,
-    refetchInterval: (query) => (query.state.data?.live ? 600000 : 60000),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data?.live) return 60000;
+      if (data.expires_at_ms == null || data.server_now_ms == null) return 600000;
+      return Math.min(600000, Math.max(15000, data.expires_at_ms - data.server_now_ms));
+    },
     staleTime: 540000,
   });
 }

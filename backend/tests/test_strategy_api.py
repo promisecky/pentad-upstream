@@ -757,3 +757,28 @@ def test_defense_midweek_trigger_reads_trigger_decision_not_lock_node() -> None:
     assert plan is not None
     assert plan["node_date"] == "2026-09-10"
     assert {row["code"] for row in plan["buy"]} == {"D", "T"}
+
+
+def test_overview_exposes_next_node_close_and_cycle_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """节点倒计时的权威字段：15:00 收盘时间 + 交易日周期进度。"""
+    _seed_live_overview()
+    conn = get_conn()
+    with conn:
+        conn.executemany(
+            "INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)",
+            [("2026-11-24",), ("2026-11-25",), ("2026-11-26",)],
+        )
+        conn.execute("INSERT OR IGNORE INTO fitted_core_summary (signal_date) VALUES ('2026-11-19')")
+    monkeypatch.setattr(today_router, "_today", lambda: "2026-11-24")
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: False)
+    monkeypatch.setattr(today_router.realtime, "fetch_quotes", lambda codes, timeout=None: {})
+
+    data = today_router.overview()
+
+    assert data["next_node"] == "2026-11-26"
+    assert data["next_node_at_ms"] == today_router.data_clock.at_ms("2026-11-26", 15, 0)
+    assert data["node_cycle_day"] == 3  # 11-20 / 11-23 / 11-24
+    assert data["node_cycle_length"] == 5
+    assert data["server_now_ms"] > 0
+    assert data["trading_day"] is True
+    assert data["market_open"] is False
