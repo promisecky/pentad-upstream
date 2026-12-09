@@ -20,3 +20,10 @@ STRATEGIES: dict[StrategyId, StrategyDefinition] = {
 }
 
 BASELINE_TOP = 10  # 日度复盘的基线对照取前 10
+
+
+def display_rule_version(version: str | None) -> str | None:
+    """规则版本持久化标识可能仍是 core8；对外统一显示为 attack。"""
+    if not version:
+        return version
+    return version.replace("daily-core8", "daily-attack").replace("core8", "attack")

@@ -10,6 +10,8 @@ import json
 import sqlite3
 from typing import Any
 
+from domains.contracts import display_rule_version
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fitted_daily_summary (
     signal_date TEXT PRIMARY KEY,
@@ -154,6 +156,8 @@ def _decode_row(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
     data["evaluation"] = json.loads(data.pop("eval_json") or "{}")
     data["index_returns"] = json.loads(data.pop("index_returns_json") or "{}") or {}
+    if data.get("rule_version"):
+        data["rule_version"] = display_rule_version(data["rule_version"])
     return data
 
 

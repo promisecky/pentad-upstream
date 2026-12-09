@@ -13,6 +13,7 @@ import json
 import sqlite3
 from typing import Any
 
+from domains.contracts import display_rule_version
 from domains.scoring.core import store as core_store
 from domains.scoring.descriptors import themes
 from legacy.daily_review import attribution
@@ -201,7 +202,7 @@ def list_nodes(
                 "signal_date": signal,
                 "next_rebalance": settle,
                 "generated_at": node["generated_at"],
-                "rule_version": node["rule_version"],
+                "rule_version": display_rule_version(node["rule_version"]),
                 "scored": node["scored"],
                 "holdings": [{"code": p["code"], "name": p.get("name"), "core_rank": p["core_rank"]} for p in items],
                 "counts": {

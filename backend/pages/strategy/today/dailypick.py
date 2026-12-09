@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from domains.contracts import display_rule_version
 from domains.scoring.core import store as core_store
 from domains.shared.db import get_conn
 from domains.strategy import defense
@@ -124,4 +125,10 @@ def core_snapshot(date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045
         raise HTTPException(status_code=404, detail="尚无 进攻策略换仓节点, 请先执行「回填换仓节点」")
     closes = context.node_closes(conn, data.get("signal_date"), [p["code"] for p in data["holdings"]])
     holdings = [{**p, "node_close": closes.get(p["code"])} for p in data["holdings"]]
-    return {**data, "holdings": holdings, "requested_date": target, "held_codes": [p["code"] for p in holdings]}
+    return {
+        **data,
+        "rule_version": display_rule_version(data.get("rule_version")),
+        "holdings": holdings,
+        "requested_date": target,
+        "held_codes": [p["code"] for p in holdings],
+    }
