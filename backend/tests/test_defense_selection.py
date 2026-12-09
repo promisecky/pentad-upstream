@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from pages.daily.review import defense
+from domains.strategy import defense
 
 
 def test_liquidity_cutoff_is_a_lower_cross_sectional_quantile() -> None:

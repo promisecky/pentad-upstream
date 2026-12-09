@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from data.store import calendar_repo, daily_repo, etf_repo, shares_repo
-from data.store.database import get_conn
+from domains.marketdata.repositories import calendar as calendar_repo
+from domains.marketdata.repositories import daily as daily_repo
+from domains.marketdata.repositories import etfs as etf_repo
+from domains.marketdata.repositories import shares as shares_repo
+from domains.shared.db import get_conn
 
 
 def _seed_etfs() -> None:

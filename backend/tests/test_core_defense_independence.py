@@ -12,13 +12,13 @@ from __future__ import annotations
 import math
 from datetime import date, timedelta
 
-from data.store.database import get_conn
-from ops import core_backfill
-from services.scoring import features
-from services.scoring.core import data as core_data
-from services.scoring.core import decisions as core_decisions
-from services.scoring.core import rebalance
-from services.scoring.core import store as core_store
+from domains.scoring import features
+from domains.scoring.core import data as core_data
+from domains.scoring.core import decisions as core_decisions
+from domains.scoring.core import rebalance
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from pipelines.build import core_nodes as core_backfill
 
 START = date(2021, 8, 2)
 

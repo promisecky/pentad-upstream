@@ -13,10 +13,11 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from data.config import DB_PATH
-from data.store import analytics_repo
-from data.store.database import get_conn
-from services import macro_intraday, macro_snapshot
+from domains.facts import store as analytics_repo
+from domains.macro import intraday as macro_intraday
+from domains.macro import snapshot as macro_snapshot
+from domains.shared.config import DB_PATH
+from domains.shared.db import get_conn
 
 router = APIRouter(prefix="/api/macro", tags=["macro"])
 

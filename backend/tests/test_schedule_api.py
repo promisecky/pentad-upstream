@@ -6,10 +6,10 @@ from datetime import datetime
 
 import pytest
 
-from data.store import calendar_repo
-from data.store.database import get_conn
-from ops import scheduler
+from domains.marketdata.repositories import calendar as calendar_repo
+from domains.shared.db import get_conn
 from pages.jobs import router
+from pipelines.refresh import scheduler
 
 
 def test_schedule_api_lists_all_tasks_with_logic(monkeypatch: pytest.MonkeyPatch) -> None:

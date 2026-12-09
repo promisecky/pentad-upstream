@@ -45,12 +45,12 @@ _TABLES = (
 
 @pytest.fixture(autouse=True)
 def _fresh_db() -> None:
-    from data.store import analytics_repo
-    from data.store.database import get_conn
-    from pages.daily.review.store import ensure_schema as ensure_daily_schema
-    from pages.daily.screen.store import ensure_schema as ensure_screen_schema
-    from services import strategy_store
-    from services.scoring.core.store import ensure_schema as ensure_core_schema
+    from domains.facts import store as analytics_repo
+    from domains.scoring.core.store import ensure_schema as ensure_core_schema
+    from domains.shared.db import get_conn
+    from domains.strategy import store as strategy_store
+    from legacy.daily_review.store import ensure_schema as ensure_daily_schema
+    from pages.strategy.today.screen.store import ensure_schema as ensure_screen_schema
 
     conn = get_conn()
     ensure_daily_schema(conn)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from data.fetch import kline
+from domains.marketdata.sources import kline
 
 
 def test_market_prefix() -> None:

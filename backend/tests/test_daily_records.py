@@ -7,9 +7,11 @@ import sqlite3
 import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
-from data.store.database import get_conn
-from pages.daily.review import attribution, build, defense, store
-from services.scoring.descriptors import slices
+from domains.scoring.descriptors import slices
+from domains.shared.db import get_conn
+from domains.strategy import defense
+from legacy.daily_review import attribution, store
+from pipelines.build import daily_records as build
 from tests.daily_seed import rebuild_last3 as _rebuild_last3
 from tests.daily_seed import seed as _seed
 from tests.daily_seed import seed_core as _seed_core
@@ -318,8 +320,8 @@ def test_node_day_buy_uses_decision_close_not_next_open() -> None:
 
 def test_day_headers_do_not_parse_eval_json() -> None:
     """今日页只需要轻量日列表；坏/大的 eval_json 不应拖慢或打断 /days。"""
-    from data.store.database import get_conn
-    from pages.daily.review import store
+    from domains.shared.db import get_conn
+    from legacy.daily_review import store
 
     conn = get_conn()
     with conn:

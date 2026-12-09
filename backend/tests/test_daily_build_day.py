@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from data.store.database import get_conn
-from pages.daily.review import build
-from services.kline import states as macd_states
-from services.scoring import features
+from domains.marketdata.kline import states as macd_states
+from domains.scoring import features
+from domains.shared.db import get_conn
+from pipelines.build import daily_records as build
 from tests.daily_seed import build_day, seed
 
 

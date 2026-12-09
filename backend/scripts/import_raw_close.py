@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data.store import daily_repo
+from domains.marketdata.repositories import daily as daily_repo
 
 
 def export_raw_close(db_path: str, out_path: str) -> int:

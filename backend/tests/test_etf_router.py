@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from pages.etf import router as etf_router
+from pages.etfs import router as etf_router
 
 _ROWS = [
     {"date": "2024-01-02", "open": 1.0, "close": 1.1, "high": 1.2, "low": 0.9, "volume": 100.0},

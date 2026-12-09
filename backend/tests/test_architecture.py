@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from data.store import analytics_repo
-from data.store.database import get_conn
-from pages.daily.screen import store as screen_store
-from services import architecture, strategy_store
-from services.scoring.core import store as core_store
+from domains.facts import store as analytics_repo
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from domains.strategy import store as strategy_store
+from pages.architecture import spec as architecture
+from pages.strategy.today.screen import store as screen_store
 
 
 def _actual_tables() -> set[str]:

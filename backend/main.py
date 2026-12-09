@@ -5,19 +5,21 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from data.store import analytics_repo
-from data.store.database import get_conn
-from ops import scheduler as refresh_scheduler
+from domains.facts import store as analytics_repo
+from domains.macro import intraday as macro_intraday
+from domains.shared.db import get_conn
+from domains.strategy import defense as defense_service
+from domains.strategy import store as strategy_store
+from legacy.daily_review import store as daily_store
 from pages.architecture import router as architecture_api
-from pages.daily import router as dailypick_api
-from pages.daily.review import defense as defense_service
-from pages.daily.review import store as daily_store
-from pages.etf import router as etfs_api
+from pages.etfs import router as etfs_api
 from pages.jobs import readiness as dataset_api
 from pages.jobs import router as data_api
+from pages.jobs.dailypick_admin import router as legacy_dailypick_api
 from pages.macro import router as macro_api
 from pages.strategy import router as strategy_api
-from services import macro_intraday, strategy_store
+from pages.strategy.today.dailypick import router as dailypick_api
+from pipelines.refresh import scheduler as refresh_scheduler
 
 app = FastAPI(title="Pentad", version="0.1.0")
 app.add_middleware(
@@ -54,6 +56,7 @@ app.include_router(etfs_api.router)
 app.include_router(data_api.router)
 app.include_router(dataset_api.router)
 app.include_router(macro_api.router)
-app.include_router(dailypick_api.router)
+app.include_router(dailypick_api)
+app.include_router(legacy_dailypick_api)
 app.include_router(strategy_api.router)
 app.include_router(architecture_api.router)

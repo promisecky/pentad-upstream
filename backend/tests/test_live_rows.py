@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from pages.daily.live import rows
-from services.scoring import features
+from domains.scoring import features
+from pages.strategy.today.live import rows
 
 TODAY = "2026-11-18"
 EQUITY = features.DOMESTIC_EQUITY

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from domain.entities import StrategyId, StrategyStateKind
-from domain.strategy import StrategyContext, transition
+from domains.entities import StrategyId, StrategyStateKind
+from domains.strategy.state_machine import StrategyContext, transition
 
 
 def ctx(day: str, *, node: bool = False, gate: bool = False, risk: bool = False) -> StrategyContext:

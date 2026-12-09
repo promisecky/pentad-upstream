@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pytest
 
-from data.fetch import realtime
+from domains.marketdata.sources import realtime
 
 
 def _line(**overrides: str) -> str:
@@ -129,7 +129,7 @@ def _quote(**overrides: float | str | None) -> realtime.Quote:
 
 
 def test_with_live_bar_appends_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pages.etf import router as etfs
+    from pages.etfs import router as etfs
 
     rows = [{"date": "2026-11-13", "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0, "volume": 1.0}]
     monkeypatch.setattr(etfs.realtime, "fetch_quotes", lambda codes: {"515170": _quote()})
@@ -148,7 +148,7 @@ def test_with_live_bar_appends_today(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_with_live_bar_skips_without_quote(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pages.etf import router as etfs
+    from pages.etfs import router as etfs
 
     rows = [{"date": "2026-11-13", "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0, "volume": 1.0}]
     monkeypatch.setattr(etfs.realtime, "fetch_quotes", lambda codes: {})
@@ -157,7 +157,7 @@ def test_with_live_bar_skips_without_quote(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_live_bar_falls_back_to_price_when_fields_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pages.etf import router as etfs
+    from pages.etfs import router as etfs
 
     quote = _quote(open=0.0, high=None, low="bad", volume=0.0)
     monkeypatch.setattr(etfs.realtime, "fetch_quotes", lambda codes: {"515170": quote})

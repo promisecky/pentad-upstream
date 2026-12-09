@@ -11,11 +11,13 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from data.store import calendar_repo
-from data.store.database import get_conn
-from ops import bootstrap, jobs, scheduler
-from ops.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
-from services.scoring.core import rebalance
+from domains.marketdata.repositories import calendar as calendar_repo
+from domains.scoring.core import rebalance
+from domains.shared.background import ProgressFn, TaskBusy, TaskRunner, WorkFn
+from domains.shared.db import get_conn
+from pipelines.fetch import jobs
+from pipelines.refresh import scheduler
+from pipelines.startup import bootstrap
 
 router = APIRouter(prefix="/api/data", tags=["data"])
 

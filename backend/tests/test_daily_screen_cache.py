@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from pages.daily.screen import cache, rank
+from pages.strategy.today.screen import cache, rank
 
 SIGNAL = "2024-03-01"
 
@@ -31,7 +31,7 @@ def _fake_screen() -> dict[str, object]:
 
 
 def test_snapshot_hit_skips_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _day(conn, "2024-03-01 00:00:00")
@@ -55,7 +55,7 @@ def test_snapshot_hit_skips_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_warm_builds_latest_signal(monkeypatch: pytest.MonkeyPatch) -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _day(conn, "2024-03-01 00:00:00")
@@ -77,6 +77,6 @@ def test_warm_builds_latest_signal(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_warm_without_records_does_nothing() -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     assert cache.warm(get_conn()) is None

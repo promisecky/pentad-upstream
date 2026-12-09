@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from domain.entities import StrategyStateKind
-from domain.execution import Holding, run_defense
+from domains.entities import StrategyStateKind
+from domains.strategy.execution import Holding, run_defense
 
 DATES = ["2026-09-09", "2026-09-10", "2026-09-11", "2026-09-16"]
 PRICES = {

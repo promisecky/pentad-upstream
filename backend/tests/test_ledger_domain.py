@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from domain.ledger import LedgerDecision, build_ledger
+from domains.strategy.ledger import LedgerDecision, build_ledger
 
 CAL = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
 

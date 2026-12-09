@@ -6,8 +6,8 @@ import math
 
 import pytest
 
-from services.scoring.core.score import rank_z
-from services.scoring.ranks import average_ranks
+from domains.scoring.core.score import rank_z
+from domains.scoring.ranks import average_ranks
 
 
 def test_average_ranks_ties_share_mean_rank() -> None:

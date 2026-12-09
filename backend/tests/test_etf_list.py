@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from data.fetch.etf_list import parse_fundcode_rows
+from domains.marketdata.sources.etf_list import parse_fundcode_rows
 
 _SAMPLE = (
     'var r = [["510300","HS300ETF","沪深300ETF","指数型-股票","HS300ETF"],'

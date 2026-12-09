@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import pytest
 
-from data.store import analytics_repo
-from data.store.database import get_conn
-from domain.contracts import BREADTH_THRESHOLD, CORR_CAP, EQUITY_WEIGHT, STRATEGIES
-from domain.entities import StrategyId, StrategyStateKind, TradeSide
+from domains.contracts import BREADTH_THRESHOLD, CORR_CAP, EQUITY_WEIGHT, STRATEGIES
+from domains.entities import StrategyId, StrategyStateKind, TradeSide
+from domains.facts import store as analytics_repo
+from domains.shared.db import get_conn
 
 
 def test_strategy_contracts_are_single_source_of_truth() -> None:

@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from data.store.database import get_conn
-from pages.daily.live import context, preview
-from services.scoring.core import store as core_store
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from pages.strategy.today.live import context, preview
 
 
 def test_synthetic_bar_uses_quote_fields() -> None:

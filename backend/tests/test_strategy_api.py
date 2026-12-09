@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from data.store import analytics_repo
-from data.store.database import get_conn
-from domain.entities import StrategyId
-from pages.strategy import router
-from services import read_model, strategy_store
+from domains.entities import StrategyId
+from domains.facts import store as analytics_repo
+from domains.shared import cache as read_model
+from domains.shared.db import get_conn
+from domains.strategy import store as strategy_store
+from pages.strategy.backtest import router as backtest_router
+from pages.strategy.today import router as today_router
+from pages.strategy.trades import router as trades_router
 
 
 def _seed() -> None:
@@ -41,13 +44,13 @@ def _seed() -> None:
 
 def test_strategy_api_reads_entities() -> None:
     _seed()
-    state = router.state("core", "2026-11-19")
+    state = trades_router.state("core", "2026-11-19")
     assert state["state"] == "normal"
-    hold = router.holdings("core", "2026-11-19")
+    hold = trades_router.holdings("core", "2026-11-19")
     assert hold["holdings"][0]["code"] == "510300"
-    nav = router.nav("core", "2026-11-18", "2026-11-19")
+    nav = trades_router.nav("core", "2026-11-18", "2026-11-19")
     assert nav["stats"]["cumulative"] == 0.01
-    rank = router.ranking("core", "2026-11-19", "weekly")
+    rank = trades_router.ranking("core", "2026-11-19", "weekly")
     assert rank["rows"][0]["code"] == "510300"
 
 
@@ -94,7 +97,7 @@ def test_defense_trigger_event_includes_nav_start_and_end() -> None:
             ],
         )
 
-    data = router.events("defense", "2026-11-18", "2026-11-19")
+    data = trades_router.events("defense", "2026-11-18", "2026-11-19")
     event = data["events"][0]
 
     assert event["nav_start"] == pytest.approx(2.0)
@@ -128,7 +131,7 @@ def test_strategy_nodes_include_nav_start_and_end() -> None:
         ],
     )
 
-    data = router.nodes("core")
+    data = trades_router.nodes("core")
     node = next(n for n in data["nodes"] if n["signal_date"] == "2026-11-19")
 
     assert node["nav_start"] == pytest.approx(1.01)
@@ -137,7 +140,7 @@ def test_strategy_nodes_include_nav_start_and_end() -> None:
 
 def test_strategy_api_rejects_unknown_strategy() -> None:
     try:
-        router.state("nope", "2026-11-19")
+        trades_router.state("nope", "2026-11-19")
     except Exception as e:  # HTTPException
         assert getattr(e, "status_code", None) == 404
     else:
@@ -147,7 +150,7 @@ def test_strategy_api_rejects_unknown_strategy() -> None:
 def test_compare_meta_exposes_as_of_and_cache_revision() -> None:
     """对比缓存探测：as_of 跟随净值，revision 由计算层 bump。"""
     _seed()
-    first = router.compare_meta()
+    first = backtest_router.compare_meta()
     assert first["as_of"] == "2026-11-19"
     assert first["revision"]
     conn = get_conn()
@@ -161,7 +164,7 @@ def test_compare_meta_exposes_as_of_and_cache_revision() -> None:
         ],
     )
     read_model.bump_read_models(conn)
-    second = router.compare_meta()
+    second = backtest_router.compare_meta()
     assert second["as_of"] == "2026-11-20"
     assert second["revision"] != first["revision"]
 
@@ -249,7 +252,7 @@ def test_compare_includes_macro_daily_states_holdings_and_returns() -> None:
         ],
     )
 
-    data = router.compare("2024-01-02", "2024-01-04")
+    data = backtest_router.compare("2024-01-02", "2024-01-04")
 
     assert data["dates"] == dates
     assert data["names"]["510300"] == "沪深300ETF测试"
@@ -350,7 +353,7 @@ def test_defense_nodes_expose_rank_return_and_selection_reason() -> None:
         ],
     )
 
-    data = router.nodes("defense")
+    data = trades_router.nodes("defense")
 
     node = next(n for n in data["nodes"] if n["signal_date"] == "2024-02-01")
     holdings = {h["code"]: h for h in node["holdings"]}
@@ -413,14 +416,14 @@ def _seed_live_overview() -> None:
 def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
     """今日页收益：盘中用现价估算，官方 as_of/净值仍截至最后收盘；非当日行情不得混入。"""
     _seed_live_overview()
-    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(today_router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: True)
     monkeypatch.setattr(
-        router.realtime,
+        today_router.realtime,
         "fetch_quotes",
         lambda codes, timeout=None: {"510300": {"price": 1.2, "time": "2026-11-20 15:00:00"}},
     )
-    stale = router.overview()
+    stale = today_router.overview()
     assert stale["live"] is False
     assert stale["strategies"]["core"]["day_return"] == 0.05
 
@@ -428,8 +431,8 @@ def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None
         assert timeout == 2.0, "首屏行情必须有短超时"
         return {"510300": {"price": 1.1, "time": "2026-11-23 11:20:00"}}
 
-    monkeypatch.setattr(router.realtime, "fetch_quotes", _live_quotes)
-    data = router.overview()
+    monkeypatch.setattr(today_router.realtime, "fetch_quotes", _live_quotes)
+    data = today_router.overview()
     core = data["strategies"]["core"]
     assert data["live"] is True
     assert data["is_trading"] is True
@@ -444,8 +447,8 @@ def test_overview_overlays_today_quotes(monkeypatch: pytest.MonkeyPatch) -> None
     assert core["holdings"][0]["day_contribution"] == 0.047619
     assert core["latest_nav"]["date"] == "2026-11-20"
 
-    monkeypatch.setattr(router.realtime, "fetch_quotes", lambda codes, timeout=None: {})
-    fallback = router.overview()
+    monkeypatch.setattr(today_router.realtime, "fetch_quotes", lambda codes, timeout=None: {})
+    fallback = today_router.overview()
     assert fallback["live"] is False
     assert fallback["strategies"]["core"]["holdings"][0]["last_price"] == 1.05
 
@@ -482,15 +485,15 @@ def test_overview_uses_ledger_date_when_bars_run_ahead(monkeypatch: pytest.Monke
         node="2026-11-19",
         bars=[("2026-11-19", 1.0), ("2026-11-20", 1.05), ("2026-11-23", 1.06)],
     )
-    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(today_router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: True)
     monkeypatch.setattr(
-        router.realtime,
+        today_router.realtime,
         "fetch_quotes",
         lambda codes, timeout=None: {"510300": {"price": 1.1, "time": "2026-11-23 11:20:00"}},
     )
 
-    data = router.overview()
+    data = today_router.overview()
 
     assert data["as_of"] == "2026-11-20"
     assert data["live"] is True
@@ -509,15 +512,15 @@ def test_overview_skips_live_when_ledger_lags_more_than_one_day(monkeypatch: pyt
         node="2026-11-19",
         bars=[("2026-11-19", 1.0), ("2026-11-20", 1.05), ("2026-11-23", 1.06)],
     )
-    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(today_router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: True)
 
     def _no_quotes(codes: list[str], timeout: float | None = None):
         raise AssertionError("账本落后超过一个交易日时不应取现价")
 
-    monkeypatch.setattr(router.realtime, "fetch_quotes", _no_quotes)
+    monkeypatch.setattr(today_router.realtime, "fetch_quotes", _no_quotes)
 
-    data = router.overview()
+    data = today_router.overview()
 
     assert data["as_of"] == "2026-11-19"
     assert data["live"] is False
@@ -531,15 +534,15 @@ def test_overview_does_not_estimate_when_already_settled(monkeypatch: pytest.Mon
         node="2026-11-19",
         bars=[("2026-11-19", 1.0), ("2026-11-20", 1.05), ("2026-11-23", 1.06)],
     )
-    monkeypatch.setattr(router, "_today", lambda: "2026-11-23")
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(today_router, "_today", lambda: "2026-11-23")
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: True)
 
     def _no_quotes(codes: list[str], timeout: float | None = None):
         raise AssertionError("已结算不应取现价")
 
-    monkeypatch.setattr(router.realtime, "fetch_quotes", _no_quotes)
+    monkeypatch.setattr(today_router.realtime, "fetch_quotes", _no_quotes)
 
-    data = router.overview()
+    data = today_router.overview()
 
     assert data["as_of"] == "2026-11-23"
     assert data["live"] is False
@@ -562,7 +565,7 @@ def test_strategy_plan_groups_latest_node_actions_and_marks_pending() -> None:
         ],
     )
 
-    plan = router._strategy_plan(  # noqa: SLF001
+    plan = today_router._strategy_plan(  # noqa: SLF001
         conn,
         StrategyId.CORE,
         "2026-11-26",
@@ -575,7 +578,7 @@ def test_strategy_plan_groups_latest_node_actions_and_marks_pending() -> None:
     assert [row["code"] for row in plan["sell"]] == ["C"]
     assert plan["trade_date"] == "2026-11-26"
 
-    applied = router._strategy_plan(  # noqa: SLF001
+    applied = today_router._strategy_plan(  # noqa: SLF001
         conn,
         StrategyId.CORE,
         "2026-11-26",
@@ -596,7 +599,7 @@ def test_pending_plan_changes_action_label() -> None:
             "sell": [{"code": "B"}],
         },
     }
-    core = router._strategy_action(  # noqa: SLF001
+    core = today_router._strategy_action(  # noqa: SLF001
         StrategyId.CORE,
         base,
         as_of="2026-11-26",
@@ -606,7 +609,7 @@ def test_pending_plan_changes_action_label() -> None:
     assert core["code"] == "rebalance_pending"
     assert core["label"] == "执行 2026-11-26 节点调仓"
 
-    defense = router._strategy_action(  # noqa: SLF001
+    defense = today_router._strategy_action(  # noqa: SLF001
         StrategyId.DEFENSE,
         {**base, "state": {"state": "defense", "node_date": "2026-11-19"}},
         as_of="2026-11-26",
@@ -621,10 +624,10 @@ def test_overview_does_not_trigger_slow_defense_build(monkeypatch: pytest.Monkey
     """/overview 不能被防御全量计算拖住；没有缓存就返回空，由 /defense 自己算。"""
     _seed_live_overview()
     calls: list[bool] = []
-    monkeypatch.setattr(router.defense_service, "cached_preview", lambda conn: None)
-    monkeypatch.setattr(router.defense_service, "build_cached", lambda conn: calls.append(True) or {})
+    monkeypatch.setattr(today_router.defense_service, "cached_preview", lambda conn: None)
+    monkeypatch.setattr(today_router.defense_service, "build_cached", lambda conn: calls.append(True) or {})
 
-    data = router.overview()
+    data = today_router.overview()
 
     assert data["defense_preview"] is None
     assert calls == []
@@ -651,9 +654,9 @@ def test_overview_defense_preview_excludes_full_ranking(monkeypatch: pytest.Monk
         "ranking": [{"rank": 1, "code": "510300", "score": 1.0}],
         "note": "测试",
     }
-    monkeypatch.setattr(router.defense_service, "cached_preview", lambda conn: full)
+    monkeypatch.setattr(today_router.defense_service, "cached_preview", lambda conn: full)
 
-    preview = router.overview()["defense_preview"]
+    preview = today_router.overview()["defense_preview"]
 
     assert preview is not None
     assert "ranking" not in preview
@@ -738,7 +741,7 @@ def test_defense_midweek_trigger_reads_trigger_decision_not_lock_node() -> None:
         ],
     )
 
-    data = router._strategy_today(conn, StrategyId.DEFENSE, "2026-09-11")  # noqa: SLF001
+    data = today_router._strategy_today(conn, StrategyId.DEFENSE, "2026-09-11")  # noqa: SLF001
 
     assert data["state"]["decision_date"] == "2026-09-10"
     assert data["state"]["node_date"] == "2026-09-16"
@@ -748,9 +751,9 @@ def test_defense_midweek_trigger_reads_trigger_decision_not_lock_node() -> None:
     assert holdings["T"]["node_rank"] == 2
     assert holdings["D"]["score"] == pytest.approx(0.9)
 
-    plan_node = router._strategy_plan_node(StrategyId.DEFENSE, data, "2026-09-09")  # noqa: SLF001
+    plan_node = today_router._strategy_plan_node(StrategyId.DEFENSE, data, "2026-09-09")  # noqa: SLF001
     assert plan_node == "2026-09-10"
-    plan = router._strategy_plan(conn, StrategyId.DEFENSE, plan_node, data)  # noqa: SLF001
+    plan = today_router._strategy_plan(conn, StrategyId.DEFENSE, plan_node, data)  # noqa: SLF001
     assert plan is not None
     assert plan["node_date"] == "2026-09-10"
     assert {row["code"] for row in plan["buy"]} == {"D", "T"}

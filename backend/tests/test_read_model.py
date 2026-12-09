@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from data.store.database import get_conn
+from domains.shared import cache as read_model
+from domains.shared.db import get_conn
+from domains.strategy import store as strategy_store
 from pages.architecture import router as architecture_router
-from pages.strategy import router
-from services import read_model, strategy_store
+from pages.strategy.backtest import router as backtest_router
+from pages.strategy.today import router as today_router
+from pages.strategy.trades import router as trades_router
 from tests.test_strategy_api import _seed_live_overview
 
 
@@ -21,15 +24,15 @@ def test_read_model_roundtrip_and_revision() -> None:
 
 def test_overview_cache_hits_outside_trading(monkeypatch) -> None:
     _seed_live_overview()
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: False)
-    first = router.overview()
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: False)
+    first = today_router.overview()
     assert first["as_of"] == "2026-11-20"
 
     def boom(conn, clock):  # noqa: ANN001 - 故意让 cache miss 暴露
         raise AssertionError("overview should hit api_read_model")
 
-    monkeypatch.setattr(router, "_overview_payload", boom)
-    second = router.overview()
+    monkeypatch.setattr(today_router, "_overview_payload", boom)
+    second = today_router.overview()
     assert second["as_of"] == first["as_of"]
     assert second["strategies"]["core"]["state"] == first["strategies"]["core"]["state"]
     # 缓存命中仍会按当前防御缓存补摘要；这里没有缓存，保持 None。
@@ -59,9 +62,9 @@ def test_bump_read_models_clears_cache_and_bumps_both() -> None:
 
 
 def test_overview_trading_path_is_not_cached(monkeypatch) -> None:
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: True)
-    monkeypatch.setattr(router, "_overview_payload", lambda conn, clock: {"as_of": "live"})
-    assert router.overview()["as_of"] == "live"
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: True)
+    monkeypatch.setattr(today_router, "_overview_payload", lambda conn, clock: {"as_of": "live"})
+    assert today_router.overview()["as_of"] == "live"
 
     conn = get_conn()
     assert read_model.get(conn, read_model.OVERVIEW_KEY, read_model.overview_revision(conn)) is None
@@ -69,14 +72,14 @@ def test_overview_trading_path_is_not_cached(monkeypatch) -> None:
 
 def test_overview_cache_invalidated_after_revision_bump(monkeypatch) -> None:
     _seed_live_overview()
-    monkeypatch.setattr(router.realtime, "is_trading_time", lambda: False)
-    router.overview()
+    monkeypatch.setattr(today_router.realtime, "is_trading_time", lambda: False)
+    today_router.overview()
 
     conn = get_conn()
     read_model.bump_read_models(conn)
     calls: list[int] = []
-    monkeypatch.setattr(router, "_overview_payload", lambda conn, clock: calls.append(1) or {"as_of": "rebuilt"})
-    assert router.overview()["as_of"] == "rebuilt"
+    monkeypatch.setattr(today_router, "_overview_payload", lambda conn, clock: calls.append(1) or {"as_of": "rebuilt"})
+    assert today_router.overview()["as_of"] == "rebuilt"
     assert calls == [1]
 
 
@@ -93,24 +96,24 @@ def _seed_compare() -> None:
 
 def test_compare_cache_hits_and_invalidates(monkeypatch) -> None:
     _seed_compare()
-    first = router.compare(None, None)
+    first = backtest_router.compare(None, None)
     assert first["as_of"] == "2026-11-19"
 
     def boom(conn, start, end):  # noqa: ANN001 - 故意让 cache miss 暴露
         raise AssertionError("compare should hit api_read_model")
 
-    monkeypatch.setattr(router, "_compare_payload", boom)
-    second = router.compare(None, None)
+    monkeypatch.setattr(backtest_router, "_compare_payload", boom)
+    second = backtest_router.compare(None, None)
     assert second["as_of"] == first["as_of"]
     assert second["dates"] == first["dates"]
 
     read_model.bump_read_models(get_conn())
     monkeypatch.setattr(
-        router,
+        backtest_router,
         "_compare_payload",
         lambda conn, start, end: {"as_of": "rebuilt", "dates": []},
     )
-    assert router.compare(None, None)["as_of"] == "rebuilt"
+    assert backtest_router.compare(None, None)["as_of"] == "rebuilt"
 
 
 def test_compare_cache_prunes_old_ranges() -> None:
@@ -135,27 +138,27 @@ def test_compare_cache_prunes_old_ranges() -> None:
 
 def test_nodes_cache_hits(monkeypatch) -> None:
     _seed_live_overview()
-    first = router.nodes("core")
+    first = trades_router.nodes("core")
     assert first["strategy_id"] == "core"
 
     def boom(conn, sid, start, end):  # noqa: ANN001 - 故意让 cache miss 暴露
         raise AssertionError("nodes should hit api_read_model")
 
-    monkeypatch.setattr(router, "_nodes_payload", boom)
-    second = router.nodes("core")
+    monkeypatch.setattr(trades_router, "_nodes_payload", boom)
+    second = trades_router.nodes("core")
     assert second["strategy_id"] == "core"
     assert len(second["nodes"]) == len(first["nodes"])
 
 
 def test_ledger_cache_hits(monkeypatch) -> None:
-    first = router.ledger("core")
+    first = trades_router.ledger("core")
     assert first["strategy_id"] == "core"
 
     def boom(conn, sid, start, end):  # noqa: ANN001 - 故意让 cache miss 暴露
         raise AssertionError("ledger should hit api_read_model")
 
-    monkeypatch.setattr(router, "_ledger_payload", boom)
-    second = router.ledger("core")
+    monkeypatch.setattr(trades_router, "_ledger_payload", boom)
+    second = trades_router.ledger("core")
     assert second["strategy_id"] == "core"
     assert second["days"] == first["days"]
 

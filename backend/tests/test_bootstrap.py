@@ -8,9 +8,10 @@ from collections.abc import Callable
 
 import pytest
 
-from data.store import daily_repo
-from data.store.database import get_conn
-from ops import bootstrap, refresh_chain
+from domains.marketdata.repositories import daily as daily_repo
+from domains.shared.db import get_conn
+from pipelines.refresh import chain as refresh_chain
+from pipelines.startup import bootstrap
 
 
 def _noop(stage: str | None, detail: str | None = None) -> None:

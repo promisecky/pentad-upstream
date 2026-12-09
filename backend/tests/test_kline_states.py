@@ -7,9 +7,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from data.store.database import get_conn
-from services.kline import aggregate, macd, states
-from services.scoring import features
+from domains.marketdata.kline import aggregate, macd, states
+from domains.scoring import features
+from domains.shared.db import get_conn
 
 
 def _state(zone: str, trend: str) -> dict:

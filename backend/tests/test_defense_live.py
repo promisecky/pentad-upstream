@@ -5,10 +5,10 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
-from data.store.database import get_conn
-from ops import defense_live
-from services import strategy_store
-from services.scoring.core import store as core_store
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from domains.strategy import store as strategy_store
+from pipelines.build import defense_live
 
 
 def _basket(conn: sqlite3.Connection, day: str) -> tuple[dict[str, float], dict]:
@@ -16,7 +16,7 @@ def _basket(conn: sqlite3.Connection, day: str) -> tuple[dict[str, float], dict]
 
 
 def _seed(conn: sqlite3.Connection) -> None:
-    from data.store import analytics_repo
+    from domains.facts import store as analytics_repo
 
     core_store.ensure_schema(conn)
     strategy_store.ensure_schema(conn)

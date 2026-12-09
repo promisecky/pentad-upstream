@@ -115,9 +115,10 @@ def rebuild(args: argparse.Namespace) -> None:
         "PYTHONPATH": str(backend),
     }
     code = """
-from data.store.database import get_conn
-from ops import core_backfill, strategy_sync
-from services import macro_snapshot
+from domains.shared.db import get_conn
+from pipelines.build import core_nodes as core_backfill
+from pipelines.build import strategy_sync
+from domains.macro import snapshot as macro_snapshot
 
 conn = get_conn()
 print("core", core_backfill.rebuild(conn, full=True), flush=True)
@@ -127,7 +128,7 @@ print("breadth", macro_snapshot.materialize_latest(conn, force=True), flush=True
     _run([sys.executable, "-c", code], env=env, cwd=str(backend))
     if str(backend) not in sys.path:
         sys.path.insert(0, str(backend))
-    from ops import core_backfill
+    from pipelines.build import core_nodes as core_backfill
 
     (workdir / "rebuild.json").write_text(
         json.dumps(
@@ -155,7 +156,7 @@ def export(args: argparse.Namespace) -> None:
     backend = Path(__file__).resolve().parents[1]
     if str(backend) not in sys.path:
         sys.path.insert(0, str(backend))
-    from ops import core_backfill
+    from pipelines.build import core_nodes as core_backfill
 
     marker = workdir / "rebuild.json"
     if not marker.exists():
@@ -209,8 +210,8 @@ def import_derived(args: argparse.Namespace) -> None:
     payload = json.dumps({"tables": list(TABLES), "export": remote_tmp})
     remote_code = f"""
 import json, os, sqlite3, time
-from data.store.database import get_conn
-from services import read_model
+from domains.shared.db import get_conn
+from domains.shared import cache as read_model
 
 spec = json.loads({payload!r})
 conn = get_conn()

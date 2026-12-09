@@ -6,8 +6,9 @@ from typing import Any, Optional
 
 from fastapi import APIRouter
 
-from data.store.database import get_conn
-from services import architecture, read_model
+from domains.shared import cache as read_model
+from domains.shared.db import get_conn
+from pages.architecture import spec as architecture
 
 router = APIRouter(prefix="/api/architecture", tags=["architecture"])
 

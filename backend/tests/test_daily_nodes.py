@@ -6,8 +6,8 @@ import sqlite3
 
 import pytest
 
-from pages.daily import nodes
-from services.scoring.core import store as core_store
+from domains.scoring.core import store as core_store
+from legacy.dailypick import nodes
 
 DAYS = ["2024-01-02", "2024-01-09", "2024-01-16", "2024-01-23"]
 # (开盘, 收盘): 正式口径按收盘结算, 开盘价保留用于验证没有误用次日开盘。
@@ -61,7 +61,7 @@ def _seed(conn: sqlite3.Connection) -> None:
 
 
 def test_list_nodes_counts_and_returns() -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _seed(conn)
@@ -80,7 +80,7 @@ def test_list_nodes_counts_and_returns() -> None:
 
 
 def test_list_nodes_benchmarks_use_top10_and_hs300() -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _seed(conn)
@@ -112,7 +112,7 @@ def test_list_nodes_benchmarks_use_top10_and_hs300() -> None:
 
 def test_detail_latest_node_marks_to_latest_close() -> None:
     """最新节点还没有下一节点：也要给出持有中的“本段至今”收益，而不是留空。"""
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _seed(conn)
@@ -151,7 +151,7 @@ def test_detail_latest_node_marks_to_latest_close() -> None:
 
 
 def test_timeline_merges_contiguous_holding() -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _seed(conn)
@@ -181,7 +181,7 @@ def test_timeline_merges_contiguous_holding() -> None:
 
 
 def test_detail_enriches_prices_and_rejects_non_node() -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _seed(conn)
@@ -216,7 +216,7 @@ def test_detail_enriches_prices_and_rejects_non_node() -> None:
 
 def test_detail_supports_midweek_override() -> None:
     """周中防御强换日不是 5 日节点，但 core 明细仍要能展开。"""
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     conn = get_conn()
     _seed(conn)
@@ -250,8 +250,8 @@ def test_detail_supports_midweek_override() -> None:
 
 def test_detail_adds_nav_and_next_node_rank() -> None:
     """节点明细要看得到这一段净值起点/终点，以及评分前 20 在下一节点的名次。"""
-    from data.store.database import get_conn
-    from services import strategy_store
+    from domains.shared.db import get_conn
+    from domains.strategy import store as strategy_store
 
     conn = get_conn()
     _seed(conn)

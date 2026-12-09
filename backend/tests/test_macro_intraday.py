@@ -6,10 +6,11 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import pytest
 
-from data.store import analytics_repo
-from data.store.database import get_conn
+from domains.facts import store as analytics_repo
+from domains.macro import intraday as macro_intraday
+from domains.macro import snapshot as macro_snapshot
+from domains.shared.db import get_conn
 from pages.macro import router
-from services import macro_intraday, macro_snapshot
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 

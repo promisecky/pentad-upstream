@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from data.config import INDEX_CODES
-from data.store import calendar_repo, daily_repo, etf_repo, index_repo
-from data.store.database import get_conn
+from domains.marketdata.repositories import calendar as calendar_repo
+from domains.marketdata.repositories import daily as daily_repo
+from domains.marketdata.repositories import etfs as etf_repo
+from domains.marketdata.repositories import indices as index_repo
+from domains.shared.config import INDEX_CODES
+from domains.shared.db import get_conn
 from pages.jobs import readiness as audit
 
 CAL = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]

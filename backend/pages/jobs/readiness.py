@@ -14,9 +14,11 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from data.config import BACKFILL_START_DATE, INDEX_CODES
-from data.store import daily_repo, index_repo, shares_repo
-from data.store.database import get_conn
+from domains.marketdata.repositories import daily as daily_repo
+from domains.marketdata.repositories import indices as index_repo
+from domains.marketdata.repositories import shares as shares_repo
+from domains.shared.config import BACKFILL_START_DATE, INDEX_CODES
+from domains.shared.db import get_conn
 
 _JUMP_THRESHOLD = 0.3  # 单日 |涨跌| 超 30% 基本不是正常 ETF 波动(涨停板最宽 20%)
 _TOP_GAPS = 5

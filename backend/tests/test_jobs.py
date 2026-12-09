@@ -6,9 +6,11 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from data.fetch import kline as kline_fetch
-from data.store import calendar_repo, daily_repo, etf_repo
-from ops import jobs
+from domains.marketdata.repositories import calendar as calendar_repo
+from domains.marketdata.repositories import daily as daily_repo
+from domains.marketdata.repositories import etfs as etf_repo
+from domains.marketdata.sources import kline as kline_fetch
+from pipelines.fetch import jobs
 
 
 def business_days(start: str, n: int) -> list[str]:

@@ -7,10 +7,12 @@ import sqlite3
 
 import pytest
 
-from data.store.database import get_conn
-from ops import strategy_ledger, strategy_sync
-from pages.strategy import router
-from services import strategy_store
+from domains.shared.db import get_conn
+from domains.strategy import store as strategy_store
+from pages.strategy.today import router as today_router
+from pages.strategy.trades import router as trades_router
+from pipelines.build import ledger as strategy_ledger
+from pipelines.build import strategy_sync
 
 DAYS = ["2024-01-02", "2024-01-09", "2024-01-16", "2024-01-23"]
 PRICES = {
@@ -32,7 +34,7 @@ def _pick(code: str, rank: int, action: str, pre_rank: int | None = None) -> dic
 
 
 def _node(conn: sqlite3.Connection, index: int, picks: list[dict[str, object]]) -> None:
-    from services.scoring.core import store as core_store
+    from domains.scoring.core import store as core_store
 
     core_store.replace_node(
         conn,
@@ -49,8 +51,8 @@ def _node(conn: sqlite3.Connection, index: int, picks: list[dict[str, object]]) 
 
 
 def _seed(conn: sqlite3.Connection) -> None:
-    from data.store import analytics_repo
-    from services.scoring.core import store as core_store
+    from domains.facts import store as analytics_repo
+    from domains.scoring.core import store as core_store
 
     core_store.ensure_schema(conn)
     strategy_store.ensure_schema(conn)
@@ -155,7 +157,7 @@ def test_ledger_api_returns_days_and_segments() -> None:
     _seed(conn)
     strategy_sync.sync_all(conn)
 
-    data = router.ledger("core")
+    data = trades_router.ledger("core")
     assert data["strategy_id"] == "core"
     by_day = {row["date"]: row for row in data["days"]}
     assert [p["code"] for p in by_day["2024-01-02"]["positions"]] == ["510300", "510500"]
@@ -166,7 +168,7 @@ def test_ledger_api_returns_days_and_segments() -> None:
     assert {t["timing"] for t in data["segments"][0]["trades"]} == {"close"}
     assert data["segments"][0]["trades"][0]["price"] is not None
 
-    ranged = router.ledger("core", start="2024-01-09")
+    ranged = trades_router.ledger("core", start="2024-01-09")
     first = ranged["days"][0]
     assert first["date"] == "2024-01-09"
     # 区间首日仍能看到决策前持仓，而不是从空仓重新推。
@@ -179,7 +181,7 @@ def test_ledger_weekly_summary_aggregates_all_strategies_from_daily_rows() -> No
     _seed(conn)
     strategy_sync.sync_all(conn)
 
-    data = router.ledger_summary("week")
+    data = trades_router.ledger_summary("week")
     assert data["group"] == "week"
     assert data["periods"]
     first = data["periods"][0]
@@ -369,7 +371,7 @@ def test_overview_exposes_daily_position_and_action() -> None:
     _seed(conn)
     strategy_sync.sync_all(conn)
 
-    data = router.overview()
+    data = today_router.overview()
     core = data["strategies"]["core"]
     assert core["state"]["date"] == "2024-01-23"
     assert [h["code"] for h in core["holdings"]] == ["510300"]
@@ -388,7 +390,7 @@ def test_overview_exposes_daily_position_and_action() -> None:
 
 def test_node_on_latest_bar_is_executed_even_when_next_calendar_day_has_no_bar() -> None:
     """节点日就是最新行情日时，账本必须当天收盘换仓，不能等次日行情落库。"""
-    from services.scoring.core import store as core_store
+    from domains.scoring.core import store as core_store
 
     conn = get_conn()
     _seed(conn)
@@ -417,8 +419,8 @@ def test_node_on_latest_bar_is_executed_even_when_next_calendar_day_has_no_bar()
 
 
 def test_midweek_defense_trigger_truncates_core_and_does_not_duplicate_next_node() -> None:
-    from data.store import analytics_repo
-    from services.scoring.core import store as core_store
+    from domains.facts import store as analytics_repo
+    from domains.scoring.core import store as core_store
 
     days = ["2024-02-01", "2024-02-02", "2024-02-05", "2024-02-06", "2024-02-07", "2024-02-08", "2024-02-09"]
     conn = get_conn()
@@ -528,7 +530,7 @@ def test_midweek_defense_trigger_truncates_core_and_does_not_duplicate_next_node
     assert strategy_store.trade_ledger(conn, "defense", days[4], days[4]) == []
     sells = [t for t in strategy_store.trade_ledger(conn, "defense", days[2], days[2]) if t["action"] == "sell"]
     assert {t["code"] for t in sells} == {"A", "B"}
-    summary = router.ledger_summary("week")
+    summary = trades_router.ledger_summary("week")
     week = next(p for p in summary["periods"] if p["start"] <= days[2] <= p["end"])
     changes = week["strategies"]["defense"]["state_changes"]
     assert any(row["date"] == days[2] and row["state"] == "defense" for row in changes)
@@ -539,12 +541,12 @@ def test_ledger_weekly_periods_are_calendar_weeks_and_segments_are_switch_trunca
     _seed(conn)
     strategy_sync.sync_all(conn)
 
-    summary = router.ledger_summary("week")
+    summary = trades_router.ledger_summary("week")
     keys = [period["key"] for period in summary["periods"]]
     assert keys == sorted(keys)
     assert all("-W" in key for key in keys)
 
-    segments = router.ledger("defense")["segments"]
+    segments = trades_router.ledger("defense")["segments"]
     # 最后一个防御段从最新节点生效日 2024-01-23 开始；段和日度账本同源。
     assert segments[-1]["decision_date"] == "2024-01-16"
     assert segments[-1]["start"] == "2024-01-23"
@@ -580,12 +582,12 @@ def test_ledger_summary_paginates_newest_first_and_returns_total() -> None:
     _seed(conn)
     strategy_sync.sync_all(conn)
 
-    full = router.ledger_summary("week")
+    full = trades_router.ledger_summary("week")
     total = len(full["periods"])
     assert total == 4
 
-    first = router.ledger_summary("week", page=1, page_size=2)
-    second = router.ledger_summary("week", page=2, page_size=2)
+    first = trades_router.ledger_summary("week", page=1, page_size=2)
+    second = trades_router.ledger_summary("week", page=2, page_size=2)
 
     assert first["total"] == total
     assert second["total"] == total
@@ -593,11 +595,11 @@ def test_ledger_summary_paginates_newest_first_and_returns_total() -> None:
     assert [period["key"] for period in second["periods"]] == [period["key"] for period in full["periods"][:2]]
     assert not {period["key"] for period in first["periods"]} & {period["key"] for period in second["periods"]}
 
-    beyond = router.ledger_summary("week", page=9, page_size=2)
+    beyond = trades_router.ledger_summary("week", page=9, page_size=2)
     assert beyond["periods"] == []
     assert beyond["total"] == total
     # 不传 page_size 时保持原行为：返回区间内全部周期。
-    assert router.ledger_summary("week")["periods"] == full["periods"]
+    assert trades_router.ledger_summary("week")["periods"] == full["periods"]
 
 
 def test_ledger_summary_start_filters_periods_without_truncating_them() -> None:

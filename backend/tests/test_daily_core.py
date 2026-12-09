@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from services.scoring.core import rebalance
-from services.scoring.core import score as core
+from domains.scoring.core import rebalance
+from domains.scoring.core import score as core
 
 # ---------------------------------------------------------------- rank_z
 

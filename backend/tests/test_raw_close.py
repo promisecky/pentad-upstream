@@ -7,11 +7,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from data.store import daily_repo
-from data.store.database import get_conn
-from services import macro_snapshot
-from services.scoring import features
-from services.scoring.descriptors import profile
+from domains.macro import snapshot as macro_snapshot
+from domains.marketdata.repositories import daily as daily_repo
+from domains.scoring import features
+from domains.scoring.descriptors import profile
+from domains.shared.db import get_conn
 from tests.daily_seed import weekdays
 
 

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from data.fetch import index_kline
-from data.store import index_repo
-from data.store.database import get_conn
-from ops import jobs
+from domains.marketdata.repositories import indices as index_repo
+from domains.marketdata.sources import index_kline
+from domains.shared.db import get_conn
+from pipelines.fetch import jobs
 
 
 def _row(date: str, close: float, name: str = "沪深300") -> dict:

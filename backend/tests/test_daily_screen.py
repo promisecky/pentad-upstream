@@ -7,11 +7,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from data.store.database import get_conn
-from pages.daily.review import build, store
-from pages.daily.screen import rank
-from services.scoring import features
-from services.scoring.core import store as core_store
+from domains.scoring import features
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from legacy.daily_review import store
+from pages.strategy.today.screen import rank
+from pipelines.build import daily_records as build
 
 
 @pytest.fixture(autouse=True)

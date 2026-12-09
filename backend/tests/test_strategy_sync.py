@@ -6,11 +6,11 @@ import sqlite3
 
 import pytest
 
-from data.store.database import get_conn
-from ops import strategy_sync
-from pages.strategy import router
-from services import strategy_store
-from services.scoring.core import store as core_store
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from domains.strategy import store as strategy_store
+from pages.strategy.trades import router as trades_router
+from pipelines.build import strategy_sync
 
 DAYS = ["2024-01-02", "2024-01-09", "2024-01-16", "2024-01-23"]
 PRICES = {
@@ -107,7 +107,7 @@ def test_gated_cash_node_is_present_and_has_zero_return() -> None:
     assert state is not None and state["state"] == "cash"
     assert strategy_store.holdings(conn, "gated", DAYS[1]) == []
 
-    nodes = router.nodes("gated", DAYS[0], DAYS[2])["nodes"]
+    nodes = trades_router.nodes("gated", DAYS[0], DAYS[2])["nodes"]
     by_date = {n["signal_date"]: n for n in nodes}
     assert DAYS[1] in by_date, "现金节点必须出现在节点列表里"
     assert by_date[DAYS[1]]["state"]["state"] == "cash"
@@ -136,7 +136,7 @@ def test_today_api_uses_strategy_holding_and_reports_nav_as_of() -> None:
     _seed(conn)
     strategy_sync.sync_all(conn)
 
-    data = router.today("core")
+    data = trades_router.today("core")
     assert data["as_of"] == DAYS[3], "数据日取最新行情日, 持仓取最近节点"
     assert [h["code"] for h in data["holdings"]] == ["510300"]
     assert data["holdings"][0]["entry_date"] == DAYS[0]

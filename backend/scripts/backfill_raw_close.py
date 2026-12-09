@@ -20,9 +20,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from data.fetch import kline
-from data.store import daily_repo
-from data.store.database import get_conn
+from domains.marketdata.repositories import daily as daily_repo
+from domains.marketdata.sources import kline
+from domains.shared.db import get_conn
 
 DEFAULT_START = "2013-01-01"
 DEFAULT_WORKERS = 4

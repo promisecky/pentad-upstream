@@ -10,10 +10,10 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from pages.daily.review import build
-from services.kline import states as macd_states
-from services.scoring import features
-from services.scoring.core import store as core_store
+from domains.marketdata.kline import states as macd_states
+from domains.scoring import features
+from domains.scoring.core import store as core_store
+from pipelines.build import daily_records as build
 
 
 def weekdays(n: int) -> list[str]:

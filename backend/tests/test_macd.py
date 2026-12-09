@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from services.kline import aggregate, macd
+from domains.marketdata.kline import aggregate, macd
 
 
 def _bar(day: str, close: float, open_: float | None = None, volume: float = 10.0) -> dict:

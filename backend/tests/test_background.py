@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from ops.background import ProgressFn, TaskBusy, TaskRunner
+from domains.shared.background import ProgressFn, TaskBusy, TaskRunner
 
 
 def _wait_state(runner: TaskRunner, key: str, state: str) -> dict:

@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from data.store.database import SCHEMA
-from ops import seed
-from pages.daily.review.store import ensure_schema as ensure_daily_schema
-from services.scoring.core.store import ensure_schema as ensure_core_schema
+from domains.scoring.core.store import ensure_schema as ensure_core_schema
+from domains.shared.db import SCHEMA
+from legacy.daily_review.store import ensure_schema as ensure_daily_schema
+from pipelines.startup import seed
 
 
 def _source(path: Path) -> None:

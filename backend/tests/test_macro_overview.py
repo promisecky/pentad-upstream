@@ -6,9 +6,9 @@ import sqlite3
 
 import pytest
 
-from data.store.database import get_conn
-from ops import analytics_backfill
+from domains.shared.db import get_conn
 from pages.macro import router
+from pipelines.build import macro_facts as analytics_backfill
 from tests.daily_seed import weekdays
 
 

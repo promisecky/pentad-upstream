@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data.store.database import get_conn
-from ops import analytics_backfill
+from domains.shared.db import get_conn
+from pipelines.build import macro_facts as analytics_backfill
 
 
 def main() -> None:

@@ -7,10 +7,11 @@ from datetime import datetime
 
 import pytest
 
-from data.store import calendar_repo
-from data.store.database import get_conn
-from ops import refresh_chain, scheduler
-from services.scoring.core import store as core_store
+from domains.marketdata.repositories import calendar as calendar_repo
+from domains.scoring.core import store as core_store
+from domains.shared.db import get_conn
+from pipelines.refresh import chain as refresh_chain
+from pipelines.refresh import scheduler
 
 NODE_DAYS = ["2015-01-05", "2015-01-06", "2015-01-07", "2015-01-08", "2015-01-09", "2015-01-12"]
 
@@ -188,7 +189,7 @@ def test_next_run_for_uses_calendar_and_share_weekend_rule() -> None:
 
 def test_tick_yields_to_running_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
     """一键准备运行期间自动链让路; 结束后同一槽位仍会补跑。"""
-    from ops import bootstrap
+    from pipelines.startup import bootstrap
 
     scheduler._DONE["shares"] = "2026-11-18"  # noqa: SLF001
     calls: list[str] = []
@@ -228,7 +229,7 @@ def test_tick_skips_stale_slot_after_restart(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_tick_skips_close_chain_when_today_data_is_already_settled(monkeypatch: pytest.MonkeyPatch) -> None:
     """重启时若日K/指数/日记录/策略账本都已是当天，收盘链无需再跑。"""
-    from services import strategy_store
+    from domains.strategy import store as strategy_store
 
     conn = get_conn()
     today = "2026-11-18"
@@ -257,7 +258,7 @@ def test_catchup_target_uses_previous_day_before_close() -> None:
 
 
 def test_needs_node_catchup_until_latest_daily_summary_exists() -> None:
-    from data.store.database import get_conn
+    from domains.shared.db import get_conn
 
     days = ["2026-11-16", "2026-11-17", "2026-11-18"]
     calendar_repo.replace_all(days)

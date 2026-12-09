@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from pages.daily.review import execution
+from legacy.daily_review import execution
 
 
 def test_sell_at_splits_by_buffer_rank() -> None:
