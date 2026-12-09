@@ -80,7 +80,7 @@ export default function FactorPanel() {
   );
   const screen = useDailyScreen(latest?.signal_date);
   const rows = useMemo(() => screen.data?.rows ?? [], [screen.data]);
-  const scored = useMemo(() => rows.filter((r) => r.core_factors && r.core8_rank != null), [rows]);
+  const scored = useMemo(() => rows.filter((r) => r.core_factors && r.attack_rank != null), [rows]);
 
   const candidates = useMemo(() => {
     const byCode = new Map(scored.map((r) => [r.code, r]));
@@ -88,7 +88,7 @@ export default function FactorPanel() {
       .map((code) => byCode.get(code))
       .filter((r): r is DailyScreenRow => Boolean(r));
     const top = [...scored]
-      .sort((a, b) => (a.core8_rank ?? 9999) - (b.core8_rank ?? 9999))
+      .sort((a, b) => (a.attack_rank ?? 9999) - (b.attack_rank ?? 9999))
       .slice(0, 30);
     return [...held, ...top].filter((r, i, arr) => arr.findIndex((x) => x.code === r.code) === i);
   }, [scored, screen.data]);
@@ -212,8 +212,8 @@ export default function FactorPanel() {
             description="dd60、z20、zero_cross_age 的名称与实际方向相反：这套代码实际是“贴近高点 + 短期强势 + 趋势稳定”加分，不是深回撤/超跌的均值回复。分数只在当日截面内有意义，不能跨日直接比较。"
           />
           <Space wrap>
-            <Tag color="gold">策略第 {row.core8_rank} 名</Tag>
-            <Tag>策略分 {row.core8_score?.toFixed(4)}</Tag>
+            <Tag color="gold">策略第 {row.attack_rank} 名</Tag>
+            <Tag>策略分 {row.attack_score?.toFixed(4)}</Tag>
             <Tag>候选池 {screen.data?.scored} 只</Tag>
             <Tag>信号日 {screen.data?.signal_date}</Tag>
             {penalty && <Tag color="red">高位高波 {fmtSignedNum(penalty.contrib, 2)}</Tag>}

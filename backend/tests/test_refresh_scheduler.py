@@ -24,7 +24,7 @@ def _seed_node(conn: sqlite3.Connection, node: str = NODE_DAYS[-1], complete: in
             "signal_date": node,
             "next_rebalance": None,
             "generated_at": "x",
-            "rule_version": "core8-v1",
+            "rule_version": "attack-v1",
             "scored": 0,
             "min_aum_yi": 2.0,
             "complete": bool(complete),

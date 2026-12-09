@@ -1,4 +1,4 @@
-"""日频复盘记录: core8 节点持仓逐日延续、T+1 结算、落库幂等与归因。"""
+"""日频复盘记录: 进攻策略节点持仓逐日延续、T+1 结算、落库幂等与归因。"""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def test_rebuild_writes_daily_rows_with_t1_settlement() -> None:
     assert settled is not None
     core = settled["picks"]["core"]
     assert [p["code"] for p in core] == ["510300"]  # 节点持仓, 每日沿用
-    assert "core8_hold" in core[0]["reason"]["flags"]
+    assert "attack_hold" in core[0]["reason"]["flags"]
     assert core[0]["reason_text"].startswith("策略第1")
     assert core[0]["next_return"] == pytest.approx(0.003)  # 信号日收盘 → 次日收盘
     assert settled["evaluation"]["core_holdings"]["mean"] == pytest.approx(0.003)
@@ -399,3 +399,10 @@ def test_defense_candidates_require_bar_on_as_of() -> None:
     data = defense.build_at(conn, as_of=days[-1], with_ma60=True)
     codes = {row["code"] for row in data["ranking"]}
     assert dead not in codes
+
+
+def test_legacy_core8_reason_upgrades_to_attack() -> None:
+    from legacy.daily_review.store import _upgrade_reason
+
+    reason = _upgrade_reason({"core8_rank": 3, "core8_score": 0.42, "flags": ["core8_hold"]})
+    assert reason == {"attack_rank": 3, "attack_score": 0.42, "flags": ["attack_hold"]}

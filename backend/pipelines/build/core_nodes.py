@@ -1,4 +1,4 @@
-"""core8 缓冲带的换仓节点回填: 从 CORE_ANCHOR 起每 5 个交易日一个节点。
+"""进攻策略缓冲带的换仓节点回填: 从 CORE_ANCHOR 起每 5 个交易日一个节点。
 
 节点本身就是换仓日, 持仓带到下一节点(缓冲带: 排名仍在前 15 就继续持有)。
 正式口径在节点日收盘做决定: 只用严格早于信号日的 T-1 份额计算策略分与目标,
@@ -25,6 +25,8 @@ from domains.scoring.core import rebalance
 from domains.scoring.core import score as core
 from domains.scoring.core import store as core_store
 
+# 持久化规则标识：改名会让历史节点全部被判为旧规则并触发全量重算，故保留；
+# 代码/接口/展示统一称进攻策略（attack）。
 RULE_VERSION = "core8-t1-v8"
 KEEP_TOP = 20  # 页面展示前 20; 持仓即使排名掉队也强制保留
 

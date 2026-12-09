@@ -42,7 +42,7 @@ def _scored(code: str, rank: int) -> dict[str, Any]:
 def _stub_reason(monkeypatch: pytest.MonkeyPatch) -> None:
     """reason_text 组装由 scoring.reason 单测覆盖, 这里只验证行结构语义。"""
     monkeypatch.setattr(rows, "reason_text", lambda row, rank: "stub")
-    monkeypatch.setattr(rows.core_reason, "reason_text", lambda row, rank, held: "stub")
+    monkeypatch.setattr(rows.attack_reason, "reason_text", lambda row, rank, held: "stub")
 
 
 def test_stages_follow_screen_semantics() -> None:

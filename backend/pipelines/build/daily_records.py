@@ -1,4 +1,4 @@
-"""日频 core8 复盘: 每个交易日取当日有效的换仓节点持仓, 次日收盘结算。
+"""日频 进攻策略复盘: 每个交易日取当日有效的换仓节点持仓, 次日收盘结算。
 
 口径与「核心8·缓冲带」卡片同源: 每 5 个交易日换仓一次, 排名和目标都用 T-1 份额;
 节点日收盘完成卖出和买入, 其余交易日仍是收盘→次日收盘。日度记录只是逐日跟踪这套
@@ -8,7 +8,7 @@
 早于第一个节点的交易日没有持仓, 只记录股票池与基线作为参照。
 
 性能: 行情/份额/指数只全量加载一次, 每个信号日按窗口切片; MACD 状态提供者
-全历史只构建一次, 逐日查询; core8 评分不在这里重算, 直接读节点。
+全历史只构建一次, 逐日查询; 进攻策略评分不在这里重算, 直接读节点。
 """
 
 from __future__ import annotations
@@ -23,13 +23,13 @@ from domains.marketdata.kline import states as macd_states
 from domains.scoring import features
 from domains.scoring.core import store as core_store
 from domains.scoring.descriptors import cross_section, slices
-from domains.scoring.reasons import core8 as core_reason
+from domains.scoring.reasons import attack as attack_reason
 from domains.scoring.reasons.ranking import reason_json, reason_text
 from legacy.daily_review import store
 from legacy.daily_review.evaluate import evaluate
 
-RULE_VERSION = "daily-core8-t1-v1"
-DEFAULT_START = "2015-01-05"  # 与 core 节点同起点: 份额数据 2015 年才有, 更早无法算 core8 持仓
+RULE_VERSION = "daily-attack-t1-v1"
+DEFAULT_START = "2015-01-05"  # 与 core 节点同起点: 份额数据 2015 年才有, 更早无法算 进攻策略持仓
 
 ProgressFn = Callable[[int, int, str], None]
 
@@ -62,11 +62,11 @@ def _evaluate(
     candidates: list[dict[str, Any]],
     core_rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """事后结算; core8 持仓桶统一按信号日收盘 → 下一交易日收盘。"""
+    """事后结算; 进攻策略持仓桶统一按信号日收盘 → 下一交易日收盘。"""
     if not next_signal:
         return {"skipped": "暂无下一交易日"}
     if not core_rows:
-        return {"skipped": "当日无 core8 持仓"}
+        return {"skipped": "当日无 进攻策略持仓"}
     return evaluate(conn, signal, next_signal, candidates, core_rows)
 
 
@@ -104,8 +104,8 @@ def _core_picks(core_rows: list[dict[str, Any]], evaluation: dict[str, Any]) -> 
                 rank,
                 row,
                 fwd.get(row["code"]),
-                core_reason.reason_json(row, held_rank, True),
-                core_reason.reason_text(row, held_rank, True),
+                attack_reason.reason_json(row, held_rank, True),
+                attack_reason.reason_text(row, held_rank, True),
             )
         )
     return picks
@@ -196,7 +196,7 @@ def rebuild(
         return {"days": 0}
     nodes = core_store.holdings_by_node(conn, end=end)
     if not nodes:
-        raise ValueError("尚无 core8 换仓节点, 请先在日度页执行「回填换仓节点」")
+        raise ValueError("尚无 进攻策略换仓节点, 请先在日度页执行「回填换仓节点」")
     node_dates = sorted(nodes)
     base = bisect_left(calendar, days[0])
     data_start = calendar[max(0, base - features.HISTORY_DAYS)]

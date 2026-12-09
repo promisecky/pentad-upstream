@@ -99,7 +99,7 @@ def _seed_node(conn: sqlite3.Connection, day: str, held: list[str]) -> None:
             "signal_date": day,
             "next_rebalance": None,
             "generated_at": "2024-01-01 00:00:00",
-            "rule_version": "core8-v1",
+            "rule_version": "attack-v1",
             "scored": 2,
             "min_aum_yi": features.DEFAULT_MIN_AUM_YI,
         },
@@ -150,9 +150,9 @@ def test_rows_attribute_each_drop_stage() -> None:
     assert rows["512999"]["stage"] == "small_aum"
     assert "reason" not in rows["512999"]
     assert rows["510500"]["stage"] == "core_pool"
-    assert rows["510500"]["core8_rank"] is not None
+    assert rows["510500"]["attack_rank"] is not None
     assert rows["510300"]["stage"] == "core_hold"
-    assert rows["510300"]["core8_score"] is not None
+    assert rows["510300"]["attack_score"] is not None
     assert data["node_date"] == days[-1]  # 节点涨跌基准: 节点日收盘
     assert rows["510300"]["node_close"] == pytest.approx(100 * (1.003 ** (len(days) - 1)))
 

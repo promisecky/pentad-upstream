@@ -3,7 +3,7 @@
 用法:
     python scripts/build_seed.py [--src ~/.dailyscope/dailyscope.db] [--out seed]
 
-快照含原始数据表(清单/日历/日K/份额/折算/指数)与 fitted_* 派生表(core8 节点 +
+快照含原始数据表(清单/日历/日K/份额/折算/指数)与 fitted_* 派生表(进攻策略节点 +
 日度记录), 派生表按 signal_date 截到日K截止日; 导出后随仓库分发, 新环境一键准备
 时先装载再补齐增量。
 """

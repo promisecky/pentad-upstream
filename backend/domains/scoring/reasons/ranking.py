@@ -1,4 +1,4 @@
-"""入选理由: 因子明细 JSON + 综合分文案; core8 持仓的专属文案在 daily/core_reason。"""
+"""入选理由: 因子明细 JSON + 综合分文案; 进攻策略持仓的专属文案在 daily/attack.py。"""
 
 from __future__ import annotations
 

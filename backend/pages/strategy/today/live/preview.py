@@ -1,10 +1,10 @@
-"""盘中 core8 预演: 用腾讯现价合成今日未收盘K线, 复用 core8 评分, 结果不落库。
+"""盘中 进攻策略预演: 用腾讯现价合成今日未收盘K线, 复用 进攻策略评分, 结果不落库。
 
 腾讯日K接口收盘后才返回当日K线, 盘中"今天若换仓会持有谁"只能拿实时现价临时拼
 一根 bar 提前算一遍: close=现价, open/high/low/volume 取当日行情。份额与沪深300
 仍截止上一交易日(当日不可得), 与收盘后的正式节点可能存在细微差异。
 
-持仓语义与收盘一致: 今天不是换仓节点时沿用上一节点持仓; 是节点日则按 core8
+持仓语义与收盘一致: 今天不是换仓节点时沿用上一节点持仓; 是节点日则按 attack
 排名与缓冲带(已持有排名≤15 继续持有)给出目标持仓。
 
 缓存分两级: 评分/持仓预演交易时段 60 秒重算一次(现价每 15 秒由行情接口负责,
@@ -29,13 +29,13 @@ from domains.scoring.core import decisions as core_decisions
 from domains.scoring.core import rebalance
 from domains.scoring.core import score as core
 from domains.scoring.descriptors import cross_section, slices
-from domains.scoring.reasons import core8 as core_reason
+from domains.scoring.reasons import attack as attack_reason
 from pages.strategy.today.live import context, rows
 
 LIVE_TTL_SEC = 60  # 评分/持仓预演: 交易时段每分钟重算; 现价列由行情接口 15 秒轮询
 LIVE_IDLE_TTL_SEC = 300  # 非交易时段行情不再变, 降频重算
 RANKING_TTL_SEC = 600  # 全量排名行(含因子拆解): 10 分钟一批, 手动刷新立即重建
-LIVE_RULE_VERSION = "core8-live-v1"
+LIVE_RULE_VERSION = "attack-live-v1"
 
 TODAY_TOP_N = 10  # 左卡「今日 TOP」对照列表: 覆盖买入区(前 5)与缓冲带(前 15)的前段
 
@@ -205,8 +205,8 @@ def _core_picks(scored: list[dict[str, Any]], target: list[str]) -> list[dict[st
                 "core",
                 row["core_rank"],
                 row,
-                core_reason.reason_text(row, row["core_rank"], True),
-                core_reason.reason_json(row, row["core_rank"], True),
+                attack_reason.reason_text(row, row["core_rank"], True),
+                attack_reason.reason_json(row, row["core_rank"], True),
             )
         )
     return picks
@@ -344,9 +344,9 @@ def _attach_node_marks(conn: sqlite3.Connection, built: list[dict[str, Any]], no
         if screen_store.get(conn, node) is not None:
             screen = screen_cache.build_cached(conn, node)
             ranks = {
-                str(row["code"]): int(row["core8_rank"])
+                str(row["code"]): int(row["attack_rank"])
                 for row in screen.get("rows", [])
-                if row.get("core8_rank") is not None
+                if row.get("attack_rank") is not None
             }
     except Exception:  # noqa: BLE001 - 快照只影响展示，失败退回节点 pick
         ranks = {}

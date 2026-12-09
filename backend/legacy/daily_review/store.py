@@ -1,7 +1,7 @@
-"""日频复盘的持久化: 每个交易日一条汇总 + core8 持仓/基线两组成员逐笔记录。
+"""日频复盘的持久化: 每个交易日一条汇总 + 进攻策略持仓/基线两组成员逐笔记录。
 
 表结构沿用旧版周度 store.py, 但日频版不存市场状态(regime); 持仓桶是
-core8 缓冲带的当日有效持仓(由换仓节点延续), 不再是"趋势内回撤"规则桶。
+进攻策略缓冲带的当日有效持仓(由换仓节点延续), 不再是"趋势内回撤"规则桶。
 """
 
 from __future__ import annotations
@@ -206,6 +206,18 @@ def list_day_headers(
     return [dict(row) for row in conn.execute(sql, params)]
 
 
+def _upgrade_reason(reason: dict[str, Any]) -> dict[str, Any]:
+    """旧记录里仍可能存 core8_* 键；读取时映射为进攻策略字段，新写入统一用 attack_*。"""
+    if "core8_rank" in reason:
+        reason["attack_rank"] = reason.pop("core8_rank")
+    if "core8_score" in reason:
+        reason["attack_score"] = reason.pop("core8_score")
+    flags = reason.get("flags")
+    if isinstance(flags, list):
+        reason["flags"] = ["attack_hold" if flag == "core8_hold" else flag for flag in flags]
+    return reason
+
+
 def get_day(conn: sqlite3.Connection, signal_date: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM fitted_daily_summary WHERE signal_date = ?", (signal_date,)).fetchone()
     if row is None:
@@ -217,7 +229,7 @@ def get_day(conn: sqlite3.Connection, signal_date: str) -> dict[str, Any] | None
         (signal_date,),
     ):
         item = dict(r)
-        item["reason"] = json.loads(item.pop("reason_json") or "{}")
+        item["reason"] = _upgrade_reason(json.loads(item.pop("reason_json") or "{}"))
         picks.setdefault(item.pop("bucket"), []).append(item)
     data["picks"] = picks
     return data

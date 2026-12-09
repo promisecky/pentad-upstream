@@ -30,12 +30,12 @@ export interface DailyScreenRow {
   bars: number;
   /** 综合分排名(仅在评分池内), null 表示未到评分级。 */
   rank: number | null;
-  /** core8 固定符号公式的截面名次与分数(与「多因子分」不是同一个公式)。 */
-  core8_rank: number | null;
-  core8_score: number | null;
+  /** 进攻策略固定符号公式的截面名次与分数(与「多因子分」不是同一个公式)。 */
+  attack_rank: number | null;
+  attack_score: number | null;
   /** 所属换仓节点日收盘价: 「节点涨跌」的统一基准(信号日当天即节点日时等于当日收盘)。 */
   node_close?: number | null;
-  /** 该标的在最近节点的 core8 排名；实时排名用它展示「节点 → 今日」变化。 */
+  /** 该标的在最近节点的 进攻策略排名；实时排名用它展示「节点 → 今日」变化。 */
   node_rank?: number | null;
   /** 策略分 6 因子拆解(仅在评分池内)。 */
   core_factors: CoreFactor[] | null;
@@ -59,7 +59,7 @@ export interface DailyScreen {
   rows: DailyScreenRow[];
 }
 
-/** core8 缓冲带: 一个换仓节点上的持仓/卖出/评分榜。 */
+/** 进攻策略缓冲带: 一个换仓节点上的持仓/卖出/评分榜。 */
 export interface DailyCorePick {
   code: string;
   name: string | null;

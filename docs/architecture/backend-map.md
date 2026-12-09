@@ -62,7 +62,7 @@ frontend
 | `router.py` | `/api/strategies/overview`、definitions、macro/latest |
 | `dailypick.py` | `/api/dailypick` 只读：days、screen、live、defense、core |
 | `live/context.py` | 盘中现价合成今日 bar、历史上下文、节点持仓 |
-| `live/preview.py` | 盘中 core8 预演（不落库） |
+| `live/preview.py` | 盘中进攻策略预演（不落库） |
 | `live/rows.py` | 盘中全量排名行 |
 | `screen/rank.py` | 收盘筛选漏斗与全量排名 |
 | `screen/store.py` | 单日筛选快照落盘 |
@@ -100,7 +100,7 @@ frontend
 | `marketdata/repositories/` | `etfs` / `etf_daily` / `etf_shares` / `indices` / `trade_calendar` 的 SQL |
 | `marketdata/kline/` | 周/月聚合、MACD、三周期状态 |
 | `scoring/features.py` | 截面特征、AUM/成交额（raw_close）、候选过滤 |
-| `scoring/core/` | core8 六因子、5 日换仓网格、T-1 份额取数、节点 store |
+| `scoring/core/` | 进攻策略六因子、5 日换仓网格、T-1 份额取数、节点 store |
 | `scoring/descriptors/` | profile、factors、cross_section、scale、slices、themes |
 | `scoring/reasons/` | 入选理由文案 |
 | `strategy/state_machine.py` | 三策略纯状态机 |
@@ -126,7 +126,7 @@ frontend
 | `refresh/chain.py` | 收盘/凌晨/late 链步骤；窗口增量 `since` |
 | `refresh/scheduler.py` | 00:20 / 18:30 / 22:30 槽位、重试、子进程 |
 | `fetch/jobs.py` | ETF 清单、日历、日K、份额、指数、折算甄别；日K同步补 raw_close |
-| `build/core_nodes.py` | core8 节点回填，`core8-t1-v8` |
+| `build/core_nodes.py` | 进攻策略节点回填，规则 v8（持久化标识 `core8-t1-v8`） |
 | `build/defense_live.py` | 防御 live 状态机（触发/锁定/恢复） |
 | `build/strategy_sync.py` | L3 `strategy_*` 读模型投影 |
 | `build/ledger.py` | 日度账本 `strategy_state_daily` / `position_daily` / `trade_ledger` |

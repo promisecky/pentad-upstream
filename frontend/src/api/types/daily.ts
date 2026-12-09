@@ -44,9 +44,9 @@ export interface PickReason {
   downside_vol20: number | null;
   sharpe_20: number | null;
   sharpe_60: number | null;
-  /** core8 持仓会带: 节点上的 core8 截面名次与分数。 */
-  core8_rank?: number | null;
-  core8_score?: number | null;
+  /** 进攻策略持仓会带: 节点上的 进攻策略截面名次与分数。 */
+  attack_rank?: number | null;
+  attack_score?: number | null;
   /** 策略分 6 因子拆解; 仅日度策略记录带。 */
   core_factors?: CoreFactor[] | null;
   rank_r5: number | null;
@@ -81,7 +81,7 @@ export interface PickReason {
 
 export interface DailyPick {
   signal_date: string;
-  /** core=信号日有效的 core8 持仓 / baseline=综合分前10。 */
+  /** core=信号日有效的 进攻策略持仓 / baseline=综合分前10。 */
   bucket: 'baseline' | 'core';
   pick_rank: number;
   code: string;
@@ -111,7 +111,7 @@ export interface PickEvaluation {
   rank_ic_baseline?: number;
 }
 
-/** 日度复盘: core8 缓冲带持仓逐日跟踪(节点间延续), 次日收盘结算; 基线前10 作对照锚。 */
+/** 日度复盘: 进攻策略缓冲带持仓逐日跟踪(节点间延续), 次日收盘结算; 基线前10 作对照锚。 */
 export interface DailyRow {
   signal_date: string;
   next_signal: string | null;
@@ -148,7 +148,7 @@ export interface DailyDetail {
   picks: { core: DailyPick[]; baseline: DailyPick[] };
 }
 
-/** 历史走势 tooltip: 当日新买入的 core8 持仓与份额变化(原始口径, 亿份)。 */
+/** 历史走势 tooltip: 当日新买入的 进攻策略持仓与份额变化(原始口径, 亿份)。 */
 export interface DailyBuyFlow {
   code: string;
   name: string | null;
@@ -178,9 +178,9 @@ export interface DailyCumulative {
   hs300: number | null;
   /** 年线开关: 信号日沪深300 收盘 > MA250 为 above, 未热身为 null(按空仓)。 */
   gate: 'above' | 'below' | null;
-  /** 仅年线上承受当日 core8 收益后的累计净值(空仓段沿用最后净值画平线)。 */
+  /** 仅年线上承受当日 进攻策略收益后的累计净值(空仓段沿用最后净值画平线)。 */
   gated: number | null;
-  /** 当日新买入的 core8 持仓; 非换仓节点为空数组。 */
+  /** 当日新买入的 进攻策略持仓; 非换仓节点为空数组。 */
   buys?: DailyBuyFlow[];
   /** 是否为 5 日换仓节点(节点间持仓不变)。 */
   node?: boolean;
@@ -202,12 +202,12 @@ export interface DailyOverall {
   hs300: DailyOverallBlock;
   rank_ic_mean: number | null;
   rank_ic_positive_days: number | null;
-  /** core8 持仓相邻交易日平均换手(1 - 交集/较大桶长), 只在换仓节点跳升。 */
+  /** 进攻策略持仓相邻交易日平均换手(1 - 交集/较大桶长), 只在换仓节点跳升。 */
   turnover_avg: number | null;
   /** 年线开关: 窗口内站上/跌破 MA250 的交易日数(未热身不计入)。 */
   gate_on_days: number | null;
   gate_off_days: number | null;
-  /** 仅年线上承受当日 core8 收益的复利累计。 */
+  /** 仅年线上承受当日 进攻策略收益的复利累计。 */
   gated_cumulative: number | null;
 }
 

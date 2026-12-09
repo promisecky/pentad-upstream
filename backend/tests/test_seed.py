@@ -33,7 +33,7 @@ def _source(path: Path) -> None:
     conn.execute("INSERT INTO index_daily (date, code, close, pe) VALUES ('2026-11-18', '000300', 4000.5, 12.3)")
     # 派生表: 未来日期的空结算行不得进入快照(否则增量重算会从日历末尾起算)。
     conn.executemany(
-        "INSERT INTO fitted_core_summary (signal_date, rule_version) VALUES (?, 'core8-v1')",
+        "INSERT INTO fitted_core_summary (signal_date, rule_version) VALUES (?, 'attack-v1')",
         [("2026-11-18",), ("2026-12-31",)],
     )
     conn.execute(
@@ -41,7 +41,7 @@ def _source(path: Path) -> None:
         "VALUES ('2026-11-18', '510300', 1, 0.9, 'buy')"
     )
     conn.executemany(
-        "INSERT INTO fitted_daily_summary (signal_date, rule_version) VALUES (?, 'daily-core8-v1')",
+        "INSERT INTO fitted_daily_summary (signal_date, rule_version) VALUES (?, 'daily-attack-v1')",
         [("2026-11-18",), ("2026-12-31",)],
     )
     conn.execute(

@@ -1,10 +1,10 @@
 """筛选漏斗与全量排名: 把某个交易日的 ETF 筛选链路逐级摊开供复盘。
 
-生产链路(pipelines/build/daily_records.py)落 core8 持仓与基线入选, 复盘时看不到
+生产链路(pipelines/build/daily_records.py)落 进攻策略持仓与基线入选, 复盘时看不到
 "谁在哪一级被筛掉"和"池内谁强谁弱"。本模块复用同一套特征/评分/规则函数,
 把每一步的中间结果全部返回(不落库):
 - funnel: 在册 → 指数型-股票 → A股底层 → 信号日有K线 → 历史≥62根 → 有份额
-  → 规模≥2亿 → core8 评分池 → 缓冲带持仓; 基线前10 是评分池的并行分支;
+  → 规模≥2亿 → 进攻策略评分池 → 缓冲带持仓; 基线前10 是评分池的并行分支;
 - rows: 每只 ETF 到达的最深一级、剔除原因、评分与因子明细。
 
 时点纪律: 行情/份额/基准全部截到 signal_date, 不读信号日之后的数据。
@@ -25,13 +25,13 @@ from domains.scoring import features
 from domains.scoring.core import decisions as core_decisions
 from domains.scoring.core import score as core
 from domains.scoring.descriptors import cross_section, slices, themes
-from domains.scoring.reasons import core8 as core_reason
+from domains.scoring.reasons import attack as attack_reason
 from domains.scoring.reasons.ranking import reason_text
 
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 
-PAYLOAD_VERSION = 12  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 13  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -156,7 +156,7 @@ def _row(
     row: dict[str, Any] | None,
     stage: str,
     rank: int | None,
-    core8: dict[str, Any] | None,
+    attack: dict[str, Any] | None,
     node_close: float | None,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {
@@ -175,17 +175,17 @@ def _row(
         ),
         "bars": len(bars) if bars else 0,
         "rank": rank,
-        "core8_rank": core8["core_rank"] if core8 else None,
-        "core8_score": core8["core_score"] if core8 else None,
-        "core_factors": core8.get("core_factors") if core8 else None,
+        "attack_rank": attack["core_rank"] if attack else None,
+        "attack_score": attack["core_score"] if attack else None,
+        "core_factors": attack.get("core_factors") if attack else None,
         "node_close": node_close,
         "reason_text": None,
     }
     if row is None or stage in {"non_equity", "hk", "no_bar", "short_history", "bad_data"}:
         return item
-    if stage == "core_hold" and core8:
-        held_row = {**row, "core_rank": core8["core_rank"], "core_score": core8["core_score"]}
-        item["reason_text"] = core_reason.reason_text(held_row, core8["core_rank"], True)
+    if stage == "core_hold" and attack:
+        held_row = {**row, "core_rank": attack["core_rank"], "core_score": attack["core_score"]}
+        item["reason_text"] = attack_reason.reason_text(held_row, attack["core_rank"], True)
     elif stage == "core_pool":
         item["reason_text"] = reason_text(row, rank or 0)
     return item
@@ -244,7 +244,7 @@ def build(
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
     node, held_codes, node_closes, defense_excluded = _node_context(conn, signal)
     scored_core = core.score_rows(candidates, daily, shares, ctx["provider"], signal)
-    core8 = {r["code"]: r for r in scored_core}
+    attack = {r["code"]: r for r in scored_core}
 
     counts = {
         "etfs": len(meta),
@@ -266,7 +266,7 @@ def build(
         bars = ctx["daily_all"].get(code)
         row = feature_by_code.get(code)
         stage = _stage_key(m, bars, row, code, signal, scored_codes, held_codes, aum_codes)
-        rows.append(_row(code, m, bars, row, stage, ranks.get(code), core8.get(code), node_closes.get(code)))
+        rows.append(_row(code, m, bars, row, stage, ranks.get(code), attack.get(code), node_closes.get(code)))
     rows.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0, r["code"]))
 
     data = {

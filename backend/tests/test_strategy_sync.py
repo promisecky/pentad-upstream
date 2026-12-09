@@ -38,7 +38,7 @@ def _node(conn: sqlite3.Connection, index: int, picks: list[dict[str, object]]) 
             "signal_date": DAYS[index],
             "next_rebalance": DAYS[index + 1],
             "generated_at": "2024-01-01 00:00:00",
-            "rule_version": "core8-v1",
+            "rule_version": "attack-v1",
             "scored": len(picks),
             "min_aum_yi": 2.0,
         },

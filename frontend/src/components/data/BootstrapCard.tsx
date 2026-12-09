@@ -56,7 +56,7 @@ export default function BootstrapCard() {
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Typography.Text type="secondary">
           空库也能从这里起步: 先装载代码库自带的预热快照(历史日K/份额/指数基线), 再在线刷新 ETF 清单 →
-          交易日历 → 日K 增量 → 指数增量 → 份额增量 → 份额折算甄别 → core8 换仓节点 → 日度记录。
+          交易日历 → 日K 增量 → 指数增量 → 份额增量 → 份额折算甄别 → 进攻策略换仓节点 → 日度记录。
           每步幂等, 中断/限流后重新执行只会补缺失部分。
         </Typography.Text>
         <Progress percent={percent} status={running ? 'active' : data?.state === 'failed' ? 'exception' : undefined} />

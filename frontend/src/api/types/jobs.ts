@@ -23,7 +23,7 @@ export interface RebuildStatus {
   error?: string;
 }
 
-/** 收盘自动刷新链: 每晚补行情/指数/份额并重算 core8 节点与日度记录。 */
+/** 收盘自动刷新链: 每晚补行情/指数/份额并重算 进攻策略节点与日度记录。 */
 export interface SchedulerStatus {
   state: 'idle' | 'running' | 'done' | 'failed' | 'skipped';
   slot: string | null;

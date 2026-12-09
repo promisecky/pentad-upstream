@@ -1,6 +1,6 @@
 """时点切片: 把截至信号日的行情/份额窗口切给特征与评分使用。
 
-单日评分(daily 的 records/screen/live)与 core8 节点回填(core_data)共用同一份切片口径,
+单日评分(daily 的 records/screen/live)与 进攻策略节点回填(core_data)共用同一份切片口径,
 拆到评分域是为了让 daily → scoring 保持单向依赖, 不出现两套时点截断逻辑。
 """
 

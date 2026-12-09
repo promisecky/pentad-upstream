@@ -121,7 +121,7 @@ def core_snapshot(date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045
     signal = core_store.node_at(conn, target)
     data = core_store.get_node(conn, signal) if signal else None
     if data is None:
-        raise HTTPException(status_code=404, detail="尚无 core8 换仓节点, 请先执行「回填换仓节点」")
+        raise HTTPException(status_code=404, detail="尚无 进攻策略换仓节点, 请先执行「回填换仓节点」")
     closes = context.node_closes(conn, data.get("signal_date"), [p["code"] for p in data["holdings"]])
     holdings = [{**p, "node_close": closes.get(p["code"])} for p in data["holdings"]]
     return {**data, "holdings": holdings, "requested_date": target, "held_codes": [p["code"] for p in holdings]}

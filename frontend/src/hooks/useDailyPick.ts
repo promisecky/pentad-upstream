@@ -189,7 +189,7 @@ export function useRebuildDaily() {
   });
 }
 
-/** 该日所属的 core8 换仓节点: 间隔期内返回上一节点, 不按当日排名重排。 */
+/** 该日所属的 进攻策略换仓节点: 间隔期内返回上一节点, 不按当日排名重排。 */
 export function useDailyCore(date: string | undefined) {
   return useQuery({
     queryKey: ['daily', 'core', date],

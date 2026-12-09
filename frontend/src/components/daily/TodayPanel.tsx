@@ -74,12 +74,12 @@ export default function TodayPanel() {
     const liveRows = liveRanking.data?.rows ?? [];
     if (liveOn && liveRows.length > 0) {
       return liveRows
-        .filter((row) => row.core8_rank != null)
+        .filter((row) => row.attack_rank != null)
         .map((row) => ({
-          rank: row.core8_rank as number,
+          rank: row.attack_rank as number,
           code: row.code,
           name: row.name,
-          score: row.core8_score,
+          score: row.attack_score,
           nodeClose: row.node_close ?? null,
           nodeRank: row.node_rank ?? null,
           lastClose: row.last_close ?? row.quote?.price ?? null,
@@ -111,12 +111,12 @@ export default function TodayPanel() {
         .sort((a, b) => a.rank - b.rank);
     }
     return (screen.data?.rows ?? [])
-      .filter((row) => row.core8_rank != null)
+      .filter((row) => row.attack_rank != null)
       .map((row) => ({
-        rank: row.core8_rank as number,
+        rank: row.attack_rank as number,
         code: row.code,
         name: row.name,
-        score: row.core8_score,
+        score: row.attack_score,
         nodeClose: row.node_close ?? null,
         nodeRank: null,
         lastClose: row.last_close ?? null,

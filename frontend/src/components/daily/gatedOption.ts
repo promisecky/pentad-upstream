@@ -98,7 +98,7 @@ function gatedTooltip(window: DailyWindow) {
   };
 }
 
-/** 年线开关净值: 上格 core8 持仓的累计收益(仅年线上持有/每日持有/沪深300), 下格各自回撤, 淡红区=年线下方空仓。 */
+/** 年线开关净值: 上格 进攻策略持仓的累计收益(仅年线上持有/每日持有/沪深300), 下格各自回撤, 淡红区=年线下方空仓。 */
 export function buildGatedOption(window: DailyWindow): EChartsOption {
   const dates = window.points.map((p) => p.signal_date);
   const gated = window.points.map((p) => p.gated);

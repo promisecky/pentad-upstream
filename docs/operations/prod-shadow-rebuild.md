@@ -90,7 +90,7 @@ ssh root@47.93.237.127 'cd /root/pentad/backend && DAILYSCOPE_HOME=/root/pentad-
   ../.venv/bin/python scripts/import_raw_close.py import --source /tmp/raw_close.sqlite --yes'
 ```
 
-导入后必须用同一份原始数据的 shadow 重算派生表（core `RULE_VERSION` 已升到 `core8-t1-v8`），再按上面的 `derived.sqlite` 流程导入；否则生产下一次增量链会把旧节点当成旧规则并触发全量重算。日常增量由收盘链的 `backfill_daily` 自动补 `raw_close`。
+导入后必须用同一份原始数据的 shadow 重算派生表（core 规则 v8，持久化标识 `core8-t1-v8`），再按上面的 `derived.sqlite` 流程导入；否则生产下一次增量链会把旧节点当成旧规则并触发全量重算。日常增量由收盘链的 `backfill_daily` 自动补 `raw_close`。
 
 ## 注意
 

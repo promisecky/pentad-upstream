@@ -11,7 +11,7 @@ from typing import Any
 
 from domains.scoring import features
 from domains.scoring.descriptors import themes
-from domains.scoring.reasons import core8 as core_reason
+from domains.scoring.reasons import attack as attack_reason
 from domains.scoring.reasons.ranking import reason_text
 from pages.strategy.today.screen import rank as screen_rank
 
@@ -37,7 +37,7 @@ def build_rows(
     """全量行: 在册每只 ETF 一行, 排序与 screen 一致(综合分名次升序, 未评分排末尾)。"""
     feature_by_code = {r["code"]: r for r in rows}
     scored_codes = {r["code"] for r in candidates}
-    core8 = {r["code"]: r for r in scored}
+    attack = {r["code"]: r for r in scored}
     baseline_sorted = sorted(candidates, key=lambda r: -r["baseline_score"])
     ranks = {r["code"]: i for i, r in enumerate(baseline_sorted, 1)}
 
@@ -59,7 +59,7 @@ def build_rows(
             stage = "small_aum"
         else:
             stage = "core_hold" if code in held_codes else "core_pool"
-        items.append(_row(code, m, bars, row, stage, ranks.get(code), core8.get(code), quotes.get(code), today))
+        items.append(_row(code, m, bars, row, stage, ranks.get(code), attack.get(code), quotes.get(code), today))
     items.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0, r["code"]))
     return items
 
@@ -71,7 +71,7 @@ def _row(
     row: dict[str, Any] | None,
     stage: str,
     rank: int | None,
-    core8: dict[str, Any] | None,
+    attack: dict[str, Any] | None,
     quote: dict[str, Any] | None,
     today: str,
 ) -> dict[str, Any]:
@@ -91,17 +91,17 @@ def _row(
         ),
         "bars": len(bars) if bars else 0,
         "rank": rank,
-        "core8_rank": core8["core_rank"] if core8 else None,
-        "core8_score": core8["core_score"] if core8 else None,
-        "core_factors": core8.get("core_factors") if core8 else None,
+        "attack_rank": attack["core_rank"] if attack else None,
+        "attack_score": attack["core_score"] if attack else None,
+        "core_factors": attack.get("core_factors") if attack else None,
         "reason_text": None,
         "quote": _quote(quote) if str((quote or {}).get("time") or "").startswith(today) else None,
     }
     if row is None or stage in {"non_equity", "hk", "no_bar", "short_history", "bad_data"}:
         return item
-    if stage == "core_hold" and core8:
-        held_row = {**row, "core_rank": core8["core_rank"], "core_score": core8["core_score"]}
-        item["reason_text"] = core_reason.reason_text(held_row, core8["core_rank"], True)
+    if stage == "core_hold" and attack:
+        held_row = {**row, "core_rank": attack["core_rank"], "core_score": attack["core_score"]}
+        item["reason_text"] = attack_reason.reason_text(held_row, attack["core_rank"], True)
     elif stage == "core_pool":
         item["reason_text"] = reason_text(row, rank or 0)
     return item

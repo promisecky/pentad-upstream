@@ -125,7 +125,7 @@ def core_rebuild(req: RebuildRequest) -> dict[str, Any]:
     try:
         return _TASKS.start(CORE, _core_work(req), on_finished=_warm_latest_screen)
     except TaskBusy as error:
-        raise HTTPException(status_code=409, detail="core8 换仓节点正在回填") from error
+        raise HTTPException(status_code=409, detail="进攻策略换仓节点正在回填") from error
 
 @router.get("/core/status")
 def core_status() -> dict[str, Any]:

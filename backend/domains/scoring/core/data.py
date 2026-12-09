@@ -1,4 +1,4 @@
-"""core8 的取数与单日评分: 加载截至信号日的行情/份额/基准, 复用 core 的纯函数打分。
+"""进攻策略的取数与单日评分: 加载截至信号日的行情/份额/基准, 复用 core 的纯函数打分。
 
 拆在这里是因为回填要"一次加载、逐节点切片"(每个节点都重读全库会慢一个数量级),
 build 与 core_backfill 共用同一份切片口径, 避免两套 logic 打分。
@@ -57,7 +57,7 @@ def score_signal(
     min_amount_yi: float | None = None,
     relative_liquidity: bool = True,
 ) -> list[dict[str, Any]]:
-    """切片 → 特征 → 候选池 → core8 评分, 返回按分降序的行(含 core_rank)。
+    """切片 → 特征 → 候选池 → 进攻策略评分, 返回按分降序的行(含 core_rank)。
 
     shares_before=True 只用严格早于信号日的份额 = 正式策略分口径
     (当日份额 T+1 才发布), 周四下午即可用这份排名做买卖决定。

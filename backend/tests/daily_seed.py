@@ -93,7 +93,7 @@ def seed_core(conn: sqlite3.Connection, node: str, held: tuple[str, ...] = ("510
             "signal_date": node,
             "next_rebalance": None,
             "generated_at": "2024-01-01 00:00:00",
-            "rule_version": "core8-v1",
+            "rule_version": "attack-v1",
             "scored": 2,
             "min_aum_yi": features.DEFAULT_MIN_AUM_YI,
         },

@@ -53,7 +53,7 @@ def _seed(conn: sqlite3.Connection) -> None:
                 "signal_date": day,
                 "next_rebalance": next_day,
                 "generated_at": "2024-01-01 00:00:00",
-                "rule_version": "core8-v1",
+                "rule_version": "attack-v1",
                 "scored": 2,
                 "min_aum_yi": 2.0,
             },

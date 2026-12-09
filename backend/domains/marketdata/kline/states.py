@@ -244,7 +244,7 @@ class MacdStateProvider:
         return cls({code: _CodeStates(bars, ("day", "week", "month")) for code, bars in bars_by_code.items()})
 
     def day_series(self, code: str) -> _Series | None:
-        """core8 需要柱体原值(dif/dea/hist), 而不是四象限状态。"""
+        """进攻策略需要柱体原值(dif/dea/hist), 而不是四象限状态。"""
         item = self._series.get(code)
         return item.day if item is not None else None
 

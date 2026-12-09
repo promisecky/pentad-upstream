@@ -1,7 +1,7 @@
-"""core8 入选理由: 排名 + 原始画像指标, 压成一段可独立读懂的说明。
+"""进攻策略入选理由: 排名 + 原始画像指标, 压成一段可独立读懂的说明。
 
 与 weekly/reasons.py 的综合分文案分开: 那套讲趋势/资金/主题排名, 这套口径是
-core8 横截面秩评分(深回撤/超跌/长动量为正, 高波动/份额拥挤/放量为负), 不能混用。
+进攻策略横截面秩评分(深回撤/超跌/长动量为正, 高波动/份额拥挤/放量为负), 不能混用。
 六因子的秩分只在排名表里展开; 这里用原始指标, 避免重复做截面计算。
 """
 
@@ -45,14 +45,14 @@ def reason_text(row: dict[str, Any], rank: int, held: bool) -> str:
 
 def reason_json(row: dict[str, Any], rank: int, held: bool) -> dict[str, Any]:
     """沿用共享因子明细, 追加策略分、排名与 6 因子拆解(供页面展示公式构成)。"""
-    flags: list[str] = ["core8_hold"] if held else []
+    flags: list[str] = ["attack_hold"] if held else []
     if row.get("shrink_pullback"):
         flags.append("shrink_pullback")
     data = reasons.reason_json(row, flags)
     data.update(
         {
-            "core8_rank": rank,
-            "core8_score": row.get("core_score"),
+            "attack_rank": rank,
+            "attack_score": row.get("core_score"),
             "core_factors": row.get("core_factors"),
         }
     )
