@@ -141,15 +141,13 @@ frontend/                        React Query hooks -> api/client.ts -> component
 - `/api/data/schedules` exposes the canonical `SCHEDULE_SPECS` (task purpose/steps/affected tables) plus per-slot `next_run` and runtime state for the 运维 → 定时任务 page. The 5-day core rebalance is shown as `core_cycle`: it is not an independent timer; close/shares chains detect and rebuild it.
 - Refresh chains run in a `spawn` child process (`pipelines/refresh/scheduler._chain_subprocess`) so pandas/ledger rebuilds do not share the API process's GIL; stages and the result are relayed over a queue. If the child cannot import and report ready within 60s, the scheduler falls back to the in-process path.
 - All upserts must be non-destructive (do not overwrite existing fields with NULL); backfills must be safe to re-run for the same `signal_date`.
-- Treat `PROJECT.md` as a large historical technical document (pre-refactor "core8" naming). For current behavior, `AGENTS.md`, `docs/rules/`, and `docs/architecture/` win.
 
 ## Coding conventions and gotchas
 
 - Python 3.9: use `from __future__ import annotations`. FastAPI endpoints must use `Optional[...]` with `# noqa: UP045`; pydantic v2 cannot resolve `X | None` at runtime on 3.9.
 - `ruff` line length 120. `mypy` has `disallow_untyped_defs`. Domain code must not import FastAPI or SQLite.
-- `PROJECT.md` §2.5 also lists `ruff format --check .` and `mypy .`, but the tree is not currently clean for either (12 files would be reformatted; 12 mypy errors in `pipelines/build/macro_facts.py`, `legacy/migration/strategy_backfill.py`, `domains/strategy/defense.py`, `tests/test_daily_records.py`). Treat that as pre-existing baseline, not something to fix inside an unrelated change.
+- `ruff format --check .` and `mypy .` are not currently clean (12 files would be reformatted; 12 mypy errors in `pipelines/build/macro_facts.py`, `legacy/migration/strategy_backfill.py`, `domains/strategy/defense.py`, `tests/test_daily_records.py`). Treat that as pre-existing baseline, not something to fix inside an unrelated change.
 - TypeScript is strict with `noUnusedLocals` / `noUnusedParameters`; unused variables fail `npm run build`.
-- `research/` is untracked exploratory work, not production code.
 - Do not commit static JSON/data snapshots as a production fact source, do not hardcode "latest dates" in pages, and do not claim a strategy change is validated from static data alone.
 
 ## Definition of done

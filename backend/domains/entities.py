@@ -1,6 +1,6 @@
 """核心实体（Phase 1）。
 
-字段命名与 docs/architecture/entities.md 保持一致；不在这里写 SQL。
+字段命名保持领域内一致；不在这里写 SQL。
 """
 
 from __future__ import annotations
