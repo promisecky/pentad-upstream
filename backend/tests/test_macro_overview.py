@@ -217,3 +217,22 @@ def test_macro_excludes_etf_without_current_bar() -> None:
     assert row["ret1_valid"] == 3
     assert row["ret1_flat"] == 1
     assert row["breadth60"] == pytest.approx(1 / 3, abs=1e-4)
+
+
+def test_rebuild_macro_skips_day_without_index_close() -> None:
+    """指数收盘未发布时不能写 risk=false：缺数据不等于风险解除。"""
+    conn = get_conn()
+    days = _seed(conn)
+    with conn:
+        conn.execute("DELETE FROM index_daily WHERE date=?", (days[-1],))
+        conn.execute(
+            "UPDATE fact_macro_daily SET hs300_close=NULL, hs300_ma250=NULL, "
+            "hs300_below_ma250=0, risk_condition=0 WHERE signal_date=?",
+            (days[-1],),
+        )
+
+    analytics_backfill.rebuild_macro(conn, start=days[0], end=days[-1])
+
+    rows = {str(row["signal_date"])[:10]: dict(row) for row in conn.execute("SELECT * FROM fact_macro_daily")}
+    assert days[-1] not in rows
+    assert rows[days[-2]]["hs300_close"] is not None

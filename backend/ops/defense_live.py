@@ -289,6 +289,17 @@ def build(
             (cal_start, end),
         )
     }
+
+    # 缺事实日不是“风险解除”：沿用上一确认值；resume 时用区间前最后一条事实作为起点。
+    prior = conn.execute(
+        "SELECT risk_condition FROM fact_macro_daily WHERE signal_date<? ORDER BY signal_date DESC LIMIT 1",
+        (cal_start,),
+    ).fetchone()
+    carried = bool(prior[0]) if prior else False
+    risk_on: dict[str, bool] = {}
+    for day in calendar:
+        carried = risk.get(day, carried)
+        risk_on[day] = carried
     basket_fn = basket_fn or _default_basket
     if seeded is not None:
         state, trigger, previous, entry_dates = seeded
@@ -359,7 +370,7 @@ def build(
         if day in node_set:
             core = _core_target(conn, day)
             result: dict[str, Any] | None = None
-            if risk.get(day, False):
+            if risk_on.get(day, False):
                 if state == "normal":
                     trigger = day
                     state = "defense"
@@ -410,7 +421,7 @@ def build(
             if state == "defense":
                 record_ranking(day, result)
         else:
-            if state == "normal" and risk.get(day, False):
+            if state == "normal" and risk_on.get(day, False):
                 trigger = day
                 state = "defense"
                 target, result = basket_fn(conn, day)

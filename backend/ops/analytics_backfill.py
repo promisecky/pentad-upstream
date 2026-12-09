@@ -91,7 +91,10 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
             continue
         hs_close = hs.get(day)
         hs_ma250 = hs_ma.get(day)
-        below = bool(pd.notna(hs_close) and pd.notna(hs_ma250) and hs_close < hs_ma250)
+        # 指数当日收盘未发布时不能落事实：缺数据不等于风险解除，等下一次重建再补。
+        if pd.isna(hs_close):
+            continue
+        below = bool(pd.notna(hs_ma250) and hs_close < hs_ma250)
         valid_n = int(ret1_n.loc[day])
         up_n = int(ret1_up.loc[day])
         down_n = int(ret1_down.loc[day])
@@ -116,6 +119,12 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
                 "median_ret1": None if pd.isna(median_ret1) else round(float(median_ret1), 6),
                 "generated_at": now,
             }
+        )
+    # 旧版本在指数缺失时写过 risk=false 的脏行；范围重建时一并清掉，避免继续被当成“风险解除”。
+    with conn:
+        conn.execute(
+            "DELETE FROM fact_macro_daily WHERE signal_date BETWEEN ? AND ? AND hs300_close IS NULL",
+            (start, str(end)[:10]),
         )
     return {"rows": analytics_repo.replace_macro(conn, rows), "start": start, "end": end}
 

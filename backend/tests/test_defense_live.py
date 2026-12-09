@@ -188,3 +188,23 @@ def test_resume_build_reuses_state_before_start() -> None:
     assert inc_decisions == full_decisions
     full_events = [row for row in full["events"] if row["event_date"] >= start]
     assert incremental["events"] == full_events
+
+
+def test_missing_macro_rows_do_not_recover_defense() -> None:
+    """节点日宏观事实缺失是未知，不是解除：沿用上一确认风险，保持防御。"""
+    conn = get_conn()
+    _seed(conn)
+    with conn:
+        conn.execute(
+            "UPDATE fact_macro_daily SET risk_condition=1, hs300_below_ma250=1, breadth60=0.20 "
+            "WHERE signal_date >= '2024-01-09'"
+        )
+        conn.execute("DELETE FROM fact_macro_daily WHERE signal_date >= '2024-01-16'")
+
+    data = defense_live.build(conn, start="2024-01-02", end="2024-01-18", basket_fn=_basket)
+
+    assert [e for e in data["events"] if e["event_type"] == "defense_recover"] == []
+    states = {row["date"]: row["state"] for row in data["states"]}
+    assert states["2024-01-16"] == "defense"
+    decisions = {row["date"]: row for row in data["decisions"]}
+    assert decisions["2024-01-16"]["target"] == {"D": 0.4, "T": 0.6}
