@@ -1,4 +1,4 @@
-import { Card, Col, Row, Space, Tag, Typography } from 'antd';
+import { Card, Col, Row, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import type {
   DailyLive,
@@ -9,15 +9,44 @@ import type {
   StrategyPlan,
   StrategyPlanItem,
 } from '../../api/types';
-import { fmtPct } from '../common/format';
+import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import StrategyStateTag from './StrategyStateTag';
 import TodayNodeCountdown from './TodayNodeCountdown';
 import { STRATEGY_META } from './strategyMeta';
+
+function planWeightText(weight: number | null | undefined): string {
+  // 核心是整 20% 等权；防御 40/60 反波动权重常有小数，保留 1 位避免合计显示成 101%。
+  return fmtPct(weight, weight != null && weight < 0.2 ? 1 : 0);
+}
+
+function PlanMoveRow({ item, action }: { item: StrategyPlanItem; action: 'buy' | 'sell' }) {
+  const weight = item.weight ?? item.prev_weight;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, lineHeight: '20px', flexWrap: 'wrap' }}>
+      <Tag color={action === 'buy' ? 'red' : 'green'} style={{ marginInlineEnd: 0 }}>
+        {action === 'buy' ? '买入' : '卖出'}
+      </Tag>
+      <span>
+        {item.code} {item.name ?? ''}
+      </span>
+      {weight != null && <span style={{ color: 'var(--pentad-muted)' }}>{planWeightText(weight)}</span>}
+      {item.day_return != null && (
+        <Tooltip title="换仓日该标的自身的涨跌，不是策略持有收益">
+          <span style={{ color: returnColor(item.day_return) }}>{fmtSignedPct(item.day_return)}</span>
+        </Tooltip>
+      )}
+      {item.price != null && (
+        <span style={{ color: 'var(--pentad-muted)' }}>收盘 {fmtNum(item.price, 3)}</span>
+      )}
+    </div>
+  );
+}
 
 function PlanSummary({ plan, live = false }: { plan: StrategyPlan; live?: boolean }) {
   const buys = plan.buy;
   const sells = plan.sell;
   const noMoves = buys.length === 0 && sells.length === 0;
+  const nextBasket = [...plan.hold, ...plan.buy];
   return (
     <Space direction="vertical" size={2} style={{ width: '100%', marginTop: 4 }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -25,23 +54,18 @@ function PlanSummary({ plan, live = false }: { plan: StrategyPlan; live?: boolea
         {live ? '（收盘确认）' : ''}：买 {buys.length} · 卖 {sells.length} · 持有 {plan.hold.length}
         {noMoves ? ' · 无买卖' : ''}
       </Typography.Text>
-      {buys.length > 0 && (
-        <Typography.Text type="secondary" style={{ fontSize: 11, lineHeight: 1.7 }}>
-          买入：
-          {buys.map((item: StrategyPlanItem) => (
-            <Tag key={`buy-${item.code}`} color="red" style={{ marginInlineStart: 4 }}>
-              {item.code} {item.name ?? ''}
-              {item.weight != null ? ` ${fmtPct(item.weight, 0)}` : ''}
-            </Tag>
-          ))}
-        </Typography.Text>
-      )}
-      {sells.length > 0 && (
-        <Typography.Text type="secondary" style={{ fontSize: 11, lineHeight: 1.7 }}>
-          卖出：
-          {sells.map((item: StrategyPlanItem) => (
-            <Tag key={`sell-${item.code}`} color="green" style={{ marginInlineStart: 4 }}>
-              {item.code} {item.name ?? ''}
+      {sells.map((item) => (
+        <PlanMoveRow key={`sell-${item.code}`} item={item} action="sell" />
+      ))}
+      {buys.map((item) => (
+        <PlanMoveRow key={`buy-${item.code}`} item={item} action="buy" />
+      ))}
+      {nextBasket.length > 0 && (
+        <Typography.Text type="secondary" style={{ fontSize: 11, lineHeight: 1.8 }}>
+          换仓后{plan.effective_date ? `（${plan.effective_date} 开盘生效）` : '（下一交易日开盘生效）'}：
+          {nextBasket.map((item) => (
+            <Tag key={`next-${item.code}`} style={{ marginInlineStart: 4 }}>
+              {item.code} {item.weight != null ? planWeightText(item.weight) : ''}
             </Tag>
           ))}
         </Typography.Text>
@@ -58,13 +82,13 @@ function statusTag(
   if (liveActions) return <Tag color="processing">盘中预估 · 收盘确认</Tag>;
   const code = strategy.action?.code;
   if (code === 'rebalance_pending' || code === 'defense_rebalance_pending') {
-    return <Tag color="gold">节点 {plan?.node_date ?? strategy.action?.next_node ?? '—'} · 账本待推进</Tag>;
+    return <Tag color="gold">节点 {plan?.node_date ?? strategy.action?.next_node ?? '—'} · 收盘已换仓</Tag>;
   }
   if (code === 'defense_trigger_pending') return <Tag color="orange">待触发</Tag>;
   if (code === 'defense_locked') return <Tag color="orange">锁定中</Tag>;
   if (code === 'defense_recover_pending') return <Tag color="blue">待恢复</Tag>;
   if (code === 'cash' || strategy.state.state === 'cash') return <Tag>现金 100%</Tag>;
-  if (plan?.pending) return <Tag color="gold">节点 {plan.node_date} · 账本待推进</Tag>;
+  if (plan?.pending) return <Tag color="gold">节点 {plan.node_date} · 收盘已换仓</Tag>;
   if (plan) return <Tag color="green">节点 {plan.node_date} · 已入账</Tag>;
   return <Tag>持有至下一节点</Tag>;
 }
@@ -96,9 +120,10 @@ function StrategyOperation({
     strategy.action?.code === 'hold' &&
     !plan?.pending;
   const isCash = strategy.state.state === 'cash';
+  const effective = plan?.effective_date ? `${plan.effective_date} 开盘生效` : '下一交易日开盘生效';
   const planLabel = plan
     ? plan.pending
-      ? `最近节点 ${plan.node_date}（执行日 ${plan.trade_date}）`
+      ? `最近节点 ${plan.node_date} · 收盘换仓 · ${effective}`
       : `最近节点 ${plan.node_date} · 已入账`
     : null;
 
@@ -155,7 +180,10 @@ function StrategyOperation({
             </div>
           )}
           <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 6 }}>
-            下一步：{strategy.action?.label ?? `持有至下一节点 ${nextNode ?? '—'}`}
+            下一步：
+            {plan?.pending && plan.effective_date
+              ? `${plan.effective_date} 开盘按新持仓运行`
+              : (strategy.action?.label ?? `持有至下一节点 ${nextNode ?? '—'}`)}
           </Typography.Text>
         </>
       )}
@@ -204,7 +232,7 @@ export default function TodayOperationsCard({
         ))}
       </Row>
       <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 10 }}>
-        节点在决策日收盘同时完成买卖；「账本待推进」表示日度账本尚未切换到该节点，不是订单未成交。盘中计划仅为预估，收盘确认。
+        节点在决策日收盘同时完成买卖，新持仓下一交易日开盘生效；账本日度状态会在下一结算日切换，不代表订单未成交。盘中计划仅为预估，收盘确认。
       </Typography.Text>
     </Card>
   );

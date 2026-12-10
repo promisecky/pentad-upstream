@@ -84,25 +84,48 @@ def _strategy_plan(
     if not rows:
         return None
     names = _names(conn, sorted({str(row["code"]) for row in rows}))
+    ledger = {
+        (str(row["code"]), str(row["action"])): dict(row)
+        for row in conn.execute(
+            "SELECT code, action, prev_weight, target_weight FROM strategy_trade_ledger "
+            "WHERE strategy_id=? AND signal_date=?",
+            (sid.value, latest_node),
+        )
+    }
+    trade_date = max((str(row.get("trade_date") or latest_node) for row in rows), default=latest_node)
+    prev_date = conn.execute("SELECT MAX(date) FROM etf_daily WHERE date < ?", (trade_date,)).fetchone()[0]
     groups: dict[str, list[dict[str, Any]]] = {"hold": [], "buy": [], "sell": []}
     for row in rows:
         action = str(row.get("action") or "")
         if action not in groups:
             continue
+        code = str(row["code"])
+        close = _price(conn, code, trade_date)
+        prev_close = _price(conn, code, prev_date) if prev_date else None
+        change = ledger.get((code, action), {})
         groups[action].append(
             {
-                "code": str(row["code"]),
-                "name": names.get(str(row["code"])),
+                "code": code,
+                "name": names.get(code),
                 "weight": row.get("weight"),
+                "prev_weight": change.get("prev_weight"),
+                "target_weight": change.get("target_weight"),
                 "price": row.get("price"),
+                # 换仓日该标的自身的涨跌，不是策略持有收益；给投资人看“换的是什么、当天怎么走”。
+                "day_return": round(close / prev_close - 1, 6) if close and prev_close else None,
             }
         )
     state = strategy.get("state") or {}
     state_node = state.get("node_date") or state.get("decision_date")
-    trade_date = max((str(row.get("trade_date") or latest_node) for row in rows), default=latest_node)
+    calendar = features.trading_days(conn)
+    effective_date = None
+    if latest_node in calendar:
+        idx = calendar.index(latest_node)
+        effective_date = calendar[idx + 1] if idx + 1 < len(calendar) else None
     return {
         "node_date": latest_node,
         "trade_date": trade_date,
+        "effective_date": effective_date,
         "state_node": state_node,
         "pending": bool(state_node and state_node < latest_node),
         "hold": groups["hold"],

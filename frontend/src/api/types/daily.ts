@@ -456,7 +456,12 @@ export interface StrategyPlanItem {
   code: string;
   name?: string | null;
   weight?: number | null;
+  /** 卖出前的实际权重；sell 行 weight 为空时用它。 */
+  prev_weight?: number | null;
+  target_weight?: number | null;
   price?: number | null;
+  /** 换仓日该标的自身的涨跌（不是策略持有收益）。 */
+  day_return?: number | null;
   core_rank?: number | null;
   today_rank?: number | null;
   core_score?: number | null;
@@ -466,6 +471,8 @@ export interface StrategyPlanItem {
 export interface StrategyPlan {
   node_date: string;
   trade_date: string;
+  /** 换仓后新持仓开始生效的交易日（下一交易日开盘）。 */
+  effective_date?: string | null;
   state_node: string | null;
   pending: boolean;
   hold: StrategyPlanItem[];
