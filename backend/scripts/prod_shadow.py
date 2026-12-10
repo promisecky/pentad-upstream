@@ -81,7 +81,8 @@ def _home(workdir: Path) -> Path:
 def snapshot(args: argparse.Namespace) -> None:
     workdir = _workdir(args.workdir)
     home = _home(workdir)
-    remote_tmp = f"/tmp/pentad-shadow-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    # /tmp 在生产是 836MB tmpfs，574MB 的库备份会撑满；放到 /root 所在的系统盘。
+    remote_tmp = f"/root/pentad-shadow-{time.strftime('%Y%m%d-%H%M%S')}.db"
     script = f"""
 import sqlite3
 src = sqlite3.connect("file:{args.remote_home}/dailyscope.db?mode=ro", uri=True)
@@ -239,9 +240,15 @@ def import_derived(args: argparse.Namespace) -> None:
     if not args.yes:
         raise SystemExit("refusing production import without --yes")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    remote_tmp = f"/tmp/pentad-derived-{stamp}.db"
+    remote_tmp = f"/root/pentad-derived-{stamp}.db"
     _run(["scp", str(local), f"{args.host}:{remote_tmp}"])
-    payload = json.dumps({"tables": list(_tables(args.include_daily)), "export": remote_tmp})
+    payload = json.dumps(
+        {
+            "tables": list(_tables(args.include_daily)),
+            "export": remote_tmp,
+            "clear_adjust_rebuild": bool(args.include_daily),
+        }
+    )
     remote_code = f"""
 import json, os, sqlite3, time
 from domains.shared.db import get_conn
@@ -273,6 +280,9 @@ except Exception:
 finally:
     conn.execute("DETACH DATABASE src")
 read_model.bump_read_models(conn)
+if spec.get("clear_adjust_rebuild"):
+    with conn:
+        conn.execute("DELETE FROM app_meta WHERE key='adjust_rebuild_since'")
 print("imported", len(spec["tables"]), "tables", flush=True)
 for table in spec["tables"]:
     print(table, conn.execute(f'SELECT COUNT(*) FROM "{{table}}"').fetchone()[0], flush=True)
