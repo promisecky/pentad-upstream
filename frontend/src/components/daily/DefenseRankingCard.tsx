@@ -205,7 +205,7 @@ export default function DefenseRankingCard({
     if (row.candidate && row.candidate.status && row.candidate.status !== '入选') {
       return (
         <Tooltip title={row.statusText}>
-          <Tag>{row.candidate.corr_with ? `跳过 ${row.candidate.corr_with}` : '候选'}</Tag>
+          <Tag>{row.candidate.corr_with ? '跳过' : '候选'}</Tag>
         </Tooltip>
       );
     }
@@ -265,7 +265,7 @@ export default function DefenseRankingCard({
         </Tooltip>
       ),
       dataIndex: 'down_capture',
-      width: 84,
+      width: 72,
       align: 'right',
       render: (value: number | null) => (value == null ? '—' : fmtNum(value, 3)),
     },
@@ -276,7 +276,7 @@ export default function DefenseRankingCard({
         </Tooltip>
       ),
       dataIndex: 'down_excess',
-      width: 84,
+      width: 72,
       align: 'right',
       render: (value: number | null) => (
         <span style={{ color: returnColor(value) }}>{value == null ? '—' : fmtSignedPct(value)}</span>

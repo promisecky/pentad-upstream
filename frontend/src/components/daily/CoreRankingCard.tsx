@@ -126,7 +126,7 @@ export default function CoreRankingCard({
     {
       title: '节点涨跌',
       dataIndex: 'nodePct',
-      width: 88,
+      width: 72,
       align: 'right',
       render: (value: number | null) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
     },

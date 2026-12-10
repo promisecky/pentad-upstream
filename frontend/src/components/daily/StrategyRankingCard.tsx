@@ -208,14 +208,14 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
   const columns: ColumnsType<T> = [
     {
       title: '排名',
-      width: 64,
+      width: 54,
       render: (_, row) => (row.rank == null ? <Tag>—</Tag> : <Tag color={rankTone(row)}>{row.rank}</Tag>),
     },
-    { title: '代码', dataIndex: 'code', width: 78 },
+    { title: '代码', dataIndex: 'code', width: 70 },
     {
       title: '名称',
       dataIndex: 'name',
-      width: 160,
+      width: 126,
       ellipsis: true,
       render: (name: string | null | undefined, row: T) => (
         <span title={name ?? row.code}>{name ?? row.code}</span>
@@ -224,23 +224,23 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
     {
       title: scoreLabel,
       dataIndex: 'score',
-      width: 76,
+      width: 66,
       align: 'right',
       render: (value: number | null) => fmtNum(value, 3),
     },
     {
       title: '今日涨跌',
       dataIndex: 'pct',
-      width: 96,
+      width: 80,
       align: 'right',
       sorter: comparePct,
       sortDirections: ['descend', 'ascend'],
       render: (value: number | null) => <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>,
     },
-    { title: '状态', width: 92, render: (_, row) => renderStatus(row) },
+    { title: '状态', width: 76, render: (_, row) => renderStatus(row) },
     {
       title: '排名变化',
-      width: 112,
+      width: 88,
       render: (_, row) => {
         if (!row.isHeld || row.nodeRank == null) {
           return <Typography.Text type="secondary">—</Typography.Text>;
