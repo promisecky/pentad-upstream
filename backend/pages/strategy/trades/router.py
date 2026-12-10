@@ -124,7 +124,7 @@ def today(strategy_id: str) -> dict[str, Any]:
     conn = get_conn()
     strategy_store.ensure_schema(conn)
     clock = data_clock.resolve(conn, today=_today())
-    return _strategy_today(conn, sid, clock.as_of)
+    return _strategy_today(conn, sid, clock.as_of, today=clock.today)
 
 @router.get("/{strategy_id}/state")
 def state(strategy_id: str, date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045

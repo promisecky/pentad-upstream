@@ -302,9 +302,44 @@ def _apply_weighted_returns(data: dict[str, Any]) -> None:
 def _today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
-def _strategy_today(conn: sqlite3.Connection, sid: StrategyId, as_of: str | None) -> dict[str, Any]:
-    """as_of 必须由 data_clock 提供；这里不再自行读 MAX(etf_daily)，避免两套时钟。"""
+def _state_holdings(
+    conn: sqlite3.Connection,
+    sid: StrategyId,
+    state: dict[str, Any],
+    rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    enriched = _enrich(conn, rows)
+    node_ranks = _node_ranks(conn, sid, state, [row["code"] for row in enriched])
+    enriched = [{**row, "node_rank": node_ranks.get(row["code"])} for row in enriched]
+    if sid == StrategyId.DEFENSE:
+        # 防御触发段用触发日 basket 的因子；node_date 是锁定的未来节点，不能拿来取指标。
+        metric_day = state.get("decision_date") or state.get("node_date") or state["date"]
+        enriched = _enrich_defense(conn, metric_day, enriched)
+    return enriched
+
+
+def _position_key(rows: list[dict[str, Any]]) -> list[tuple[str, float]]:
+    return sorted(
+        (str(row["code"]), round(float(row["weight"]), 8))
+        for row in rows
+        if row.get("weight") is not None
+    )
+
+
+def _strategy_today(
+    conn: sqlite3.Connection,
+    sid: StrategyId,
+    as_of: str | None,
+    today: str | None = None,
+) -> dict[str, Any]:
+    """as_of 必须由 data_clock 提供；这里不再自行读 MAX(etf_daily)，避免两套时钟。
+
+    `holdings` 是收盘后账本持仓（下一交易日的目标）；若 `as_of` 正是今天，
+    另给 `today_holdings` = 当日盘中持仓（收盘调仓前），让“今日”收益和
+    贡献与当天真正持有的标的对齐，收盘后的新目标只在操作卡里展示。
+    """
     daily_state = strategy_store.latest_state_daily(conn, sid.value, "9999-12-31")
+    start_rows: list[dict[str, Any]] | None = None
     if daily_state is not None:
         state = {
             **daily_state,
@@ -312,36 +347,48 @@ def _strategy_today(conn: sqlite3.Connection, sid: StrategyId, as_of: str | None
             "node_date": daily_state.get("node_date") or daily_state.get("decision_date"),
         }
         holdings = strategy_store.positions_on(conn, sid.value, daily_state["date"])
+        if today and daily_state["date"] == today:
+            start_rows = strategy_store.positions_start_on(conn, sid.value, daily_state["date"])
     else:
-        state = strategy_store.latest_state(conn, sid.value, "9999-12-31")
-        if state is None:
+        latest = strategy_store.latest_state(conn, sid.value, "9999-12-31")
+        if latest is None:
             raise HTTPException(status_code=404, detail=f"{sid.value} 尚无策略状态")
+        state = latest
         holdings = strategy_store.holdings(conn, sid.value, state["date"])
     segment_start = state.get("decision_date") or state.get("node_date") or state["date"]
-    enriched = _enrich(conn, holdings)
-    node_ranks = _node_ranks(conn, sid, state, [row["code"] for row in enriched])
-    enriched = [{**row, "node_rank": node_ranks.get(row["code"])} for row in enriched]
-    if sid == StrategyId.DEFENSE:
-        # 防御触发段用触发日 basket 的因子；node_date 是锁定的未来节点，不能拿来取指标。
-        metric_day = state.get("decision_date") or state.get("node_date") or state["date"]
-        enriched = _enrich_defense(conn, metric_day, enriched)
-    enriched = _with_returns(conn, as_of, segment_start, enriched)
+    effective_as_of = as_of or state["date"]
+    enriched = _with_returns(
+        conn, effective_as_of, segment_start, _state_holdings(conn, sid, state, holdings)
+    )
     nav = strategy_store.nav(conn, sid.value)
     latest_nav = nav[-1] if nav else None
-    result = {
+    result: dict[str, Any] = {
         "strategy_id": sid.value,
-        "as_of": as_of,
+        "as_of": effective_as_of,
         "state": state,
         "holdings": enriched,
         "segment_start": segment_start,
-        "segment_days": _segment_days(conn, segment_start, as_of),
+        "segment_days": _segment_days(conn, segment_start, effective_as_of),
         "day_return": None,
         "node_return": None,
+        "today_holdings": None,
+        "today_day_return": None,
+        "today_node_return": None,
         "latest_nav": latest_nav,
         "nav_as_of": latest_nav["date"] if latest_nav else None,
         "live": False,
     }
     _apply_weighted_returns(result)
+    if start_rows is not None:
+        start = _with_returns(
+            conn, effective_as_of, segment_start, _state_holdings(conn, sid, state, start_rows)
+        )
+        if _position_key(start) != _position_key(enriched):
+            today_result: dict[str, Any] = {"holdings": start, "state": state}
+            _apply_weighted_returns(today_result)
+            result["today_holdings"] = today_result["holdings"]
+            result["today_day_return"] = today_result["day_return"]
+            result["today_node_return"] = today_result["node_return"]
     return result
 
 def _defense_preview_summary(preview: dict[str, Any] | None) -> dict[str, Any] | None:

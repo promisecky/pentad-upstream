@@ -507,6 +507,48 @@ def positions_on(conn: sqlite3.Connection, strategy_id: str, date: str) -> list[
     ]
 
 
+def positions_start_on(conn: sqlite3.Connection, strategy_id: str, date: str) -> list[dict[str, Any]]:
+    """当日开盘后、收盘调仓前的持仓：上一交易日收盘 + 当日开盘成交。
+
+    节点日收盘才换仓；当日收益和贡献应由这份持仓产生，收盘后的新目标
+    属于下一交易日。没有上一日时退回当日收盘持仓，避免首日空卡。
+    """
+    prev = conn.execute(
+        "SELECT MAX(date) FROM strategy_position_daily WHERE strategy_id=? AND date<?",
+        (strategy_id, date),
+    ).fetchone()[0]
+    rows = positions_on(conn, strategy_id, prev) if prev else positions_on(conn, strategy_id, date)
+    positions = {str(r["code"]): dict(r) for r in rows}
+    trades = conn.execute(
+        "SELECT code, action, delta_weight, trade_date, signal_date FROM strategy_trade_ledger "
+        "WHERE strategy_id=? AND trade_date=? AND timing='open'",
+        (strategy_id, date),
+    ).fetchall()
+    for trade in trades:
+        code = str(trade["code"])
+        delta = float(trade["delta_weight"] or 0.0)
+        row = positions.get(code)
+        if trade["action"] == "buy" and delta > 0:
+            if row is None:
+                positions[code] = {
+                    "code": code,
+                    "weight": round(delta, 8),
+                    "entry_date": trade["trade_date"],
+                    "signal_date": trade["signal_date"],
+                }
+            else:
+                row["weight"] = round(float(row["weight"]) + delta, 8)
+                row["signal_date"] = trade["signal_date"]
+        elif trade["action"] == "sell" and delta < 0 and row is not None:
+            weight = round(float(row["weight"]) + delta, 8)
+            if weight <= 1e-9:
+                positions.pop(code, None)
+            else:
+                row["weight"] = weight
+                row["signal_date"] = trade["signal_date"]
+    return sorted(positions.values(), key=lambda r: (-float(r["weight"]), r["code"]))
+
+
 def latest_position_date(conn: sqlite3.Connection, strategy_id: str) -> str | None:
     row = conn.execute(
         "SELECT MAX(date) AS d FROM strategy_position_daily WHERE strategy_id=?", (strategy_id,)

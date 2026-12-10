@@ -270,7 +270,7 @@ def _overview_payload(conn: sqlite3.Connection, clock: data_clock.DataClock) -> 
         ).fetchone()
         macro = dict(row) if row else None
     latest_node = core_store.node_at(conn, as_of) if as_of else None
-    strategies = {sid.value: _strategy_today(conn, sid, as_of) for sid in StrategyId}
+    strategies = {sid.value: _strategy_today(conn, sid, as_of, today=clock.today) for sid in StrategyId}
     live = False
     quote_as_of = None
     quotes = _live_quotes(conn, clock, strategies)

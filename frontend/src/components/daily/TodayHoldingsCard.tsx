@@ -172,22 +172,30 @@ function HoldingsColumn({
     );
   }
   const isCash = strategy.state.state === 'cash';
+  const usingToday = strategy.today_holdings != null;
+  const holdings = strategy.today_holdings ?? strategy.holdings;
+  const dayReturn = usingToday ? strategy.today_day_return : strategy.day_return;
+  const nodeReturn = usingToday ? strategy.today_node_return : strategy.node_return;
   const live = Boolean(strategy.live);
   const quoteClock = liveInfo.quoteAsOf ? liveInfo.quoteAsOf.slice(11, 19) : null;
   const liveNote = live
     ? `${liveInfo.isTrading ? '盘中估算' : '今日现价估算（待结算）'}${quoteClock ? ` · 现价 ${quoteClock}` : ''} · 官方净值截至 ${liveInfo.asOf}`
     : null;
-  const todayTip = live
-    ? `按 ${liveInfo.quoteAsOf ?? '最新'} 现价与当前持仓权重估算；官方净值仍为 ${liveInfo.asOf} 收盘。下方每只 ETF 的贡献之和等于该值。`
-    : '按当前持仓权重加权的今日涨跌；下方每只 ETF 的贡献之和等于该值。';
-  const nodeTip = live
-    ? `最近决策节点收盘至 ${liveInfo.quoteAsOf ?? '最新'} 现价；官方净值仍为 ${liveInfo.asOf} 收盘。`
-    : '最近决策节点收盘至今；起点见右侧，持仓排名变动也从该节点算起。';
+  const todayTip = usingToday
+    ? `按 ${liveInfo.asOf} 当日盘中持仓（收盘调仓前）的涨跌加权；下方每只 ETF 的贡献之和等于该值，收盘后的节点调仓见上方操作卡。`
+    : live
+      ? `按 ${liveInfo.quoteAsOf ?? '最新'} 现价与当前持仓权重估算；官方净值仍为 ${liveInfo.asOf} 收盘。下方每只 ETF 的贡献之和等于该值。`
+      : '按当前持仓权重加权的今日涨跌；下方每只 ETF 的贡献之和等于该值。';
+  const nodeTip = usingToday
+    ? `当日盘中持仓的最近决策节点收盘至 ${liveInfo.asOf} 收盘；收盘后的节点调仓见上方操作卡。`
+    : live
+      ? `最近决策节点收盘至 ${liveInfo.quoteAsOf ?? '最新'} 现价；官方净值仍为 ${liveInfo.asOf} 收盘。`
+      : '最近决策节点收盘至今；起点见右侧，持仓排名变动也从该节点算起。';
   let rankUp = 0;
   let rankDown = 0;
   let rankFlat = 0;
   let rankOut = 0;
-  for (const holding of strategy.holdings) {
+  for (const holding of holdings) {
     if (holding.code === '511010') continue;
     const nodeRank = holding.node_rank ?? null;
     const currentRank = ranks.get(holding.code) ?? null;
@@ -206,22 +214,22 @@ function HoldingsColumn({
       <Space size={8} wrap>
         <Tag color={meta.color}>{meta.label}</Tag>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {strategy.holdings.length} 只
+          {holdings.length} 只
         </Typography.Text>
       </Space>
       <Row gutter={8} style={{ marginTop: 8 }}>
         <Col xs={24} sm={8}>
           <Statistic
             title={<Tooltip title={todayTip}><span>今日</span></Tooltip>}
-            value={fmtSignedPct(isCash ? 0 : strategy.day_return)}
-            valueStyle={{ color: returnColor(isCash ? 0 : strategy.day_return), fontSize: 20 }}
+            value={fmtSignedPct(isCash ? 0 : dayReturn)}
+            valueStyle={{ color: returnColor(isCash ? 0 : dayReturn), fontSize: 20 }}
           />
         </Col>
         <Col xs={24} sm={8}>
           <Statistic
             title={<Tooltip title={nodeTip}><span>本段</span></Tooltip>}
-            value={fmtSignedPct(isCash ? 0 : strategy.node_return)}
-            valueStyle={{ color: returnColor(isCash ? 0 : strategy.node_return), fontSize: 20 }}
+            value={fmtSignedPct(isCash ? 0 : nodeReturn)}
+            valueStyle={{ color: returnColor(isCash ? 0 : nodeReturn), fontSize: 20 }}
           />
         </Col>
         <Col xs={24} sm={8}>
@@ -241,7 +249,7 @@ function HoldingsColumn({
         </Typography.Text>
       )}
 
-      {strategy.holdings.length > 0 ? (
+      {holdings.length > 0 ? (
         <>
           {!compact && (
             <div style={{ display: 'grid', gridTemplateColumns: HOLDING_GRID, gap: 6, marginTop: 10, marginBottom: 3 }}>
@@ -256,7 +264,7 @@ function HoldingsColumn({
               </Tooltip>
             </div>
           )}
-          {strategy.holdings.map((holding) => (
+          {holdings.map((holding) => (
             <HoldingRow
               key={holding.code}
               holding={holding}
@@ -304,6 +312,9 @@ export default function TodayHoldingsCard({
   const pending = Boolean(
     overview.strategies.core.plan?.pending || overview.strategies.defense.plan?.pending,
   );
+  const todayBasis = Boolean(
+    overview.strategies.core.today_holdings != null || overview.strategies.defense.today_holdings != null,
+  );
   const liveInfo = {
     isTrading: Boolean(overview.is_trading),
     quoteAsOf: overview.quote_as_of ?? null,
@@ -313,11 +324,15 @@ export default function TodayHoldingsCard({
   return (
     <Card
       size="small"
-      title="当前持仓"
+      title="今日持仓"
       extra={
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           收益截至 {overview.as_of} · {overview.is_trading ? '盘中估算' : '收盘'}
-          {pending ? ' · 账本口径，节点目标见操作卡' : ''}
+          {todayBasis
+            ? ' · 今日盘中持仓（收盘调仓前）'
+            : pending
+              ? ' · 账本口径，节点目标见操作卡'
+              : ''}
         </Typography.Text>
       }
     >
@@ -340,6 +355,11 @@ export default function TodayHoldingsCard({
           </Col>
         ))}
       </Row>
+      {todayBasis && (
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 10 }}>
+          收盘后已按 {overview.latest_node ?? '最近'} 节点调仓；新持仓下一交易日生效，节点动作见「今日操作与计划」。
+        </Typography.Text>
+      )}
     </Card>
   );
 }

@@ -473,6 +473,15 @@ export interface StrategyPlan {
   sell: StrategyPlanItem[];
 }
 
+export interface StrategyTodayHolding extends StrategyEntityHolding {
+  last_price: number | null;
+  day_return: number | null;
+  /** 该持仓今日对策略收益的贡献；同一分母，各项之和等于策略 day_return。 */
+  day_contribution?: number | null;
+  node_return: number | null;
+  entry_return?: number | null;
+}
+
 export interface StrategyEntityToday {
   strategy_id: string;
   as_of: string;
@@ -480,14 +489,12 @@ export interface StrategyEntityToday {
   live?: boolean;
   state: StrategyEntityState;
   plan?: StrategyPlan | null;
-  holdings: Array<StrategyEntityHolding & {
-    last_price: number | null;
-    day_return: number | null;
-    /** 该持仓今日对策略收益的贡献；同一分母，各项之和等于策略 day_return。 */
-    day_contribution?: number | null;
-    node_return: number | null;
-    entry_return?: number | null;
-  }>;
+  /** 收盘后账本持仓（下一交易日的目标）；排名卡/操作卡用。 */
+  holdings: StrategyTodayHolding[];
+  /** as_of 正是今天时：当日盘中持仓（收盘调仓前），今日收益/贡献以它为准。 */
+  today_holdings?: StrategyTodayHolding[] | null;
+  today_day_return?: number | null;
+  today_node_return?: number | null;
   day_return: number | null;
   node_return: number | null;
   /** 本段收益起点：最近决策节点收盘。 */

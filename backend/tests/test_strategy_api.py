@@ -478,6 +478,116 @@ def _seed_ledger(*, settled: str, node: str, bars: list[tuple[str, float]]) -> N
         )
 
 
+def test_node_day_today_holdings_are_intraday_positions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """节点日收盘后：今日收益要用当天盘中持仓，收盘后的新目标单独给操作卡。"""
+    from domains.entities import StrategyId
+
+    conn = get_conn()
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, '指数型-股票')",
+            [("510300", "A"), ("510500", "B"), ("512800", "C")],
+        )
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close) VALUES (?, ?, ?)",
+            [
+                ("2026-12-03", "510300", 0.9),
+                ("2026-12-03", "510500", 1.0),
+                ("2026-12-09", "510300", 1.0),
+                ("2026-12-09", "510500", 1.0),
+                ("2026-12-10", "510300", 1.1),
+                ("2026-12-10", "510500", 0.9),
+                ("2026-12-10", "512800", 2.0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO trade_calendar (date) VALUES (?)",
+            [("2026-12-09",), ("2026-12-10",)],
+        )
+    strategy_store.replace_state_daily(
+        conn,
+        "core",
+        [
+            {
+                "date": "2026-12-10",
+                "state": "normal",
+                "reason": "test",
+                "decision_date": "2026-12-03",
+                "node_date": "2026-12-03",
+            }
+        ],
+    )
+    strategy_store.replace_positions_daily(
+        conn,
+        "core",
+        [
+            {
+                "date": "2026-12-09",
+                "code": "510300",
+                "weight": 0.5,
+                "entry_date": "2026-12-03",
+                "signal_date": "2026-12-03",
+            },
+            {
+                "date": "2026-12-09",
+                "code": "510500",
+                "weight": 0.5,
+                "entry_date": "2026-12-03",
+                "signal_date": "2026-12-03",
+            },
+            {
+                "date": "2026-12-10",
+                "code": "510300",
+                "weight": 0.5,
+                "entry_date": "2026-12-03",
+                "signal_date": "2026-12-03",
+            },
+            {
+                "date": "2026-12-10",
+                "code": "512800",
+                "weight": 0.5,
+                "entry_date": "2026-12-10",
+                "signal_date": "2026-12-10",
+            },
+        ],
+    )
+    strategy_store.replace_trade_ledger(
+        conn,
+        "core",
+        [
+            {
+                "trade_date": "2026-12-10",
+                "signal_date": "2026-12-10",
+                "code": "510500",
+                "action": "sell",
+                "prev_weight": 0.5,
+                "target_weight": 0.0,
+                "delta_weight": -0.5,
+                "timing": "close",
+            },
+            {
+                "trade_date": "2026-12-10",
+                "signal_date": "2026-12-10",
+                "code": "512800",
+                "action": "buy",
+                "prev_weight": 0.0,
+                "target_weight": 0.5,
+                "delta_weight": 0.5,
+                "timing": "close",
+            },
+        ],
+    )
+
+    same_day = today_router._strategy_today(conn, StrategyId.CORE, "2026-12-10", today="2026-12-10")  # noqa: SLF001
+    assert [row["code"] for row in same_day["holdings"]] == ["510300", "512800"]
+    assert [row["code"] for row in same_day["today_holdings"]] == ["510300", "510500"]
+    assert same_day["today_day_return"] == pytest.approx(0.0)  # 0.5*+10% + 0.5*-10%
+
+    next_day = today_router._strategy_today(conn, StrategyId.CORE, "2026-12-10", today="2026-12-11")  # noqa: SLF001
+    assert next_day["today_holdings"] is None
+    assert [row["code"] for row in next_day["holdings"]] == ["510300", "512800"]
+
+
 def test_overview_uses_ledger_date_when_bars_run_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
     """K 线先落库、账本未结算时，官方 as_of 必须停在账本日，涨跌只用现价估算。"""
     _seed_ledger(
