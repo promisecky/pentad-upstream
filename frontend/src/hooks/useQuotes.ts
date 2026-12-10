@@ -16,6 +16,7 @@ export function useQuotes(codes: string[], enabled: boolean) {
     enabled: enabled && unique.length > 0,
     refetchInterval: (query) => (query.state.data?.is_trading ? POLL_MS : IDLE_POLL_MS),
     refetchOnWindowFocus: false,
+    retry: false, // 轮询接口失败交给下一轮, 避免上游抖动时 React Query 再叠 3 次重试
     staleTime: POLL_MS / 3,
   });
 }

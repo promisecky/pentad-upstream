@@ -30,16 +30,20 @@ from domains.scoring.core import rebalance
 from domains.scoring.core import score as core
 from domains.scoring.descriptors import cross_section, slices
 from domains.scoring.reasons import attack as attack_reason
+from domains.shared.config import HTTP_TIMEOUT
 from pages.strategy.today.live import context, rows
 
 LIVE_TTL_SEC = 60  # 评分/持仓预演: 交易时段每分钟重算; 现价列由行情接口 15 秒轮询
 LIVE_IDLE_TTL_SEC = 300  # 非交易时段行情不再变, 降频重算
+LIVE_INCOMPLETE_TTL_SEC = 15  # 行情不完整时不缓存满 60 秒, 下一轮行情回填后尽快重试
+LIVE_QUOTE_MIN_COVERAGE = 0.95  # 行情缺失超过 5% 时不出目标: 残缺池会把“没报价”误判成“该卖”
 RANKING_TTL_SEC = 600  # 全量排名行(含因子拆解): 10 分钟一批, 手动刷新立即重建
 LIVE_RULE_VERSION = "attack-live-v1"
 
 TODAY_TOP_N = 10  # 左卡「今日 TOP」对照列表: 覆盖买入区(前 5)与缓冲带(前 15)的前段
 
 _guard = threading.Lock()
+_compute_lock = threading.Lock()  # 冷缓存只允许一个线程做全市场预演, 其余等结果/读旧快照
 _compute_cache: dict[str, Any] = {"date": None, "stamp": 0.0, "data": None}
 _picks_cache: dict[str, Any] = {"date": None, "stamp": 0.0, "data": None}
 _ranking_cache: dict[str, Any] = {"date": None, "stamp": 0.0, "data": None}
@@ -82,12 +86,55 @@ def _store(cache: dict[str, Any], day: str, data: dict[str, Any], ttl: int) -> d
     return _decorate(dict(data), stamp, ttl)
 
 
+def _stale(cache: dict[str, Any], day: str, ttl: int) -> dict[str, Any] | None:
+    """同一天的旧快照: 上游抖动/正在重算时先用旧值顶上, 不把请求线程压在锁上。"""
+    with _guard:
+        if cache["date"] == day and cache["data"] is not None:
+            return _decorate(dict(cache["data"]), float(cache["stamp"]), ttl)
+    return None
+
+
+def _computing(day: str) -> dict[str, Any]:
+    """没有得到锁也没有旧快照: 返回不落缓存的占位, 让前端下一轮轮询重试。"""
+    return _decorate(
+        {
+            "live": False,
+            "pending": True,
+            "reason": "预演计算中",
+            "signal_date": day,
+            "last_day": None,
+            **_now_meta(),
+        },
+        time.time(),
+        1,
+    )
+
+
 def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
-    """完整预演计算(拉行情→拼bar→特征→评分→目标持仓), 结果多级缓存共享。"""
+    """预演入口: 冷缓存单飞, 并发请求最多只有一个线程做全市场计算。"""
     if not force:
         hit = _cached(_compute_cache, day, _ttl())
         if hit is not None:
             return hit
+    if not _compute_lock.acquire(blocking=False):
+        if not force:
+            stale = _stale(_compute_cache, day, _ttl())
+            if stale is not None:
+                return stale
+        if not _compute_lock.acquire(timeout=HTTP_TIMEOUT):
+            return _computing(day)
+    try:
+        if not force:
+            hit = _cached(_compute_cache, day, _ttl())
+            if hit is not None:
+                return hit
+        return _compute_impl(conn, day)
+    finally:
+        _compute_lock.release()
+
+
+def _compute_impl(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
+    """完整预演计算(拉行情→拼bar→特征→评分→目标持仓), 结果多级缓存共享。"""
     calendar = features.trading_days(conn)
     if day not in calendar:
         prior = [d for d in calendar if d < day]
@@ -112,9 +159,32 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
             _ttl(),
         )
 
+    held_codes, held = context.held_positions(conn, ctx["last_day"])
     t0 = time.time()
-    quotes = realtime.fetch_quotes(list(ctx["daily_all"]))
+    quote_codes = list(ctx["daily_all"])
+    quotes = realtime.fetch_quotes(quote_codes)
     quotes_sec = time.time() - t0
+    missing_held = [code for code in held_codes if code not in quotes]
+    coverage = len(quotes) / len(quote_codes) if quote_codes else 1.0
+    if missing_held or coverage < LIVE_QUOTE_MIN_COVERAGE:
+        # 残缺行情会把“没报价”误判成“该卖出”，也会让候选池凭空缩小；
+        # 有上一份完整快照就沿用，没有就短缓存等待行情回填，不拿残缺池出目标。
+        stale = _stale(_compute_cache, day, _ttl())
+        if stale is not None and stale.get("live"):
+            return stale
+        return _store(
+            _compute_cache,
+            day,
+            {
+                "live": False,
+                "incomplete": True,
+                "reason": f"实时行情不完整（{len(quotes)}/{len(quote_codes)}），等待回填",
+                "signal_date": day,
+                "last_day": ctx["last_day"],
+                **_now_meta(),
+            },
+            LIVE_INCOMPLETE_TTL_SEC,
+        )
     live_bars: dict[str, dict[str, Any]] = {}
     as_of: str | None = None
     for code, quote in quotes.items():
@@ -157,7 +227,6 @@ def _compute(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[st
     candidates = features.select_core_candidates(rows)
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
-    held_codes, held = context.held_positions(conn, ctx["last_day"])
     last_decision = core_decisions.decision_at(conn, ctx["last_day"])
     # v7: core 与防御独立，防御排名不再影响 core 候选/目标。
     shares = slices.slice_shares(ctx["shares_all"], ctx["shares_dates"], day)
@@ -278,6 +347,31 @@ def _core_actions(
     return {"hold": hold, "sell": sell, "buy": buy}
 
 
+def _held_with_rank(c: dict[str, Any]) -> list[dict[str, Any]]:
+    """当前持仓补上今日排名; 缺排名=已跌出评分池, 与全量排名的今日列同源。"""
+    today_rank = {r["code"]: r["core_rank"] for r in c["scored"]}
+    return [{**h, "today_rank": today_rank.get(h["code"])} for h in c["held"]]
+
+
+def _live_actions(c: dict[str, Any], day: str, held: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """下一节点的持有/买入/卖出预估; 盘中预演与全量排名共用同一份计算快照。"""
+    held = held if held is not None else _held_with_rank(c)
+    if c.get("defense_trigger"):
+        mode, note = "defense_trigger", "防御触发：今日收盘换出防御候选池内的持仓（盘中预估）"
+    elif c["on_rebalance"]:
+        mode, note = "rebalance", "盘中预估，收盘确认"
+    else:
+        mode, note = "hold", "今日非换仓日，持有不变"
+    return {
+        "mode": mode,
+        "note": note,
+        "signal_date": day,
+        "last_node": c["last_node"],
+        "as_of": c.get("as_of"),
+        **_core_actions(held, c["target"], c["scored"]),
+    }
+
+
 def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
     """轻量预演响应: 目标持仓 + 当前持仓 + 元信息; 给今日页上部双卡。"""
     if not force:
@@ -285,24 +379,17 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
         if hit is not None:
             return hit
     c = _compute(conn, day, force=force)
+    if c.get("pending"):
+        return c  # 占位不落缓存, 避免把正常快照覆盖成“计算中”
+    if c.get("incomplete"):
+        return c  # 行情残缺只由 _compute_cache 短缓存, 不占满 picks 的 60 秒
     if not c.get("live"):
         return _store(_picks_cache, day, c, _ttl())
     baseline_sorted = sorted(c["candidates"], key=lambda r: -r["baseline_score"])
-    today_rank = {r["code"]: r["core_rank"] for r in c["scored"]}
     top_rows = c["scored"][:TODAY_TOP_N]
     top_closes = context.node_closes(conn, c["last_node"], [r["code"] for r in top_rows])
-    held = [{**h, "today_rank": today_rank.get(h["code"])} for h in c["held"]]
-    if c.get("defense_trigger"):
-        mode, note = "defense_trigger", "防御触发：今日收盘换出防御候选池内的持仓（盘中预估）"
-    elif c["on_rebalance"]:
-        mode, note = "rebalance", "盘中预估，收盘确认"
-    else:
-        mode, note = "hold", "今日非换仓日，持有不变"
-    actions = {
-        "mode": mode,
-        "note": note,
-        **_core_actions(held, c["target"], c["scored"]),
-    }
+    held = _held_with_rank(c)
+    actions = _live_actions(c, day, held)
     payload = {
         "live": True,
         "signal_date": day,
@@ -390,6 +477,10 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
         if hit is not None:
             return hit
     c = _compute(conn, day, force=force)
+    if c.get("pending"):
+        return c  # 占位不落缓存, 避免把正常快照覆盖成“计算中”
+    if c.get("incomplete"):
+        return c  # 行情残缺只由 _compute_cache 短缓存, 不占满 ranking 的 10 分钟
     if not c.get("live"):
         return _store(_ranking_cache, day, c, RANKING_TTL_SEC)
     built = rows.build_rows(
@@ -398,6 +489,7 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
     # 全量排名也要带节点基准：前端「节点涨跌 / 排名变化」对所有标的都可用，
     # 不只对当前持仓可用（未持有 = 若节点买入至今）。
     _attach_node_marks(conn, built, c["last_node"])
+    held = _held_with_rank(c)
     payload = {
         "live": True,
         "signal_date": day,
@@ -406,6 +498,17 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
         "server_now": int(time.time()),
         "excluded": c.get("defense_excluded") or [],
         "rows": built,
+        # 下面这些必须和 rows 来自同一个 c: 前端用它渲染持仓 chips / 下一节点预览,
+        # 不能再拿另一条 60 秒预演的动作去拼，否则两个定时周期会互相打架。
+        "held": held,
+        "target": c["target"],
+        "actions": _live_actions(c, day, held),
+        "rebalance": c["on_rebalance"],
+        "defense_trigger": bool(c.get("defense_trigger")),
+        "next_rebalance": c["next_rebalance"],
+        "last_node": c["last_node"],
+        "hold_top": core.HOLD_TOP,
+        "buffer_rank": core.HOLD_BUFFER_RANK,
     }
     return _store(_ranking_cache, day, payload, RANKING_TTL_SEC)
 

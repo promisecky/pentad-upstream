@@ -73,20 +73,23 @@ function StrategyOperation({
   id,
   strategy,
   live,
+  livePreview,
   plan,
   nextNode,
 }: {
   id: StrategyIdKey;
   strategy: StrategyEntityToday;
   live?: DailyLive | null;
+  /** 与排名表同一份快照的换仓预估；优先于 60 秒轻量预演。 */
+  livePreview?: LiveCoreActions | null;
   plan: StrategyPlan | null;
   nextNode?: string | null;
 }) {
   const meta = STRATEGY_META[id];
+  const preview = livePreview ?? (live?.live && live.actions && live.rebalance ? live.actions : null);
+  const previewSignal = preview?.signal_date ?? live?.signal_date;
   const liveActions: LiveCoreActions | null =
-    id === 'core' && live?.live && live.actions && live.rebalance && plan?.node_date !== live.signal_date
-      ? live.actions
-      : null;
+    id === 'core' && preview && preview.mode !== 'hold' && plan?.node_date !== previewSignal ? preview : null;
   const defenseNormal =
     id === 'defense' &&
     strategy.state.state === 'normal' &&
@@ -146,6 +149,7 @@ function StrategyOperation({
               {liveActions.note && (
                 <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
                   {liveActions.note}
+                  {liveActions.as_of ? ` · 快照 ${liveActions.as_of.slice(11, 19)}` : ''}
                 </Typography.Text>
               )}
             </div>
@@ -163,10 +167,12 @@ function StrategyOperation({
 export default function TodayOperationsCard({
   overview,
   live,
+  livePreview,
   updatedAt,
 }: {
   overview: StrategyOverview;
   live?: DailyLive | null;
+  livePreview?: LiveCoreActions | null;
   updatedAt: number;
 }) {
   const order: StrategyIdKey[] = ['core', 'defense'];
@@ -190,6 +196,7 @@ export default function TodayOperationsCard({
               id={id}
               strategy={overview.strategies[id]}
               live={live}
+              livePreview={livePreview}
               plan={overview.strategies[id].plan ?? null}
               nextNode={overview.next_node}
             />

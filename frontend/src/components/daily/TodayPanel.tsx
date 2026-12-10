@@ -20,8 +20,10 @@ import TodayDashboard from './TodayDashboard';
 import TodayHoldingsCard from './TodayHoldingsCard';
 import TodayOperationsCard from './TodayOperationsCard';
 import TodayRankingProgress from './TodayRankingProgress';
+import type { RankingPreview } from './StrategyRankingCard';
 
 interface HeldRef {
+  name: string | null;
   coreRank: number | null;
   action: string;
   nodeClose: number | null;
@@ -133,8 +135,11 @@ export default function TodayPanel() {
   const heldMap = useMemo(() => {
     const map = new Map<string, HeldRef>();
     if (liveOn) {
-      for (const holding of live.data?.held ?? []) {
+      // 优先用全量排名响应的持仓: 它和 rows/下一节点预览来自同一份 _compute 快照，
+      // 避免 60 秒轻量预演与 10 分钟排名各用一套持仓/目标。
+      for (const holding of liveRanking.data?.held ?? live.data?.held ?? []) {
         map.set(holding.code, {
+          name: holding.name ?? null,
           coreRank: holding.core_rank,
           action: holding.action,
           nodeClose: holding.node_close ?? null,
@@ -145,6 +150,7 @@ export default function TodayPanel() {
       // 收盘模式以日度账本的当前持仓为准；节点目标在「今日操作」里单独展示。
       for (const holding of overview.data?.strategies.core.holdings ?? []) {
         map.set(holding.code, {
+          name: holding.name ?? null,
           coreRank: holding.node_rank ?? null,
           action: holding.action ?? 'hold',
           nodeClose: null,
@@ -153,12 +159,16 @@ export default function TodayPanel() {
       }
     }
     return map;
-  }, [liveOn, live.data, overview.data]);
+  }, [liveOn, liveRanking.data, live.data, overview.data]);
 
   const targetSet = useMemo(() => {
-    if (liveOn) return new Set((live.data?.picks?.core ?? []).map((pick) => pick.code));
+    if (liveOn) {
+      const target = liveRanking.data?.target;
+      if (target) return new Set(target);
+      return new Set((live.data?.picks?.core ?? []).map((pick) => pick.code));
+    }
     return new Set((coreNode.data?.holdings ?? []).map((holding) => holding.code));
-  }, [liveOn, live.data, coreNode.data]);
+  }, [liveOn, liveRanking.data, live.data, coreNode.data]);
 
   const defenseRows = useMemo(() => defense.data?.ranking ?? [], [defense.data]);
 
@@ -229,7 +239,7 @@ export default function TodayPanel() {
       .map(([code, held]) => ({
         rank: held.todayRank,
         code,
-        name: holdingNames.get(code) ?? null,
+        name: held.name ?? holdingNames.get(code) ?? null,
         score: null,
         pct: quotes.data?.quotes[code]?.pct ?? null,
         nodePct:
@@ -251,13 +261,30 @@ export default function TodayPanel() {
     () =>
       Array.from(heldMap.entries()).map(([code, held]) => ({
         code,
-        name: holdingNames.get(code) ?? null,
+        name: held.name ?? holdingNames.get(code) ?? null,
         nodeRank: held.coreRank,
         todayRank: rankByCode.get(code) ?? held.todayRank,
         status: held.action === 'buy' ? 'buy' : 'hold',
       })),
     [heldMap, rankByCode, holdingNames],
   );
+  const livePreviewActions = liveOn ? (liveRanking.data?.actions ?? null) : null;
+  const corePreview = useMemo<RankingPreview | undefined>(() => {
+    if (!livePreviewActions) return undefined;
+    return {
+      buy: livePreviewActions.buy.map((item) => ({
+        code: item.code,
+        name: item.name,
+        extra: item.core_rank != null ? `#${item.core_rank}` : null,
+      })),
+      sell: livePreviewActions.sell.map((item) => ({
+        code: item.code,
+        name: item.name,
+        extra: item.today_rank == null ? '掉出排名' : `#${item.today_rank}`,
+      })),
+      note: livePreviewActions.note,
+    };
+  }, [livePreviewActions]);
 
   const quoteAsOf = useMemo(() => {
     const quoteMap: Record<string, RealtimeQuote> = quotes.data?.quotes ?? {};
@@ -281,7 +308,9 @@ export default function TodayPanel() {
   const data = overview.data;
   const coreEntry = new Map((data.strategies.core.holdings ?? []).map((holding) => [holding.code, holding.entry_date]));
   const defenseEntry = new Map((data.strategies.defense.holdings ?? []).map((holding) => [holding.code, holding.entry_date]));
-  const nodeDate = liveOn ? (live.data?.last_node ?? data.latest_node) : (coreNode.data?.signal_date ?? data.latest_node);
+  const nodeDate = liveOn
+    ? (liveRanking.data?.last_node ?? live.data?.last_node ?? data.latest_node)
+    : (coreNode.data?.signal_date ?? data.latest_node);
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -295,7 +324,13 @@ export default function TodayPanel() {
         settled={latestSettled}
         daysLoading={days.isLoading}
       />
-      <TodayOperationsCard overview={data} live={live.data} updatedAt={overview.dataUpdatedAt} />
+      <TodayOperationsCard
+        overview={data}
+        // 排名快照加载完成前不展示 60 秒轻量预演，避免两套动作短暂打架。
+        live={liveOn && !liveRanking.data ? null : live.data}
+        livePreview={livePreviewActions}
+        updatedAt={overview.dataUpdatedAt}
+      />
       <TodayHoldingsCard
         overview={data}
         ranks={rankByCode}
@@ -308,12 +343,17 @@ export default function TodayPanel() {
             rows={coreRowsWithHeld}
             held={coreHeld}
             mode={liveOn ? 'live' : 'close'}
-            asOf={liveOn ? (live.data?.as_of ?? null) : closeDate}
+            asOf={liveOn ? (liveRanking.data?.as_of ?? live.data?.as_of ?? null) : closeDate}
             nodeDate={nodeDate}
-            nextNode={live.data?.next_rebalance ?? data.next_node}
-            rebalance={liveOn ? live.data?.rebalance : undefined}
-            holdTop={live.data?.hold_top ?? 5}
-            bufferRank={live.data?.buffer_rank ?? 15}
+            nextNode={liveRanking.data?.next_rebalance ?? live.data?.next_rebalance ?? data.next_node}
+            rebalance={liveOn ? (liveRanking.data?.rebalance ?? live.data?.rebalance) : undefined}
+            holdTop={liveRanking.data?.hold_top ?? live.data?.hold_top ?? 5}
+            bufferRank={liveRanking.data?.buffer_rank ?? live.data?.buffer_rank ?? 15}
+            preview={
+              liveOn
+                ? (corePreview ?? { buy: [], sell: [], note: '排名快照加载中' })
+                : screen.data?.preview
+            }
             loading={liveOn ? liveRanking.isLoading : screen.isLoading}
             error={liveOn ? liveRanking.error : screen.error}
             entryDateByCode={coreEntry}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -147,6 +148,111 @@ def test_non_trading_day_still_returns_clock_and_last_day(monkeypatch: pytest.Mo
     assert payload["last_day"] == "2026-11-20"
     assert payload["is_trading"] is False
     assert payload["server_now"] > 0
+
+
+def test_compute_is_single_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    """缓存过期时并发请求只能有一个线程做全市场预演, 其余等结果, 不能各算一遍。"""
+    calls: list[str] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    monkeypatch.setattr(preview.features, "trading_days", lambda conn: ["2026-12-10"])
+
+    def slow_load(conn: object, day: str, calendar: list[str]) -> None:
+        calls.append(day)
+        started.set()
+        assert release.wait(timeout=5)
+        return None
+
+    monkeypatch.setattr(preview.context, "load_context", slow_load)
+    preview._compute_cache.update(date=None, stamp=0.0, data=None)  # noqa: SLF001
+
+    results: dict[int, dict[str, object]] = {}
+
+    def run(index: int) -> None:
+        results[index] = preview._compute(get_conn(), "2026-12-10")
+
+    first = threading.Thread(target=run, args=(1,))
+    first.start()
+    assert started.wait(timeout=2)
+    second = threading.Thread(target=run, args=(2,))
+    second.start()
+    time.sleep(0.1)  # 让第二个请求在第一个算完前进入 _compute
+    release.set()
+    first.join(timeout=3)
+    second.join(timeout=3)
+
+    assert calls == ["2026-12-10"]
+    assert results[1]["reason"] == results[2]["reason"] == "无历史交易日"
+
+
+def test_compute_rejects_incomplete_quote_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """行情只回来一半时不能出目标: 否则没报价的持仓会被误判成卖出。"""
+    monkeypatch.setattr(preview.features, "trading_days", lambda conn: ["2026-12-10"])
+    monkeypatch.setattr(
+        preview.context,
+        "load_context",
+        lambda conn, day, calendar: {
+            "last_day": "2026-12-09",
+            "meta": {},
+            "daily_all": {"A": [], "B": []},
+            "daily_dates": {},
+            "shares_all": {},
+            "shares_dates": {},
+            "bench": [],
+        },
+    )
+    monkeypatch.setattr(preview.context, "held_positions", lambda conn, day: (["A"], [{"code": "A"}]))
+    monkeypatch.setattr(
+        preview.realtime,
+        "fetch_quotes",
+        lambda codes, timeout=None: {"A": {"price": 1.0, "time": "2026-12-10 14:50:00"}},
+    )
+    preview._compute_cache.update(date=None, stamp=0.0, data=None)  # noqa: SLF001
+
+    data = preview._compute(get_conn(), "2026-12-10")
+
+    assert data["live"] is False
+    assert data["incomplete"] is True
+    assert "行情不完整" in data["reason"]
+
+
+def test_ranking_payload_carries_plan_from_same_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """排名行与下一节点预览必须来自同一个 _compute 快照, 不能拿 60 秒预演去拼。"""
+    c = {
+        "live": True,
+        "as_of": "2026-12-10 14:50:00",
+        "meta": {},
+        "daily_all": {},
+        "rows": [],
+        "candidates": [{"code": "510300"}, {"code": "510500"}],
+        "scored": [
+            {"code": "510300", "name": "A", "core_rank": 1, "core_score": 0.9},
+            {"code": "510500", "name": "B", "core_rank": 2, "core_score": 0.8},
+            {"code": "512999", "name": "C", "core_rank": 99, "core_score": 0.1},
+        ],
+        "held_codes": ["512999"],
+        "held": [{"code": "512999", "name": "C", "core_rank": 99, "core_score": 0.1, "action": "hold"}],
+        "target": ["510300", "510500"],
+        "on_rebalance": True,
+        "defense_trigger": False,
+        "next_rebalance": "2026-12-17",
+        "last_node": "2026-12-03",
+        "quotes": {},
+    }
+    monkeypatch.setattr(preview, "_compute", lambda conn, day, force=False: c)
+    monkeypatch.setattr(preview.rows, "build_rows", lambda *args, **kwargs: [])
+    monkeypatch.setattr(preview, "_attach_node_marks", lambda *args, **kwargs: None)
+    preview._ranking_cache.update(date=None, stamp=0.0, data=None)  # noqa: SLF001
+
+    data = preview.build_ranking(get_conn(), "2026-12-10")
+
+    assert data["actions"]["mode"] == "rebalance"
+    assert [item["code"] for item in data["actions"]["buy"]] == ["510300", "510500"]
+    assert [item["code"] for item in data["actions"]["sell"]] == ["512999"]
+    assert data["actions"]["hold"] == []
+    assert data["target"] == ["510300", "510500"]
+    assert data["held"][0]["today_rank"] == 99
 
 
 def test_cache_ttl_follows_trading_hours(monkeypatch: pytest.MonkeyPatch) -> None:

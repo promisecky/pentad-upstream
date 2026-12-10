@@ -23,6 +23,7 @@ from domains.contracts import BASELINE_TOP
 from domains.marketdata.kline import states as macd_states
 from domains.scoring import features
 from domains.scoring.core import decisions as core_decisions
+from domains.scoring.core import rebalance
 from domains.scoring.core import score as core
 from domains.scoring.descriptors import cross_section, slices, themes
 from domains.scoring.reasons import attack as attack_reason
@@ -31,7 +32,7 @@ from domains.scoring.reasons.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 
-PAYLOAD_VERSION = 13  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 14  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -194,14 +195,14 @@ def _row(
 def _node_context(
     conn: sqlite3.Connection,
     signal: str,
-) -> tuple[str | None, set[str], dict[str, float], list[str]]:
-    """当日有效的 core 决策: (决策日, 持仓代码, 决策日收盘价, 防御排除=空)。
+) -> tuple[str | None, list[dict[str, Any]], dict[str, float], list[str]]:
+    """当日有效的 core 决策: (决策日, 持仓明细, 决策日收盘价, 防御排除=空)。
 
     v7 起 core 与防御独立，防御排名不再影响 core 候选/展示。
     """
     decision = core_decisions.decision_at(conn, signal)
     if not decision:
-        return None, set(), {}, []
+        return None, [], {}, []
     node = decision["date"]
     holdings = decision["holdings"]
     closes = {
@@ -209,7 +210,49 @@ def _node_context(
         for row in conn.execute("SELECT code, close FROM etf_daily WHERE date = ?", (node,))
         if row["close"] is not None
     }
-    return node, {pick["code"] for pick in holdings}, closes, []
+    return node, holdings, closes, []
+
+
+def _next_preview(
+    holdings: list[dict[str, Any]],
+    target: list[str],
+    scored: list[dict[str, Any]],
+    meta: dict[str, Any],
+) -> dict[str, Any]:
+    """下一节点预估: 与核心换仓规则同源, 前端不再自己按排名推买卖。"""
+    by_code = {str(row["code"]): row for row in scored}
+    held_codes = {str(row["code"]) for row in holdings}
+    target_codes = {str(code) for code in target}
+    held_order = [str(row["code"]) for row in holdings]
+
+    def name_of(code: str) -> str | None:
+        row = by_code.get(code) or {}
+        return row.get("name") or (meta.get(code) or {}).get("name")
+
+    buy = [
+        {
+            "code": code,
+            "name": name_of(code),
+            "extra": f"#{by_code[code]['core_rank']}" if code in by_code and by_code[code].get("core_rank") else None,
+        }
+        for code in target
+        if code not in held_codes
+    ]
+    sell = [
+        {
+            "code": code,
+            "name": name_of(code),
+            "extra": (
+                f"#{by_code[code]['core_rank']}"
+                if code in by_code and by_code[code].get("core_rank")
+                else "掉出排名"
+            ),
+        }
+        for code in held_order
+        if code not in target_codes
+    ]
+    note = None if holdings else "当前空仓，按排名前 5 建仓"
+    return {"buy": buy, "sell": sell, "note": note}
 
 
 def build(
@@ -242,9 +285,12 @@ def build(
     cross_section.enrich(candidates, ctx["bench"])
     features.score(candidates)
     baseline_rows = sorted(candidates, key=lambda r: -r["baseline_score"])
-    node, held_codes, node_closes, defense_excluded = _node_context(conn, signal)
+    node, node_holdings, node_closes, defense_excluded = _node_context(conn, signal)
+    held_codes = {str(p["code"]) for p in node_holdings}
     scored_core = core.score_rows(candidates, daily, shares, ctx["provider"], signal)
     attack = {r["code"]: r for r in scored_core}
+    target = rebalance.rebalance([str(p["code"]) for p in node_holdings], [r["code"] for r in scored_core])
+    preview = _next_preview(node_holdings, target, scored_core, meta)
 
     counts = {
         "etfs": len(meta),
@@ -285,6 +331,7 @@ def build(
         "defense_excluded": defense_excluded,
         "baseline_codes": [r["code"] for r in baseline_rows[:BASELINE_TOP]],
         "scored": len(candidates),
+        "preview": preview,
         "rows": rows,
     }
     return _store(key, data)

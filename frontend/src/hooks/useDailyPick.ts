@@ -55,6 +55,7 @@ export function useMacroIntraday(options: { adaptive?: boolean; refetchInterval?
           return 300000;
         }
       : refetchInterval,
+    retry: false, // 轮询接口失败交给下一轮, 避免上游抖动时叠加重试
   });
 }
 
@@ -65,6 +66,7 @@ export function useMacroLiveSummary(refetchInterval = 15000, enabled = true) {
     queryFn: fetchMacroLiveSummary,
     staleTime: 10000,
     refetchInterval,
+    retry: false,
     enabled,
   });
 }
@@ -97,7 +99,7 @@ export function useDailyLive() {
     queryKey: ['daily', 'live'],
     queryFn: fetchDailyLive,
     refetchInterval: (query) => (query.state.data?.is_trading ? 60000 : 300000),
-    retry: 1,
+    retry: false,
   });
 }
 
@@ -113,6 +115,7 @@ export function useDailyLiveRanking(enabled: boolean) {
       if (data.expires_at_ms == null || data.server_now_ms == null) return 600000;
       return Math.min(600000, Math.max(15000, data.expires_at_ms - data.server_now_ms));
     },
+    retry: false, // 轮询接口失败交给下一轮, 避免上游抖动时叠加重试
     staleTime: 540000,
   });
 }

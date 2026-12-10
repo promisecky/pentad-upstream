@@ -44,6 +44,19 @@ export interface DailyScreenRow {
   quote?: LiveQuote | null;
 }
 
+/** 下一节点预估：后端按缓冲带规则算好，前端不再自己从排名拼买卖。 */
+export interface ScreenPreviewMove {
+  code: string;
+  name?: string | null;
+  extra?: string | null;
+}
+
+export interface ScreenPreview {
+  buy: ScreenPreviewMove[];
+  sell: ScreenPreviewMove[];
+  note?: string | null;
+}
+
 export interface DailyScreen {
   signal_date: string;
   available: boolean;
@@ -56,6 +69,7 @@ export interface DailyScreen {
   defense_excluded?: string[];
   baseline_codes: string[];
   scored: number;
+  preview?: ScreenPreview;
   rows: DailyScreenRow[];
 }
 

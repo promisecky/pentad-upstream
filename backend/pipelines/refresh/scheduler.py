@@ -349,6 +349,8 @@ def _warm_api_defense_preview() -> None:
     try:
         from domains.strategy import defense
 
+        # 链结束后数据已换了一版，先丢 API 进程里的旧篮子再预热，避免缓存键漏掉数据修订。
+        defense.clear_cache()
         defense.warm_async()
     except Exception as exc:  # noqa: BLE001 - 预热失败不影响链结果, 请求会按需计算
         print(f"[SCHEDULER] 防御篮子预热失败: {exc}", flush=True)

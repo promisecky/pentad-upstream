@@ -180,6 +180,56 @@ def test_ranking_and_codes_match_picks() -> None:
     assert [p["code"] for p in day["picks"]["baseline"]] == data["baseline_codes"]
 
 
+def test_screen_preview_uses_backend_rebalance_rule() -> None:
+    """下一节点预览必须由后端按缓冲带算出, 不能前端拿排名自己拼。"""
+    conn = get_conn()
+    days = _seed(conn)
+    core_store.ensure_schema(conn)
+    core_store.replace_node(
+        conn,
+        {
+            "signal_date": days[-1],
+            "next_rebalance": None,
+            "generated_at": "2024-01-01 00:00:00",
+            "rule_version": "attack-v1",
+            "scored": 2,
+            "min_aum_yi": features.DEFAULT_MIN_AUM_YI,
+        },
+        [
+            {
+                "code": "510300",
+                "name": "沪深300ETF测试",
+                "core_rank": 1,
+                "core_score": 0.9,
+                "held": False,
+                "action": "rank",
+            },
+            {
+                "code": "510500",
+                "name": "中证500ETF测试",
+                "core_rank": 2,
+                "core_score": 0.8,
+                "held": False,
+                "action": "rank",
+            },
+            {
+                "code": "512999",
+                "name": "小规模ETF测试",
+                "core_rank": 99,
+                "core_score": 0.1,
+                "held": True,
+                "action": "hold",
+            },
+        ],
+    )
+
+    data = rank.build(conn, days[-1])
+
+    assert [item["code"] for item in data["preview"]["buy"]] == ["510300", "510500"]
+    assert data["preview"]["sell"] == [{"code": "512999", "name": "小规模ETF测试", "extra": "掉出排名"}]
+    assert data["preview"]["note"] is None
+
+
 def test_signal_day_without_bars_is_unavailable() -> None:
     conn = get_conn()
     _seed(conn)

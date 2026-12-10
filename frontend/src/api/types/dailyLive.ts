@@ -27,8 +27,12 @@ export interface TodayTopPick {
 
 /** 盘中核心调仓预估：mode=rebalance 表示今天是节点，收盘后以正式节点为准。 */
 export interface LiveCoreActions {
-  mode: 'rebalance' | 'hold';
+  mode: 'rebalance' | 'hold' | 'defense_trigger';
   note: string;
+  /** 生成这份动作的预演日/快照时间；排名卡与操作卡必须引用同一份。 */
+  signal_date?: string;
+  last_node?: string | null;
+  as_of?: string | null;
   hold: StrategyPlanItem[];
   sell: StrategyPlanItem[];
   buy: StrategyPlanItem[];
@@ -90,6 +94,16 @@ export interface DailyLiveRanking {
   ttl_sec?: number;
   /** 防御排名排除集；进攻排名列表据此隐藏。 */
   excluded?: string[];
+  /** 与 rows 同一份 _compute 快照的持仓/目标/换仓预估，今日页两张卡共用。 */
+  held?: LiveHeldPick[];
+  target?: string[];
+  actions?: LiveCoreActions;
+  rebalance?: boolean;
+  defense_trigger?: boolean;
+  next_rebalance?: string | null;
+  last_node?: string | null;
+  hold_top?: number;
+  buffer_rank?: number;
   rows: DailyScreenRow[];
 }
 

@@ -518,11 +518,33 @@ def _cache_ttl() -> int:
     return _BUILD_TTL_SEC if realtime.is_trading_time() else _IDLE_TTL_SEC
 
 
+def _data_key(conn: sqlite3.Connection) -> tuple[Any, ...]:
+    """缓存指纹: 只看最新日期会把“盘中先落 10 根、收盘补到 1700 根”当成同一份数据。
+
+    收盘链把当天 K 线补全后，行数变化必须让缓存失效；份额和宏观日期一起进指纹，
+    避免 T+1 份额/宏观事实到达后仍复用旧篮子。
+    """
+    row = conn.execute(
+        "SELECT (SELECT MAX(date) FROM etf_daily),"
+        " (SELECT COUNT(*) FROM etf_daily WHERE date=(SELECT MAX(date) FROM etf_daily)),"
+        " (SELECT MAX(signal_date) FROM fact_macro_daily),"
+        " (SELECT MAX(date) FROM etf_shares),"
+        " (SELECT COUNT(*) FROM etf_shares WHERE date=(SELECT MAX(date) FROM etf_shares))"
+    ).fetchone()
+    return tuple(row) if row else (None, 0, None, None, 0)
+
+
+def clear_cache() -> None:
+    """链结束后强制丢弃 API 进程里的防御篮子缓存，下一请求按新数据重建。"""
+    with _BUILD_LOCK:
+        _BUILD_CACHE.clear()
+
+
 def cached_preview(conn: sqlite3.Connection) -> dict[str, Any] | None:
     """只读缓存，不触发计算：给 /overview 这类不应被防御 build 拖慢的接口用。"""
-    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    key = _data_key(conn)
     hit = _BUILD_CACHE.get("value")
-    if hit and hit[0] == latest and time.monotonic() - hit[1] < _cache_ttl():
+    if hit and hit[0] == key and time.monotonic() - hit[1] < _cache_ttl():
         return hit[2]
     return None
 
@@ -556,12 +578,12 @@ def build_cached(conn: sqlite3.Connection) -> dict[str, Any]:
     single-flight：持有锁完成计算，避免多个页面同时 miss 后并发跑 5 份防御 build，
     把线程池/CPU 打满，连 /health 都排队。缓存只影响读路径，不改变 build 的回测/CLI 行为。
     """
-    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    key = _data_key(conn)
     now = time.monotonic()
     with _BUILD_LOCK:
         hit = _BUILD_CACHE.get("value")
-        if hit and hit[0] == latest and now - hit[1] < _cache_ttl():
+        if hit and hit[0] == key and now - hit[1] < _cache_ttl():
             return hit[2]
         result = build(conn)
-        _BUILD_CACHE["value"] = (latest, time.monotonic(), result)
+        _BUILD_CACHE["value"] = (key, time.monotonic(), result)
         return result

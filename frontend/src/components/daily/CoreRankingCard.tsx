@@ -5,7 +5,11 @@ import type { CoreFactor } from '../../api/types';
 import { fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
 import FactorDetailTable from './FactorDetailTable';
-import StrategyRankingCard, { type RankingHeldChip, type RankingRowBase } from './StrategyRankingCard';
+import StrategyRankingCard, {
+  type RankingHeldChip,
+  type RankingPreview,
+  type RankingRowBase,
+} from './StrategyRankingCard';
 
 export interface CoreRankRow extends RankingRowBase {
   nodePct: number | null;
@@ -61,6 +65,7 @@ export default function CoreRankingCard({
   error,
   entryDateByCode,
   progress,
+  preview,
 }: {
   rows: CoreRankRow[];
   held: CoreHeldRank[];
@@ -75,6 +80,8 @@ export default function CoreRankingCard({
   error: unknown;
   entryDateByCode: Map<string, string | null>;
   progress?: ReactNode;
+  /** 后端算好的下一节点预估；缺省时才退回本地按排名推导（兼容旧缓存）。 */
+  preview?: RankingPreview;
 }) {
   const sortedHeld = [...held].sort((a, b) => (a.todayRank ?? 9999) - (b.todayRank ?? 9999));
   const heldCodes = new Set(held.map((row) => row.code));
@@ -83,6 +90,19 @@ export default function CoreRankingCard({
   const previewBuy = rows
     .filter((row) => row.rank != null && !heldCodes.has(row.code))
     .slice(0, Math.max(0, holdTop - previewKeep.length));
+  const effectivePreview: RankingPreview =
+    preview ?? {
+      buy: previewBuy.map((row) => ({
+        code: row.code,
+        name: row.name,
+        extra: row.rank != null ? `#${row.rank}` : null,
+      })),
+      sell: previewSell.map((row) => ({
+        code: row.code,
+        name: row.name,
+        extra: row.todayRank == null ? '掉出排名' : `#${row.todayRank}`,
+      })),
+    };
   const rankTone = (row: CoreRankRow) => {
     if (row.rank == null) return 'default';
     if (row.isHeld && row.rank > bufferRank) return 'red';
@@ -127,18 +147,7 @@ export default function CoreRankingCard({
       extraColumns={extraColumns}
       held={heldChips}
       heldEmpty="当前空仓"
-      preview={{
-        buy: previewBuy.map((row) => ({
-          code: row.code,
-          name: row.name,
-          extra: row.rank != null ? `#${row.rank}` : null,
-        })),
-        sell: previewSell.map((row) => ({
-          code: row.code,
-          name: row.name,
-          extra: row.todayRank == null ? '掉出排名' : `#${row.todayRank}`,
-        })),
-      }}
+      preview={effectivePreview}
       loading={loading}
       error={error}
       errorTitle="进攻策略排名加载失败"

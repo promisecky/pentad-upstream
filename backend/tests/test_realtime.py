@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import datetime
 
 import pytest
 
 from domains.marketdata.sources import realtime
+
+
+@pytest.fixture(autouse=True)
+def _reset_quote_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """每个用例都从干净的缓存/熔断/在途状态开始, 避免测试互相污染。"""
+    monkeypatch.setattr(realtime, "_CACHE", {})
+    monkeypatch.setattr(realtime, "_INFLIGHT", {})
+    monkeypatch.setattr(realtime, "_FAIL_UNTIL", 0.0)
 
 
 def _line(**overrides: str) -> str:
@@ -113,6 +123,99 @@ def test_fetch_quotes_keeps_stale_on_failure(monkeypatch: pytest.MonkeyPatch) ->
 
     assert realtime.fetch_quotes(["510300"])["510300"]["price"] == 3.0
     assert realtime.fetch_quotes(["159915"]) == {}  # 无缓存时返回空, 不抛错
+
+
+def test_fetch_quotes_coalesces_concurrent_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """冷缓存下并发请求只能触发一轮上游拉取, 不能一个请求一套批次。"""
+    calls: list[list[str]] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_batch(codes: list[str]) -> dict[str, realtime.Quote]:
+        calls.append(list(codes))
+        started.set()
+        assert release.wait(timeout=5)
+        return {code: {"price": 1.0} for code in codes}
+
+    monkeypatch.setattr(realtime, "_fetch_batch", slow_batch)
+
+    results: dict[int, dict[str, realtime.Quote]] = {}
+
+    def run(index: int) -> None:
+        results[index] = realtime.fetch_quotes(["510300", "159915"], timeout=2.0)
+
+    first = threading.Thread(target=run, args=(1,))
+    first.start()
+    assert started.wait(timeout=2)
+    second = threading.Thread(target=run, args=(2,))
+    second.start()
+    time.sleep(0.1)  # 让第二个请求进入 fetch_quotes, 复用同一个在途批次
+    release.set()
+    first.join(timeout=3)
+    second.join(timeout=3)
+
+    assert calls == [["510300", "159915"]]
+    assert set(results[1]) == {"510300", "159915"}
+    assert results[1] == results[2]
+
+
+def test_fetch_quotes_fetches_every_batch_for_full_market(monkeypatch: pytest.MonkeyPatch) -> None:
+    """全市场冷拉约 14~19 批, 队列/批次不能静默丢尾部, 否则预演池会凭空缩小。"""
+    calls: list[list[str]] = []
+
+    def fake_batch(codes: list[str]) -> dict[str, realtime.Quote]:
+        calls.append(list(codes))
+        return {code: {"price": 1.0} for code in codes}
+
+    monkeypatch.setattr(realtime, "_fetch_batch", fake_batch)
+
+    codes = [f"code{i}" for i in range(1400)]  # 14 批
+    out = realtime.fetch_quotes(codes, timeout=5.0)
+
+    assert len(calls) == 14
+    assert len(out) == 1400
+
+
+def test_fetch_quotes_circuit_breaker_stops_hammering(monkeypatch: pytest.MonkeyPatch) -> None:
+    """上游失败后熔断: 冷却期内沿用旧缓存, 不再对腾讯发起新请求。"""
+    calls: list[list[str]] = []
+
+    def boom(codes: list[str]) -> dict[str, realtime.Quote]:
+        calls.append(list(codes))
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(realtime, "_CACHE", {"510300": (0.0, {"price": 3.0})})
+    monkeypatch.setattr(realtime, "_fetch_batch", boom)
+
+    assert realtime.fetch_quotes(["510300"])["510300"]["price"] == 3.0
+    assert realtime.fetch_quotes(["510300"])["510300"]["price"] == 3.0
+    assert realtime.fetch_quotes(["510300"])["510300"]["price"] == 3.0
+    assert len(calls) == 1
+
+
+def test_fetch_quotes_returns_before_stuck_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
+    """上游线程卡住时请求线程必须按预算返回, 不能被 ThreadPoolExecutor 拖死。"""
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def stuck(codes: list[str]) -> dict[str, realtime.Quote]:
+        started.set()
+        release.wait(timeout=2)
+        finished.set()
+        return {code: {"price": 1.0} for code in codes}
+
+    monkeypatch.setattr(realtime, "_fetch_batch", stuck)
+
+    began = time.monotonic()
+    out = realtime.fetch_quotes(["510300"], timeout=0.2)
+    elapsed = time.monotonic() - began
+
+    assert elapsed < 1.0
+    assert out == {}
+    release.set()
+    assert started.wait(timeout=2)
+    assert finished.wait(timeout=2)
 
 
 def _quote(**overrides: float | str | None) -> realtime.Quote:

@@ -29,6 +29,7 @@ KLINE_FAIL_COOLDOWN_SEC = 30
 QUOTE_BATCH_SIZE = 100  # 腾讯实时行情实测可稳定返回 100+ 标的(500 亦可达), 留一半余量
 QUOTE_BATCH_WORKERS = 4  # 盘中全市场预选需拉 1400+ 标的, 分批并发把串行 12s 压到 3s 内
 QUOTE_CACHE_TTL_SEC = 5  # 15 秒轮询的短缓存: 合并并发请求, 又不至于卡住刷新节奏
+QUOTE_FAIL_COOLDOWN_SEC = 30  # 上游失败后的熔断窗口: 覆盖一轮前端轮询, 防止 SSL/限流时反复打满腾讯
 FETCH_WORKERS = 6  # 并发抓取线程数; 请求实际发送受 kline.REQUEST_INTERVAL_SEC 全局节流
 
 SHARES_RETRY = 2

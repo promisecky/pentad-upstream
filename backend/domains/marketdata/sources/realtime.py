@@ -2,20 +2,31 @@
 
 `qt.gtimg.cn/q=` 支持一次批量查询数十只标的, 返回 GBK 文本、字段以 `~` 分隔。
 这里只有二级市场成交价, **没有 IOPV/参考净值**, 前端必须标注为"现价"而不是净值。
+
 15 秒轮询用短 TTL 缓存合并并发请求; 上游异常时沿用旧缓存或返回空, 不抛错。
+冷缓存下同一批次只允许一个上游任务在途(单飞), 所有请求线程共用固定数量的守护线程;
+上游超时/SSL 失败后熔断一个冷却窗口, 期间只读旧缓存, 避免请求线程被卡死或重复打满腾讯。
 """
 
 from __future__ import annotations
 
+import queue
 import threading
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from datetime import datetime
+from functools import partial
 from typing import Union
 
-from domains.shared.config import HTTP_TIMEOUT, QUOTE_BATCH_SIZE, QUOTE_BATCH_WORKERS, QUOTE_CACHE_TTL_SEC
+from domains.shared.config import (
+    HTTP_TIMEOUT,
+    QUOTE_BATCH_SIZE,
+    QUOTE_BATCH_WORKERS,
+    QUOTE_CACHE_TTL_SEC,
+    QUOTE_FAIL_COOLDOWN_SEC,
+)
 
 QUOTE_URL = "https://qt.gtimg.cn/q={symbols}"
 TRADING_SESSIONS = (((9, 15), (11, 30)), ((13, 0), (15, 0)))  # 连续竞价(含开盘集合竞价段)
@@ -38,6 +49,73 @@ Quote = dict[str, Union[float, str, None]]
 
 _CACHE: dict[str, tuple[float, Quote]] = {}
 _lock = threading.Lock()
+
+# 单飞 + 熔断: 同一批次只允许一个上游任务, 上游失败后冷却期内不再触网。
+_INFLIGHT: dict[tuple[str, ...], Future] = {}
+_inflight_lock = threading.Lock()
+_fail_lock = threading.Lock()
+_FAIL_UNTIL = 0.0
+# 队列上限要覆盖一次全市场冷拉(约 1900 只 / 100 = 19 批), 太小会静默丢掉尾部批次。
+_TASK_QUEUE: queue.Queue = queue.Queue(maxsize=QUOTE_BATCH_WORKERS * 8)
+_workers_started = False
+
+
+def _open_circuit() -> None:
+    global _FAIL_UNTIL
+    with _fail_lock:
+        _FAIL_UNTIL = time.time() + QUOTE_FAIL_COOLDOWN_SEC
+
+
+def _circuit_open() -> bool:
+    with _fail_lock:
+        return time.time() < _FAIL_UNTIL
+
+
+def _reset_circuit() -> None:
+    global _FAIL_UNTIL
+    with _fail_lock:
+        _FAIL_UNTIL = 0.0
+
+
+def _worker() -> None:
+    """固定数量的守护线程消费抓取任务; 守护属性保证上游卡死也不阻塞进程退出。"""
+    while True:
+        key, future = _TASK_QUEUE.get()
+        try:
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(_fetch_batch(list(key)))
+            except Exception as error:  # 上游抖动: 交给调用方回退旧缓存
+                _open_circuit()
+                future.set_exception(error)
+        finally:
+            _TASK_QUEUE.task_done()
+
+
+def _start_workers() -> None:
+    global _workers_started
+    with _inflight_lock:
+        if _workers_started:
+            return
+        for index in range(QUOTE_BATCH_WORKERS):
+            threading.Thread(target=_worker, name=f"quote-fetch-{index}", daemon=True).start()
+        _workers_started = True
+
+
+def _finish(key: tuple[str, ...], future: Future) -> None:
+    """任务完成(包括调用方已超时之后): 清在途标记, 把结果写入缓存供下一轮命中。"""
+    with _inflight_lock:
+        if _INFLIGHT.get(key) is future:
+            _INFLIGHT.pop(key, None)
+    try:
+        fresh = future.result()
+    except Exception:
+        return
+    stamp = time.time()
+    with _lock:
+        for code, quote in fresh.items():
+            _CACHE[code] = (stamp, quote)
 
 
 def _market_prefix(code: str) -> str:
@@ -124,51 +202,71 @@ def _fetch_batch(codes: list[str], timeout: float | None = None) -> dict[str, Qu
 
 
 def clear_cache() -> None:
-    """手动全量拉取前清空行情缓存, 保证下一次 fetch 真正冷拉上游并测出真实耗时。"""
+    """手动全量拉取前清空行情缓存并复位熔断, 保证下一次 fetch 真正冷拉上游并测出真实耗时。"""
     with _lock:
         _CACHE.clear()
+    _reset_circuit()
 
 
 def fetch_quotes(codes: list[str], timeout: float | None = None) -> dict[str, Quote]:
     """批量取实时行情; 非法代码跳过, 上游失败回退旧缓存, 全部失败返回空字典。
 
-    timeout 供首屏接口限制等待时间, 默认沿用全局 HTTP_TIMEOUT。
+    timeout 是**调用方等待上游的总预算**(默认 HTTP_TIMEOUT), 不是 socket 超时:
+    到点立即返回已有缓存/空结果, 后台任务继续完成并回填缓存, 避免请求线程被 DNS/SSL 卡死。
     """
     wanted = list(dict.fromkeys(code for code in codes if code))
+    if not wanted:
+        return {}
+    budget = timeout if timeout is not None else HTTP_TIMEOUT
     now = time.time()
-    result: dict[str, Quote] = {}
     missing: list[str] = []
     with _lock:
         for code in wanted:
             hit = _CACHE.get(code)
-            if hit is not None and now - hit[0] < QUOTE_CACHE_TTL_SEC:
-                result[code] = hit[1]
-            else:
+            if hit is None or now - hit[0] >= QUOTE_CACHE_TTL_SEC:
                 missing.append(code)
-    batches = [missing[i : i + QUOTE_BATCH_SIZE] for i in range(0, len(missing), QUOTE_BATCH_SIZE)]
 
-    def one(batch: list[str]) -> tuple[list[str], dict[str, Quote]]:
-        try:
-            if timeout is None:
-                return batch, _fetch_batch(batch)
-            return batch, _fetch_batch(batch, timeout)
-        except Exception as e:  # 上游抖动: 保留旧缓存, 下一次轮询自愈
-            print(f"[FETCH] realtime quotes failed: {e}")
-            return batch, {}
+    if missing and not _circuit_open():
+        _start_workers()
+        futures: list[tuple[tuple[str, ...], Future]] = []
+        skipped = False
+        batches = [missing[i : i + QUOTE_BATCH_SIZE] for i in range(0, len(missing), QUOTE_BATCH_SIZE)]
+        with _inflight_lock:
+            for batch in batches:
+                key = tuple(batch)
+                future = _INFLIGHT.get(key)
+                if future is None or future.done():
+                    future = Future()
+                    # 回调必须在入队前挂好: 任务完成太快时 add_done_callback 会同步执行,
+                    # 若此时仍持有 _inflight_lock 会自锁。
+                    future.add_done_callback(partial(_finish, key))
+                    _INFLIGHT[key] = future
+                    try:
+                        _TASK_QUEUE.put_nowait((key, future))
+                    except queue.Full:
+                        _INFLIGHT.pop(key, None)
+                        skipped = True
+                        _open_circuit()
+                        continue
+                futures.append((key, future))
 
-    with ThreadPoolExecutor(max_workers=QUOTE_BATCH_WORKERS) as pool:
-        fetched = list(pool.map(one, batches))
-    stamp = time.time()
+        deadline = time.monotonic() + budget
+        failed = False
+        for _, future in futures:
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                fresh = future.result(timeout=remaining)
+            except Exception:
+                failed = True
+                continue
+            stamp = time.time()
+            with _lock:
+                for code, quote in fresh.items():
+                    _CACHE[code] = (stamp, quote)
+        if failed or skipped:
+            _open_circuit()
+        elif futures:
+            _reset_circuit()
+
     with _lock:
-        for batch, fresh in fetched:
-            for code, quote in fresh.items():
-                _CACHE[code] = (stamp, quote)
-            for code in batch:
-                if code in fresh:
-                    continue
-                stale = _CACHE.get(code)
-                if stale is not None:
-                    result[code] = stale[1]
-        for _, fresh in fetched:
-            result.update(fresh)
-    return result
+        return {code: _CACHE[code][1] for code in wanted if code in _CACHE}
