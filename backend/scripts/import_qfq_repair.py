@@ -113,6 +113,10 @@ def import_repair(source_path: str, db_path: str) -> dict[str, Any]:
     try:
         conn.execute("ATTACH DATABASE ? AS qsrc", (source_path,))
         conn.execute("BEGIN IMMEDIATE")
+        # 生产旧库本来就有 53 行 pre-2015 的 qfq 因子异常负价；只拒绝“新增”负价。
+        negative_before = conn.execute(
+            "SELECT COUNT(*) FROM etf_daily WHERE close <= 0 OR open <= 0 OR high <= 0 OR low <= 0"
+        ).fetchone()[0]
         conn.execute(
             "UPDATE etf_daily AS d SET "
             "open=COALESCE(q.open, d.open), close=COALESCE(q.close, d.close), "
@@ -142,16 +146,18 @@ def import_repair(source_path: str, db_path: str) -> dict[str, Any]:
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                     (key, meta[key], datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
                 )
-        bad = conn.execute(
+        negative_after = conn.execute(
             "SELECT COUNT(*) FROM etf_daily WHERE close <= 0 OR open <= 0 OR high <= 0 OR low <= 0"
         ).fetchone()[0]
         pending = conn.execute(
             "SELECT COUNT(*) FROM etf_adjust_event e JOIN etf_adjust_state s ON s.code=e.code "
             "WHERE e.applied_at IS NULL AND s.basis_kind='source_full_repair'"
         ).fetchone()[0]
-        if bad or pending:
+        if negative_after > negative_before or pending:
             conn.rollback()
-            raise RuntimeError(f"verification failed: negative={bad} pending_events={pending}")
+            raise RuntimeError(
+                f"verification failed: negative {negative_before}->{negative_after} pending_events={pending}"
+            )
         conn.commit()
         read_model.bump_read_models(conn)
         return {
@@ -161,6 +167,8 @@ def import_repair(source_path: str, db_path: str) -> dict[str, Any]:
             "states": conn.execute("SELECT COUNT(*) FROM etf_adjust_state").fetchone()[0],
             "qfq_revision": meta.get("qfq_revision"),
             "rebuild_since": meta.get("adjust_rebuild_since"),
+            "negative_before": negative_before,
+            "negative_after": negative_after,
         }
     except Exception:
         conn.rollback()
