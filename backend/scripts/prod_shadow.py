@@ -133,8 +133,8 @@ from domains.macro import snapshot as macro_snapshot
 
 conn = get_conn()
 print("macro", macro_facts.rebuild_macro(conn), flush=True)
-{daily}
 print("core", core_backfill.rebuild(conn, full=True), flush=True)
+{daily}
 print("sync", strategy_sync.sync_all(conn), flush=True)
 print("breadth", macro_snapshot.materialize_latest(conn, force=True), flush=True)
 """
