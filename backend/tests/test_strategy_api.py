@@ -504,6 +504,10 @@ def test_node_day_today_holdings_are_intraday_positions(monkeypatch: pytest.Monk
             "INSERT INTO trade_calendar (date) VALUES (?)",
             [("2026-12-09",), ("2026-12-10",)],
         )
+    strategy_store.replace_state(
+        conn,
+        [{"strategy_id": "core", "date": "2026-12-10", "state": "normal", "node_date": "2026-12-10"}],
+    )
     strategy_store.replace_state_daily(
         conn,
         "core",
@@ -579,6 +583,7 @@ def test_node_day_today_holdings_are_intraday_positions(monkeypatch: pytest.Monk
     )
 
     same_day = today_router._strategy_today(conn, StrategyId.CORE, "2026-12-10", today="2026-12-10")  # noqa: SLF001
+    assert same_day["latest_node"] == "2026-12-10"
     assert [row["code"] for row in same_day["holdings"]] == ["510300", "512800"]
     assert [row["code"] for row in same_day["today_holdings"]] == ["510300", "510500"]
     assert same_day["today_day_return"] == pytest.approx(0.0)  # 0.5*+10% + 0.5*-10%

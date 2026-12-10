@@ -340,6 +340,7 @@ def _strategy_today(
     `today_holdings` = 该交易日盘中持仓（收盘调仓前），让“今日”收益和
     贡献与当天真正持有的标的对齐，收盘后的新目标只在操作卡里展示。
     """
+    latest_state = strategy_store.latest_state(conn, sid.value, "9999-12-31")
     daily_state = strategy_store.latest_state_daily(conn, sid.value, "9999-12-31")
     start_rows: list[dict[str, Any]] | None = None
     if daily_state is not None:
@@ -353,15 +354,18 @@ def _strategy_today(
         if want_day:
             start_rows = strategy_store.positions_start_on(conn, sid.value, daily_state["date"])
     else:
-        latest = strategy_store.latest_state(conn, sid.value, "9999-12-31")
-        if latest is None:
+        if latest_state is None:
             raise HTTPException(status_code=404, detail=f"{sid.value} 尚无策略状态")
-        state = latest
+        state = latest_state
         holdings = strategy_store.holdings(conn, sid.value, state["date"])
+    # 收盘后持仓是“下一交易日目标”，节点口径要用最新策略节点（如 12-10），
+    # 不能拿当日仍在生效的旧节点（12-03）算 node_rank/防御指标。
+    target_state = latest_state or state
+    latest_node = target_state.get("node_date") or target_state.get("decision_date")
     segment_start = state.get("decision_date") or state.get("node_date") or state["date"]
     effective_as_of = as_of or state["date"]
     enriched = _with_returns(
-        conn, effective_as_of, segment_start, _state_holdings(conn, sid, state, holdings)
+        conn, effective_as_of, segment_start, _state_holdings(conn, sid, target_state, holdings)
     )
     nav = strategy_store.nav(conn, sid.value)
     latest_nav = nav[-1] if nav else None
@@ -369,6 +373,7 @@ def _strategy_today(
         "strategy_id": sid.value,
         "as_of": effective_as_of,
         "state": state,
+        "latest_node": latest_node,
         "holdings": enriched,
         "segment_start": segment_start,
         "segment_days": _segment_days(conn, segment_start, effective_as_of),

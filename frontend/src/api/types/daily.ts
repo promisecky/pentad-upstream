@@ -495,6 +495,8 @@ export interface StrategyEntityToday {
   /** true=收益按当日现价估算；官方净值和 as_of 仍截至最后收盘。 */
   live?: boolean;
   state: StrategyEntityState;
+  /** 最新策略节点（收盘后目标的口径）；state.node_date 是当日仍在生效的旧节点。 */
+  latest_node?: string | null;
   plan?: StrategyPlan | null;
   /** 收盘后账本持仓（下一交易日的目标）；排名卡/操作卡用。 */
   holdings: StrategyTodayHolding[];

@@ -310,7 +310,7 @@ export default function TodayPanel() {
   const defenseEntry = new Map((data.strategies.defense.holdings ?? []).map((holding) => [holding.code, holding.entry_date]));
   const nodeDate = liveOn
     ? (liveRanking.data?.last_node ?? live.data?.last_node ?? data.latest_node)
-    : (coreNode.data?.signal_date ?? data.latest_node);
+    : (data.strategies.core.latest_node ?? coreNode.data?.signal_date ?? data.latest_node);
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -380,6 +380,8 @@ export default function TodayPanel() {
             loading={defense.isLoading}
             error={defense.error}
             nodeDate={
+              data.strategies.defense.latest_node ??
+              data.strategies.defense.plan?.node_date ??
               data.strategies.defense.state.decision_date ??
               data.strategies.defense.state.node_date ??
               data.strategies.defense.state.date
