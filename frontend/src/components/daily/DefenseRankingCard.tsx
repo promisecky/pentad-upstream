@@ -118,6 +118,7 @@ export default function DefenseRankingCard({
   nodeDate,
   nextNode,
   entryDateByCode,
+  heldLabel,
 }: {
   data?: DefenseBasket;
   quotes?: Record<string, RealtimeQuote>;
@@ -128,6 +129,7 @@ export default function DefenseRankingCard({
   nodeDate?: string | null;
   nextNode?: string | null;
   entryDateByCode: Map<string, string | null>;
+  heldLabel?: string;
 }) {
   const ranking = data?.ranking ?? [];
   const currentEquity = (currentHoldings ?? []).filter((row) => row.code !== '511010');
@@ -298,6 +300,7 @@ export default function DefenseRankingCard({
       renderStatus={renderStatus}
       extraColumns={extraColumns}
       held={currentState === 'defense' ? heldChips : []}
+      heldLabel={heldLabel}
       heldEmpty={currentState === 'cash' ? '当前空仓' : '当前正常，未持有防御篮子'}
       preview={preview}
       loading={loading}

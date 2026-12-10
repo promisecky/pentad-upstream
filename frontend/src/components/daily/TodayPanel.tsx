@@ -354,6 +354,7 @@ export default function TodayPanel() {
                 ? (corePreview ?? { buy: [], sell: [], note: '排名快照加载中' })
                 : screen.data?.preview
             }
+            heldLabel={data.preopen ? '换仓后持仓' : '当前持仓'}
             loading={liveOn ? liveRanking.isLoading : screen.isLoading}
             error={liveOn ? liveRanking.error : screen.error}
             entryDateByCode={coreEntry}
@@ -388,6 +389,7 @@ export default function TodayPanel() {
             }
             nextNode={data.next_node}
             entryDateByCode={defenseEntry}
+            heldLabel={data.preopen ? '换仓后持仓' : '当前持仓'}
           />
         </Col>
       </Row>

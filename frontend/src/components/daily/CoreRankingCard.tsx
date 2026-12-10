@@ -66,6 +66,7 @@ export default function CoreRankingCard({
   entryDateByCode,
   progress,
   preview,
+  heldLabel,
 }: {
   rows: CoreRankRow[];
   held: CoreHeldRank[];
@@ -82,6 +83,7 @@ export default function CoreRankingCard({
   progress?: ReactNode;
   /** 后端算好的下一节点预估；缺省时才退回本地按排名推导（兼容旧缓存）。 */
   preview?: RankingPreview;
+  heldLabel?: string;
 }) {
   const sortedHeld = [...held].sort((a, b) => (a.todayRank ?? 9999) - (b.todayRank ?? 9999));
   const heldCodes = new Set(held.map((row) => row.code));
@@ -146,6 +148,7 @@ export default function CoreRankingCard({
       renderStatus={(row) => statusTag(row)}
       extraColumns={extraColumns}
       held={heldChips}
+      heldLabel={heldLabel}
       heldEmpty="当前空仓"
       preview={effectivePreview}
       loading={loading}

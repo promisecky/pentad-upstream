@@ -326,7 +326,7 @@ export default function TodayHoldingsCard({
   return (
     <Card
       size="small"
-      title={previousSession ? `${overview.as_of} 收盘持仓` : '今日持仓'}
+      title={previousSession ? `${overview.as_of} 收盘持仓（换仓前）` : '今日持仓'}
       extra={
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           收益截至 {overview.as_of} · {overview.is_trading ? '盘中估算' : '收盘'}

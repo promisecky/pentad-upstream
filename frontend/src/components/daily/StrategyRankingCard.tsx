@@ -51,6 +51,7 @@ interface Props<T extends RankingRowBase> {
   renderStatus: (row: T) => ReactNode;
   extraColumns?: ColumnsType<T>;
   held: RankingHeldChip[];
+  heldLabel?: string;
   heldEmpty: ReactNode;
   preview: RankingPreview;
   loading?: boolean;
@@ -180,6 +181,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
   renderStatus,
   extraColumns = [],
   held,
+  heldLabel = '当前持仓',
   heldEmpty,
   preview,
   loading = false,
@@ -327,7 +329,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
           marginBottom: 8,
         }}
       >
-        <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: '22px' }}>当前持仓</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: '22px' }}>{heldLabel}</Typography.Text>
         <HeldChips items={held} empty={heldEmpty} onSearch={handleSearch} />
       </div>
 

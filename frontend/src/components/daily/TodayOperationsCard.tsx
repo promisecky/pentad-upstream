@@ -55,7 +55,14 @@ function PlanSummary({ plan, live = false }: { plan: StrategyPlan; live?: boolea
   const sells = plan.sell;
   const trims = plan.trim ?? [];
   const noMoves = buys.length === 0 && sells.length === 0 && trims.length === 0;
-  const nextBasket = [...plan.hold, ...trims, ...plan.buy];
+  const nextBasket = [
+    ...plan.hold.map((item) => ({ item, change: '持有' })),
+    ...trims.map((item) => ({
+      item,
+      change: item.prev_weight != null ? `减仓自 ${planWeightText(item.prev_weight)}` : '减仓',
+    })),
+    ...plan.buy.map((item) => ({ item, change: '新买入' })),
+  ];
   return (
     <Space direction="vertical" size={2} style={{ width: '100%', marginTop: 4 }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -74,14 +81,25 @@ function PlanSummary({ plan, live = false }: { plan: StrategyPlan; live?: boolea
         <PlanMoveRow key={`buy-${item.code}`} item={item} action="buy" />
       ))}
       {nextBasket.length > 0 && (
-        <Typography.Text type="secondary" style={{ fontSize: 11, lineHeight: 1.8 }}>
-          换仓后{plan.effective_date ? `（${plan.effective_date} 开盘生效）` : '（下一交易日开盘生效）'}：
-          {nextBasket.map((item) => (
-            <Tag key={`next-${item.code}`} style={{ marginInlineStart: 4 }}>
-              {item.code} {item.weight != null ? planWeightText(item.weight) : ''}
-            </Tag>
+        <div style={{ marginTop: 2 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            换仓后持仓（{plan.effective_date ? `${plan.effective_date} 开盘生效` : '下一交易日开盘生效'}）：
+          </Typography.Text>
+          {nextBasket.map(({ item, change }) => (
+            <div
+              key={`next-${item.code}`}
+              style={{ display: 'flex', gap: 6, fontSize: 11, lineHeight: '20px', flexWrap: 'wrap' }}
+            >
+              <span>
+                {item.code} {item.name ?? ''}
+              </span>
+              <span style={{ color: 'var(--pentad-muted)' }}>
+                {item.weight != null ? planWeightText(item.weight) : ''}
+              </span>
+              <span style={{ color: 'var(--pentad-muted)' }}>{change}</span>
+            </div>
           ))}
-        </Typography.Text>
+        </div>
       )}
     </Space>
   );
