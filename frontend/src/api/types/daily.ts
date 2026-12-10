@@ -478,6 +478,8 @@ export interface StrategyPlan {
   hold: StrategyPlanItem[];
   buy: StrategyPlanItem[];
   sell: StrategyPlanItem[];
+  /** 保留但调整权重（防御反波动权重常见），不是新买入/清仓。 */
+  trim?: StrategyPlanItem[];
 }
 
 export interface StrategyTodayHolding extends StrategyEntityHolding {

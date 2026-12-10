@@ -19,17 +19,25 @@ function planWeightText(weight: number | null | undefined): string {
   return fmtPct(weight, weight != null && weight < 0.2 ? 1 : 0);
 }
 
-function PlanMoveRow({ item, action }: { item: StrategyPlanItem; action: 'buy' | 'sell' }) {
+function PlanMoveRow({ item, action }: { item: StrategyPlanItem; action: 'buy' | 'sell' | 'trim' }) {
   const weight = item.weight ?? item.prev_weight;
+  const label = action === 'buy' ? '买入' : action === 'sell' ? '卖出' : '减仓';
+  const color = action === 'buy' ? 'red' : action === 'sell' ? 'green' : 'orange';
+  const weightText =
+    action === 'trim' && item.prev_weight != null && item.target_weight != null
+      ? `${planWeightText(item.prev_weight)}→${planWeightText(item.target_weight)}`
+      : weight != null
+        ? planWeightText(weight)
+        : null;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, lineHeight: '20px', flexWrap: 'wrap' }}>
-      <Tag color={action === 'buy' ? 'red' : 'green'} style={{ marginInlineEnd: 0 }}>
-        {action === 'buy' ? '买入' : '卖出'}
+      <Tag color={color} style={{ marginInlineEnd: 0 }}>
+        {label}
       </Tag>
       <span>
         {item.code} {item.name ?? ''}
       </span>
-      {weight != null && <span style={{ color: 'var(--pentad-muted)' }}>{planWeightText(weight)}</span>}
+      {weightText != null && <span style={{ color: 'var(--pentad-muted)' }}>{weightText}</span>}
       {item.day_return != null && (
         <Tooltip title="换仓日该标的自身的涨跌，不是策略持有收益">
           <span style={{ color: returnColor(item.day_return) }}>{fmtSignedPct(item.day_return)}</span>
@@ -45,17 +53,22 @@ function PlanMoveRow({ item, action }: { item: StrategyPlanItem; action: 'buy' |
 function PlanSummary({ plan, live = false }: { plan: StrategyPlan; live?: boolean }) {
   const buys = plan.buy;
   const sells = plan.sell;
-  const noMoves = buys.length === 0 && sells.length === 0;
-  const nextBasket = [...plan.hold, ...plan.buy];
+  const trims = plan.trim ?? [];
+  const noMoves = buys.length === 0 && sells.length === 0 && trims.length === 0;
+  const nextBasket = [...plan.hold, ...trims, ...plan.buy];
   return (
     <Space direction="vertical" size={2} style={{ width: '100%', marginTop: 4 }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {live ? '盘中计划' : '节点动作'}
-        {live ? '（收盘确认）' : ''}：买 {buys.length} · 卖 {sells.length} · 持有 {plan.hold.length}
+        {live ? '（收盘确认）' : ''}：买 {buys.length} · 卖 {sells.length}
+        {trims.length > 0 ? ` · 减仓 ${trims.length}` : ''} · 持有 {plan.hold.length}
         {noMoves ? ' · 无买卖' : ''}
       </Typography.Text>
       {sells.map((item) => (
         <PlanMoveRow key={`sell-${item.code}`} item={item} action="sell" />
+      ))}
+      {trims.map((item) => (
+        <PlanMoveRow key={`trim-${item.code}`} item={item} action="trim" />
       ))}
       {buys.map((item) => (
         <PlanMoveRow key={`buy-${item.code}`} item={item} action="buy" />

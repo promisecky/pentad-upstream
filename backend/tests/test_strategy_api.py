@@ -599,6 +599,80 @@ def test_node_day_today_holdings_are_intraday_positions(monkeypatch: pytest.Monk
     assert [row["code"] for row in preopen["today_holdings"]] == ["510300", "510500"]
 
 
+def test_strategy_plan_separates_trim_from_hold() -> None:
+    """防御反波动权重只降一点时，ledger 是 sell、node 表却写 hold；计划必须显示减仓。"""
+    from domains.entities import StrategyId
+
+    conn = get_conn()
+    with conn:
+        conn.executemany(
+            "INSERT INTO etfs (code, name, fund_type) VALUES (?, ?, '指数型-股票')",
+            [("510300", "A"), ("510500", "B")],
+        )
+        conn.executemany(
+            "INSERT INTO etf_daily (date, code, close) VALUES (?, ?, ?)",
+            [
+                ("2026-12-09", "510300", 1.0),
+                ("2026-12-09", "510500", 1.0),
+                ("2026-12-10", "510300", 1.05),
+                ("2026-12-10", "510500", 1.0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO trade_calendar (date) VALUES (?)",
+            [("2026-12-10",), ("2026-12-11",)],
+        )
+    strategy_store.replace_trades(
+        conn,
+        "defense",
+        "2026-12-10",
+        [
+            {"trade_date": "2026-12-10", "code": "510300", "action": "hold", "weight": 0.137301, "price": 1.05},
+            {"trade_date": "2026-12-10", "code": "510500", "action": "sell", "weight": None, "price": 1.0},
+        ],
+    )
+    strategy_store.replace_trade_ledger(
+        conn,
+        "defense",
+        [
+            {
+                "trade_date": "2026-12-10",
+                "signal_date": "2026-12-10",
+                "code": "510300",
+                "action": "sell",
+                "prev_weight": 0.145982,
+                "target_weight": 0.137301,
+                "delta_weight": -0.008681,
+                "price": 1.05,
+                "timing": "close",
+            },
+            {
+                "trade_date": "2026-12-10",
+                "signal_date": "2026-12-10",
+                "code": "510500",
+                "action": "sell",
+                "prev_weight": 0.116665,
+                "target_weight": 0.0,
+                "delta_weight": -0.116665,
+                "price": 1.0,
+                "timing": "close",
+            },
+        ],
+    )
+
+    plan = today_router._strategy_plan(  # noqa: SLF001
+        conn, StrategyId.DEFENSE, "2026-12-10", {"state": {"node_date": "2026-12-03"}}
+    )
+    assert plan is not None
+    assert plan["hold"] == []
+    assert [row["code"] for row in plan["sell"]] == ["510500"]
+    assert [row["code"] for row in plan["trim"]] == ["510300"]
+    assert plan["trim"][0]["prev_weight"] == pytest.approx(0.145982)
+    assert plan["trim"][0]["target_weight"] == pytest.approx(0.137301)
+    assert plan["trim"][0]["day_return"] == pytest.approx(0.05)
+    assert plan["effective_date"] == "2026-12-11"
+
+
 def test_overview_uses_ledger_date_when_bars_run_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
     """K 线先落库、账本未结算时，官方 as_of 必须停在账本日，涨跌只用现价估算。"""
     _seed_ledger(

@@ -83,7 +83,7 @@ function HoldingRow({
             {holding.name ?? '—'}
           </Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            {fmtPct(holding.weight, 0)}
+            {fmtPct(holding.weight, 1)}
           </Typography.Text>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 2, fontSize: 11, color: 'var(--pentad-muted)' }}>
@@ -120,7 +120,7 @@ function HoldingRow({
         </Tooltip>
       </div>
       <Typography.Text type="secondary" style={{ textAlign: 'right', fontSize: 11 }}>
-        {fmtPct(holding.weight, 0)}
+        {fmtPct(holding.weight, 1)}
       </Typography.Text>
       <span style={{ textAlign: 'right', fontSize: 12, color: returnColor(holding.day_return) }}>
         {fmtSignedPct(holding.day_return)}

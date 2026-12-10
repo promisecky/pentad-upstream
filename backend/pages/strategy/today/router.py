@@ -83,38 +83,58 @@ def _strategy_plan(
     rows = strategy_store.trades(conn, sid.value, latest_node, latest_node)
     if not rows:
         return None
-    names = _names(conn, sorted({str(row["code"]) for row in rows}))
-    ledger = {
-        (str(row["code"]), str(row["action"])): dict(row)
+    ledger_rows = [
+        dict(row)
         for row in conn.execute(
-            "SELECT code, action, prev_weight, target_weight FROM strategy_trade_ledger "
-            "WHERE strategy_id=? AND signal_date=?",
+            "SELECT code, action, prev_weight, target_weight, delta_weight, price "
+            "FROM strategy_trade_ledger WHERE strategy_id=? AND signal_date=?",
             (sid.value, latest_node),
         )
-    }
+    ]
+    node_by_code = {str(row["code"]): row for row in rows}
+    codes = sorted(set(node_by_code) | {str(row["code"]) for row in ledger_rows})
+    names = _names(conn, codes)
     trade_date = max((str(row.get("trade_date") or latest_node) for row in rows), default=latest_node)
     prev_date = conn.execute("SELECT MAX(date) FROM etf_daily WHERE date < ?", (trade_date,)).fetchone()[0]
-    groups: dict[str, list[dict[str, Any]]] = {"hold": [], "buy": [], "sell": []}
-    for row in rows:
-        action = str(row.get("action") or "")
-        if action not in groups:
-            continue
-        code = str(row["code"])
+    groups: dict[str, list[dict[str, Any]]] = {"hold": [], "buy": [], "sell": [], "trim": []}
+
+    def plan_item(code: str, action: str, weight: Any, change: dict[str, Any] | None) -> dict[str, Any]:
         close = _price(conn, code, trade_date)
         prev_close = _price(conn, code, prev_date) if prev_date else None
-        change = ledger.get((code, action), {})
-        groups[action].append(
-            {
-                "code": code,
-                "name": names.get(code),
-                "weight": row.get("weight"),
-                "prev_weight": change.get("prev_weight"),
-                "target_weight": change.get("target_weight"),
-                "price": row.get("price"),
-                # 换仓日该标的自身的涨跌，不是策略持有收益；给投资人看“换的是什么、当天怎么走”。
-                "day_return": round(close / prev_close - 1, 6) if close and prev_close else None,
-            }
-        )
+        node_row = node_by_code.get(code, {})
+        return {
+            "code": code,
+            "name": names.get(code),
+            "weight": weight,
+            "prev_weight": (change or {}).get("prev_weight"),
+            "target_weight": (change or {}).get("target_weight"),
+            "price": (change or {}).get("price") or node_row.get("price"),
+            # 换仓日该标的自身的涨跌，不是策略持有收益；给投资人看“换的是什么、当天怎么走”。
+            "day_return": round(close / prev_close - 1, 6) if close and prev_close else None,
+        }
+
+    if ledger_rows:
+        traded = {str(row["code"]) for row in ledger_rows}
+        for row in ledger_rows:
+            code = str(row["code"])
+            action = str(row["action"])
+            target = float(row["target_weight"] or 0.0)
+            if action == "buy":
+                groups["buy"].append(plan_item(code, "buy", target, row))
+            elif target <= 1e-9:
+                groups["sell"].append(plan_item(code, "sell", None, row))
+            else:
+                # 保留但降低权重：防御反波动权重调整会出现“持有但减仓”，不能被藏成 hold。
+                groups["trim"].append(plan_item(code, "trim", target, row))
+        for row in rows:
+            code = str(row["code"])
+            if str(row.get("action")) == "hold" and code not in traded:
+                groups["hold"].append(plan_item(code, "hold", row.get("weight"), None))
+    else:
+        for row in rows:
+            action = str(row.get("action") or "")
+            if action in groups:
+                groups[action].append(plan_item(str(row["code"]), action, row.get("weight"), None))
     state = strategy.get("state") or {}
     state_node = state.get("node_date") or state.get("decision_date")
     calendar = features.trading_days(conn)
@@ -131,6 +151,7 @@ def _strategy_plan(
         "hold": groups["hold"],
         "buy": groups["buy"],
         "sell": groups["sell"],
+        "trim": groups["trim"],
     }
 
 def _live_quotes(
