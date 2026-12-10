@@ -388,6 +388,7 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
     baseline_sorted = sorted(c["candidates"], key=lambda r: -r["baseline_score"])
     top_rows = c["scored"][:TODAY_TOP_N]
     top_closes = context.node_closes(conn, c["last_node"], [r["code"] for r in top_rows])
+    prev_ranks, _ = _previous_pool(conn, day)
     held = _held_with_rank(c)
     actions = _live_actions(c, day, held)
     payload = {
@@ -417,6 +418,7 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
                 "name": r["name"],
                 "score": r["core_score"],
                 "node_close": top_closes.get(r["code"]),
+                "prev_rank": prev_ranks.get(r["code"]),
             }
             for r in top_rows
         ],
@@ -434,40 +436,29 @@ def build_picks(conn: sqlite3.Connection, day: str, force: bool = False) -> dict
 
 
 def _attach_node_marks(conn: sqlite3.Connection, built: list[dict[str, Any]], node: str | None) -> None:
-    """给全量实时排名补最近节点的收盘价与排名，供「节点涨跌 / 排名变化」使用。"""
+    """给全量实时排名补最近节点的收盘价，供「节点涨跌」使用。"""
     if not node:
         return
     closes = context.node_closes(conn, node, [str(row["code"]) for row in built])
-    ranks: dict[str, int] = {}
-    # 节点全量排名优先读筛选快照；快照存在时 build_cached 命中很快。
-    # 只有快照缺失/损坏时才退回 fitted_core_pick 的 top20+持仓（部分行会是 —）。
+    for row in built:
+        row["node_close"] = closes.get(str(row["code"]))
+
+
+def _previous_pool(conn: sqlite3.Connection, day: str) -> tuple[dict[str, int], bool]:
     try:
         from pages.strategy.today.screen import cache as screen_cache
-        from pages.strategy.today.screen import store as screen_store
 
-        screen_store.ensure_schema(conn)
-        if screen_store.get(conn, node) is not None:
-            screen = screen_cache.build_cached(conn, node)
-            ranks = {
-                str(row["code"]): int(row["attack_rank"])
-                for row in screen.get("rows", [])
-                if row.get("attack_rank") is not None
-            }
-    except Exception:  # noqa: BLE001 - 快照只影响展示，失败退回节点 pick
-        ranks = {}
-    if not ranks:
-        ranks = {
-            str(row["code"]): int(row["core_rank"])
-            for row in conn.execute(
-                "SELECT code, core_rank FROM fitted_core_pick WHERE signal_date=?",
-                (node,),
-            )
-            if row["core_rank"] is not None
-        }
+        return screen_cache.previous_pool(conn, day)
+    except Exception:  # noqa: BLE001 - 排名对比只影响展示
+        return {}, False
+
+
+def _attach_prev_ranks(conn: sqlite3.Connection, built: list[dict[str, Any]], day: str) -> bool:
+    """昨日收盘排名 → 今日排名；返回昨日快照是否可用。"""
+    ranks, available = _previous_pool(conn, day)
     for row in built:
-        code = str(row["code"])
-        row["node_close"] = closes.get(code)
-        row["node_rank"] = ranks.get(code)
+        row["prev_rank"] = ranks.get(str(row["code"]))
+    return available
 
 
 def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> dict[str, Any]:
@@ -486,9 +477,9 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
     built = rows.build_rows(
         c["meta"], c["daily_all"], c["rows"], c["candidates"], c["scored"], set(c["held_codes"]), c["quotes"], day
     )
-    # 全量排名也要带节点基准：前端「节点涨跌 / 排名变化」对所有标的都可用，
-    # 不只对当前持仓可用（未持有 = 若节点买入至今）。
+    # 全量排名带节点收盘价（节点涨跌）和昨日排名（昨日 → 今日），不只对持仓行。
     _attach_node_marks(conn, built, c["last_node"])
+    prev_available = _attach_prev_ranks(conn, built, day)
     held = _held_with_rank(c)
     payload = {
         "live": True,
@@ -509,6 +500,7 @@ def build_ranking(conn: sqlite3.Connection, day: str, force: bool = False) -> di
         "last_node": c["last_node"],
         "hold_top": core.HOLD_TOP,
         "buffer_rank": core.HOLD_BUFFER_RANK,
+        "prev_rank_available": prev_available,
     }
     return _store(_ranking_cache, day, payload, RANKING_TTL_SEC)
 

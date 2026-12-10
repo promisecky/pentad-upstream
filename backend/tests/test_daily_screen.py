@@ -11,7 +11,7 @@ from domains.scoring import features
 from domains.scoring.core import store as core_store
 from domains.shared.db import get_conn
 from legacy.daily_review import store
-from pages.strategy.today.screen import rank
+from pages.strategy.today.screen import cache, rank
 from pipelines.build import daily_records as build
 
 
@@ -278,3 +278,38 @@ def test_core_median_keeps_small_early_market_pool() -> None:
 
     assert {row["code"] for row in picked} == {"A", "B", "C"}
     assert [row["code"] for row in rows if features.is_candidate(row)] == []
+
+
+def test_prev_rank_compares_previous_trading_day() -> None:
+    """排名变化 = 前一交易日排名 → 当日排名，不是买入节点排名。"""
+    conn = get_conn()
+    days = _seed(conn)
+    prev_screen = cache.build_cached(conn, days[-2])
+    prev_ranks = {
+        row["code"]: row["attack_rank"]
+        for row in prev_screen["rows"]
+        if row["attack_rank"] is not None
+    }
+
+    data = cache.build_cached(conn, days[-1])
+
+    assert data["prev_rank_available"] is True
+    ranked = [row for row in data["rows"] if row["attack_rank"] is not None]
+    assert ranked
+    assert {row["code"]: row["prev_rank"] for row in ranked} == {
+        code: prev_ranks.get(code) for code in (row["code"] for row in ranked)
+    }
+    assert any(row["prev_rank"] is not None for row in ranked)
+
+
+def test_prev_rank_missing_snapshot_is_none() -> None:
+    """前一交易日没有落盘快照时返回 None，不在读路径里触发一次全量计算。"""
+    conn = get_conn()
+    days = _seed(conn)
+
+    data = rank.build(conn, days[-1])
+
+    assert data["prev_rank_available"] is False
+    ranked = [row for row in data["rows"] if row["attack_rank"] is not None]
+    assert ranked
+    assert all(row["prev_rank"] is None for row in ranked)

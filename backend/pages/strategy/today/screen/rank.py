@@ -32,7 +32,7 @@ from domains.scoring.reasons.ranking import reason_text
 CACHE_TTL_SEC = 120  # 单日筛选结果含全量行, 重算后才可能变化
 CACHE_SLOTS = 3  # 单份全量约 3MB; 只留最近几天, 换日期来回切不必重算
 
-PAYLOAD_VERSION = 14  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
+PAYLOAD_VERSION = 18  # 行结构变更时递增: 旧落盘快照缺字段/含废弃 reason, 自动失效重算
 
 FUNNEL_STAGES: tuple[tuple[str, str, str], ...] = (
     ("etfs", "在册 ETF", "etfs 清单全部标的（含 QDII/债券/货币等）"),
@@ -255,6 +255,24 @@ def _next_preview(
     return {"buy": buy, "sell": sell, "note": note}
 
 
+def _previous_pool(
+    conn: sqlite3.Connection,
+    signal: str,
+    min_aum: float,
+) -> tuple[dict[str, int], bool]:
+    """前一交易日的全量进攻排名 + 快照是否存在。
+
+    直接读上一交易日的落盘筛选快照（不校验 payload_version，只取 attack_rank）；
+    快照缺失时返回 ({}, False)，对应行显示 —，不在这里触发一次新的全量计算。
+    """
+    try:
+        from pages.strategy.today.screen import cache as screen_cache
+
+        return screen_cache.previous_pool(conn, signal, min_aum)
+    except Exception:  # noqa: BLE001 - 排名对比只影响展示
+        return {}, False
+
+
 def build(
     conn: sqlite3.Connection,
     signal: str,
@@ -314,6 +332,9 @@ def build(
         stage = _stage_key(m, bars, row, code, signal, scored_codes, held_codes, aum_codes)
         rows.append(_row(code, m, bars, row, stage, ranks.get(code), attack.get(code), node_closes.get(code)))
     rows.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0, r["code"]))
+    prev_ranks, prev_available = _previous_pool(conn, signal, min_aum)
+    for row in rows:
+        row["prev_rank"] = prev_ranks.get(str(row["code"]))
 
     data = {
         "payload_version": PAYLOAD_VERSION,
@@ -332,6 +353,7 @@ def build(
         "baseline_codes": [r["code"] for r in baseline_rows[:BASELINE_TOP]],
         "scored": len(candidates),
         "preview": preview,
+        "prev_rank_available": prev_available,
         "rows": rows,
     }
     return _store(key, data)

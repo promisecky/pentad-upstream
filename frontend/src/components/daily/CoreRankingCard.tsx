@@ -67,6 +67,7 @@ export default function CoreRankingCard({
   progress,
   preview,
   heldLabel,
+  prevRankAvailable,
 }: {
   rows: CoreRankRow[];
   held: CoreHeldRank[];
@@ -84,6 +85,7 @@ export default function CoreRankingCard({
   /** 后端算好的下一节点预估；缺省时才退回本地按排名推导（兼容旧缓存）。 */
   preview?: RankingPreview;
   heldLabel?: string;
+  prevRankAvailable?: boolean;
 }) {
   const sortedHeld = [...held].sort((a, b) => (a.todayRank ?? 9999) - (b.todayRank ?? 9999));
   const heldCodes = new Set(held.map((row) => row.code));
@@ -151,6 +153,7 @@ export default function CoreRankingCard({
       heldLabel={heldLabel}
       heldEmpty="当前空仓"
       preview={effectivePreview}
+      prevRankAvailable={prevRankAvailable}
       loading={loading}
       error={error}
       errorTitle="进攻策略排名加载失败"
@@ -167,7 +170,7 @@ export default function CoreRankingCard({
           />
         </Space>
       )}
-      footer={`前 ${holdTop} 名是新买入区；已持有排名 ≤ ${bufferRank} 继续持有，跌出 ${bufferRank} 下次节点卖出。排名变化只对当前持仓显示。${
+      footer={`前 ${holdTop} 名是新买入区；已持有排名 ≤ ${bufferRank} 继续持有，跌出 ${bufferRank} 下次节点卖出。排名变化 = 前一交易日 → 今日（按交易日，不是买入节点）；昨日未入池显示「昨未入池」。${
         rebalance == null ? '' : rebalance ? '今日为换仓节点。' : '今日非换仓日。'
       }`}
     />

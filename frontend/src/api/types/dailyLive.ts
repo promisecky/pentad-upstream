@@ -23,6 +23,8 @@ export interface TodayTopPick {
   score: number;
   /** 换仓节点日收盘价: 与持仓共用同一基准, 看本轮周期内 TOP 名的涨跌。 */
   node_close?: number | null;
+  /** 前一交易日收盘排名；排名变化 = 昨日 → 今日。 */
+  prev_rank?: number | null;
 }
 
 /** 盘中核心调仓预估：mode=rebalance 表示今天是节点，收盘后以正式节点为准。 */
@@ -104,6 +106,8 @@ export interface DailyLiveRanking {
   last_node?: string | null;
   hold_top?: number;
   buffer_rank?: number;
+  /** 昨日排名快照是否可用；true 时 prev_rank 为空表示昨日未入池。 */
+  prev_rank_available?: boolean;
   rows: DailyScreenRow[];
 }
 

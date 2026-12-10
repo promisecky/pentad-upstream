@@ -119,6 +119,7 @@ export default function DefenseRankingCard({
   nextNode,
   entryDateByCode,
   heldLabel,
+  prevRankAvailable,
 }: {
   data?: DefenseBasket;
   quotes?: Record<string, RealtimeQuote>;
@@ -130,6 +131,7 @@ export default function DefenseRankingCard({
   nextNode?: string | null;
   entryDateByCode: Map<string, string | null>;
   heldLabel?: string;
+  prevRankAvailable?: boolean;
 }) {
   const ranking = data?.ranking ?? [];
   const currentEquity = (currentHoldings ?? []).filter((row) => row.code !== '511010');
@@ -142,6 +144,10 @@ export default function DefenseRankingCard({
 
   const defenseActive = currentState === 'defense';
   const selectedCodes = new Set(ranking.filter((row) => row.selected).map((row) => row.code));
+  const selectedLabel = ranking
+    .filter((row) => row.selected)
+    .map((row) => `${row.code}${row.name ? ` ${shortName(row.name, 6)}` : ''}`)
+    .join('、');
   const currentCodes = new Set(currentEquity.map((row) => row.code));
   const previewIn = ranking.filter((row) => row.selected && !currentCodes.has(row.code));
   const previewOut = currentEquity.filter((row) => !selectedCodes.has(row.code));
@@ -156,7 +162,7 @@ export default function DefenseRankingCard({
       score: candidate.score,
       pct,
       status: candidate.selected ? 'selected' : 'candidate',
-      nodeRank: defenseActive && holding ? (holding.node_rank ?? null) : null,
+      prevRank: defenseActive ? (candidate.prev_rank ?? null) : null,
       currentRank: candidate.rank,
       isHeld: Boolean(holding),
       theme: candidate.theme,
@@ -178,7 +184,7 @@ export default function DefenseRankingCard({
       score: holding.score ?? null,
       pct: quotes?.[holding.code]?.pct ?? holding.day_return ?? null,
       status: 'held',
-      nodeRank: defenseActive ? (holding.node_rank ?? null) : null,
+      prevRank: null,
       currentRank: null,
       isHeld: true,
       theme: '—',
@@ -191,6 +197,17 @@ export default function DefenseRankingCard({
   }
   rows.sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
 
+  const statusKind = (candidate?: DefenseCandidate): string => {
+    if (!candidate) return 'candidate';
+    if (candidate.status_kind) return candidate.status_kind;
+    // 兼容旧 payload：没有 status_kind 时按后端状态文案归类。
+    if (candidate.status === 'MA60 水下') return 'ma60_below';
+    if (candidate.status === 'top3 已满') return 'top3_full';
+    if (candidate.status?.startsWith('相关性')) return 'corr';
+    if (candidate.selected) return 'selected';
+    return 'candidate';
+  };
+
   const renderStatus = (row: DefenseRankRow) => {
     if (row.selected) {
       return <Tag color={currentState === 'defense' ? 'green' : 'default'}>{currentState === 'defense' ? '入选' : '候选入选'}</Tag>;
@@ -202,10 +219,32 @@ export default function DefenseRankingCard({
         </Tooltip>
       );
     }
-    if (row.candidate && row.candidate.status && row.candidate.status !== '入选') {
+    const candidate = row.candidate;
+    if (!candidate) return <Tag>候选</Tag>;
+    const kind = statusKind(candidate);
+    if (kind === 'ma60_below') {
       return (
-        <Tooltip title={row.statusText}>
-          <Tag>{row.candidate.corr_with ? '跳过' : '候选'}</Tag>
+        <Tooltip title="MA60 水下：收盘价低于自身 MA60，选 top3 时跳过；不影响防御分排名。">
+          <Tag color="blue">水下</Tag>
+        </Tooltip>
+      );
+    }
+    if (kind === 'top3_full') {
+      return (
+        <Tooltip title={`防御 top3 已满${selectedLabel ? `：已选 ${selectedLabel}` : ''}；其余候选不再入选。`}>
+          <Tag>满额</Tag>
+        </Tooltip>
+      );
+    }
+    if (kind === 'corr') {
+      const withName = candidate.corr_with
+        ? `${candidate.corr_with}${nameByCode.get(candidate.corr_with) ? ` ${shortName(nameByCode.get(candidate.corr_with), 8)}` : ''}`
+        : null;
+      return (
+        <Tooltip
+          title={`${candidate.status}${withName ? `；与已选 ${withName} 正相关，超过 ${data?.corr_cap ?? 0.8} 上限` : ''}，跳过。`}
+        >
+          <Tag color="orange">相关</Tag>
         </Tooltip>
       );
     }
@@ -303,6 +342,7 @@ export default function DefenseRankingCard({
       heldLabel={heldLabel}
       heldEmpty={currentState === 'cash' ? '当前空仓' : '当前正常，未持有防御篮子'}
       preview={preview}
+      prevRankAvailable={prevRankAvailable}
       loading={loading}
       error={error}
       errorTitle="防御策略排名加载失败"
@@ -320,7 +360,7 @@ export default function DefenseRankingCard({
       )}
       footer={`硬底线后按防御分排序；相关上限 ${data?.corr_cap ?? 0.8}，流动性门槛 ${
         data?.liquidity_cutoff_yi != null ? `${fmtNum(data.liquidity_cutoff_yi, 3)} 亿` : '—'
-      }；与已选正相关 > ${data?.corr_cap ?? 0.8} 的候选跳过，最多 top3。防御分看下跌捕获/Beta/波动/回撤，和进攻策略分不是同一口径；排名变化只在防御 active 时显示。`}
+      }；状态：入选=进入前3，满额=top3 已满，水下=低于 MA60，相关=与已选 > ${data?.corr_cap ?? 0.8} 而跳过。防御分看下跌捕获/Beta/波动/回撤，和进攻策略分不是同一口径；排名变化 = 前一交易日 → 今日，防御 active 时对全部候选显示，昨日未入池显示「昨未入池」。`}
     />
   );
 }

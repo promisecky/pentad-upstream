@@ -11,9 +11,10 @@ export interface RankingRowBase {
   score: number | null;
   pct: number | null;
   status: string;
-  nodeRank?: number | null;
+  /** 前一交易日排名；与 currentRank 组成「昨日 → 今日」。 */
+  prevRank?: number | null;
   currentRank?: number | null;
-  /** 当前账本持仓；排名变化只为持仓显示。 */
+  /** 当前账本持仓；用于状态标签/高亮。 */
   isHeld?: boolean;
   theme?: string | null;
 }
@@ -54,6 +55,8 @@ interface Props<T extends RankingRowBase> {
   heldLabel?: string;
   heldEmpty: ReactNode;
   preview: RankingPreview;
+  /** 昨日排名快照完整可用；true 时 prevRank 为空表示昨日未入池。 */
+  prevRankAvailable?: boolean;
   loading?: boolean;
   error?: unknown;
   errorTitle: string;
@@ -184,6 +187,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
   heldLabel = '当前持仓',
   heldEmpty,
   preview,
+  prevRankAvailable = false,
   loading = false,
   error,
   errorTitle,
@@ -239,17 +243,36 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
     },
     { title: '状态', width: 76, render: (_, row) => renderStatus(row) },
     {
-      title: '排名变化',
+      title: (
+        <Tooltip title="前一交易日排名 → 今日排名（按交易日，不是买入节点）；昨日未入池显示「昨未入池」，昨日快照缺失显示 —。">
+          <span>排名变化</span>
+        </Tooltip>
+      ),
       width: 88,
       render: (_, row) => {
-        if (!row.isHeld || row.nodeRank == null) {
+        const prevRank = row.prevRank ?? null;
+        const currentRank = row.currentRank ?? null;
+        if (prevRank == null) {
+          if (prevRankAvailable && currentRank != null) {
+            return (
+              <Tooltip title="昨日未进入评分池/候选池（规模、成交额或流动性门槛变化），今日新进；没有昨日排名可对比。">
+                <Tag color="cyan">昨未入池</Tag>
+              </Tooltip>
+            );
+          }
           return <Typography.Text type="secondary">—</Typography.Text>;
         }
         return (
           <Space size={4}>
-            <Tag color="default">{row.nodeRank}</Tag>
+            <Tag color="default">{prevRank}</Tag>
             <Typography.Text type="secondary">→</Typography.Text>
-            {row.currentRank == null ? <Tag>—</Tag> : <Tag color={rankTone(row)}>{row.currentRank}</Tag>}
+            {currentRank == null ? (
+              <Tooltip title={`昨日第 ${prevRank} 名，今日已跌出评分池`}>
+                <Tag>掉出</Tag>
+              </Tooltip>
+            ) : (
+              <Tag color={rankTone(row)}>{currentRank}</Tag>
+            )}
           </Space>
         );
       },

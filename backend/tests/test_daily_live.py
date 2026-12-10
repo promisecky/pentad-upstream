@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
+import zlib
 
 import pytest
 
 from domains.scoring.core import store as core_store
 from domains.shared.db import get_conn
 from pages.strategy.today.live import context, preview
+from pages.strategy.today.screen import store as screen_store
 
 
 def test_synthetic_bar_uses_quote_fields() -> None:
@@ -32,10 +35,11 @@ def test_synthetic_bar_rejects_halted_quote() -> None:
     assert context.synthetic_bar("2026-11-17", {"price": None, "volume": 1.0}) is None
 
 
-def test_ranking_rows_attach_node_close_and_node_rank() -> None:
-    """全量实时排名要带节点基准，否则非持仓行的「节点涨跌 / 排名变化」全是空。"""
+def test_ranking_rows_attach_node_close_and_prev_rank() -> None:
+    """全量实时排名要带节点收盘价和昨日排名，否则「节点涨跌 / 排名变化」全是空。"""
     conn = get_conn()
     core_store.ensure_schema(conn)
+    screen_store.ensure_schema(conn)
     with conn:
         conn.execute("INSERT INTO etf_daily (date, code, close) VALUES ('2026-11-19', '512800', 1.0)")
         conn.execute(
@@ -43,14 +47,28 @@ def test_ranking_rows_attach_node_close_and_node_rank() -> None:
             "(signal_date, code, name, core_rank, core_score, held, action) "
             "VALUES ('2026-11-19', '512800', '银行ETF', 2, 0.6, 1, 'hold')"
         )
+        conn.executemany(
+            "INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)",
+            [("2026-11-18",), ("2026-11-19",)],
+        )
+        payload = zlib.compress(
+            json.dumps({"rows": [{"code": "512800", "attack_rank": 2}]}).encode("utf-8")
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO fitted_daily_screen "
+            "(signal_date, day_generated_at, node_generated_at, min_aum_yi, generated_at, payload) "
+            "VALUES ('2026-11-18', NULL, NULL, 2.0, '2026-11-18 20:00:00', ?)",
+            (payload,),
+        )
     built = [{"code": "512800"}, {"code": "512900"}]
 
     preview._attach_node_marks(conn, built, "2026-11-19")
+    assert preview._attach_prev_ranks(conn, built, "2026-11-19") is True
 
     assert built[0]["node_close"] == 1.0
-    assert built[0]["node_rank"] == 2
+    assert built[0]["prev_rank"] == 2
     assert built[1]["node_close"] is None
-    assert built[1]["node_rank"] is None
+    assert built[1]["prev_rank"] is None
 
 
 def test_async_live_refresh_returns_running_then_done(monkeypatch: pytest.MonkeyPatch) -> None:

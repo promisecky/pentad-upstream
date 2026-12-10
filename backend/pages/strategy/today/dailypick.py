@@ -97,6 +97,33 @@ def live_refresh_status() -> dict[str, Any]:
     """后台全量刷新的状态: running/done/failed + refreshed_at。"""
     return preview.refresh_status()
 
+def _previous_trading_day(conn: Any, day: str | None) -> str | None:
+    if not day:
+        return None
+    row = conn.execute(
+        "SELECT date FROM trade_calendar WHERE date < ? ORDER BY date DESC LIMIT 1",
+        (str(day)[:10],),
+    ).fetchone()
+    return row["date"] if row else None
+
+
+def _defense_prev_ranks(conn: Any, as_of: str | None) -> tuple[dict[str, int], bool]:
+    """前一交易日的全量防御排名 + 排名是否可用。"""
+    prev = _previous_trading_day(conn, as_of)
+    if not prev:
+        return {}, False
+    try:
+        basket = defense.build_at_cached(conn, prev, with_ma60=True)
+        ranks = {
+            str(row["code"]): int(row["rank"])
+            for row in basket.get("ranking", [])
+            if row.get("rank") is not None
+        }
+        return ranks, bool(ranks)
+    except Exception:  # noqa: BLE001 - 展示字段，失败时前端显示 —
+        return {}, False
+
+
 @router.get("/defense")
 def defense_preview(date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045
     """动态防御篮子只读预览：风险状态 + top3 + 国债；不执行交易。
@@ -104,9 +131,14 @@ def defense_preview(date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP04
     传 date 时按该日截面重建，只使用 date 及以前的数据；交易记录页展开历史防御节点时使用。
     """
     conn = get_conn()
-    if date:
-        return defense.build_at(conn, date, with_ma60=True)
-    return defense.build_cached(conn)
+    data = defense.build_at(conn, date, with_ma60=True) if date else defense.build_cached(conn)
+    prev_ranks, prev_available = ({}, False) if date else _defense_prev_ranks(conn, data.get("as_of"))
+    ranking = data.get("ranking") or []
+    # 只装饰返回副本：build_cached 的进程内缓存不能带入前一交易日排名。
+    data = {**data, "prev_rank_available": prev_available}
+    if ranking:
+        data["ranking"] = [{**row, "prev_rank": prev_ranks.get(str(row.get("code")))} for row in ranking]
+    return data
 
 @router.get("/defense/history")
 def defense_history() -> dict[str, Any]:

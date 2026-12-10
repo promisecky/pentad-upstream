@@ -35,8 +35,8 @@ export interface DailyScreenRow {
   attack_score: number | null;
   /** 所属换仓节点日收盘价: 「节点涨跌」的统一基准(信号日当天即节点日时等于当日收盘)。 */
   node_close?: number | null;
-  /** 该标的在最近节点的 进攻策略排名；实时排名用它展示「节点 → 今日」变化。 */
-  node_rank?: number | null;
+  /** 该标的前一交易日的进攻策略排名；实时/收盘排名都用它展示「昨日 → 今日」变化。 */
+  prev_rank?: number | null;
   /** 策略分 6 因子拆解(仅在评分池内)。 */
   core_factors: CoreFactor[] | null;
   reason_text: string | null;
@@ -70,6 +70,8 @@ export interface DailyScreen {
   baseline_codes: string[];
   scored: number;
   preview?: ScreenPreview;
+  /** 昨日排名快照是否可用；true 时 prev_rank 为空表示昨日未入池。 */
+  prev_rank_available?: boolean;
   rows: DailyScreenRow[];
 }
 

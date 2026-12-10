@@ -249,6 +249,8 @@ export interface DefenseCandidate {
   name: string | null;
   theme: string;
   score: number;
+  /** 前一交易日防御排名；用于「昨日 → 今日」排名变化。 */
+  prev_rank?: number | null;
   corr_with?: string | null;
   score_parts?: DefenseScoreParts;
   last_pct?: number | null;
@@ -261,6 +263,8 @@ export interface DefenseCandidate {
   corr_max: number;
   selected: boolean;
   status: string;
+  /** 状态的机器可读分类：selected / ma60_below / top3_full / corr / candidate。 */
+  status_kind?: 'selected' | 'ma60_below' | 'top3_full' | 'corr' | 'candidate' | string;
   ma60_ok?: boolean;
 }
 
@@ -282,6 +286,8 @@ export interface DefenseBasket {
   ma60_filter?: boolean;
   ma60_above?: number;
   ranking: DefenseCandidate[];
+  /** 昨日排名快照是否可用；true 时 prev_rank 为空表示昨日未入池。 */
+  prev_rank_available?: boolean;
   note: string;
   reason?: string;
 }

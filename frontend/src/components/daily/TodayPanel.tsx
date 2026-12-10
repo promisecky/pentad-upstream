@@ -36,7 +36,7 @@ interface CoreBase {
   name: string | null;
   score: number | null;
   nodeClose: number | null;
-  nodeRank: number | null;
+  prevRank: number | null;
   lastClose: number | null;
   lastPct: number | null;
   theme: string | null;
@@ -84,7 +84,7 @@ export default function TodayPanel() {
           name: row.name,
           score: row.attack_score,
           nodeClose: row.node_close ?? null,
-          nodeRank: row.node_rank ?? null,
+          prevRank: row.prev_rank ?? null,
           lastClose: row.last_close ?? row.quote?.price ?? null,
           lastPct: row.quote?.pct ?? row.last_pct ?? null,
           theme: row.theme,
@@ -103,7 +103,7 @@ export default function TodayPanel() {
           name: row.name,
           score: row.score,
           nodeClose: row.node_close ?? null,
-          nodeRank: null,
+          prevRank: row.prev_rank ?? null,
           lastClose: null,
           lastPct: null,
           theme: null,
@@ -121,7 +121,7 @@ export default function TodayPanel() {
         name: row.name,
         score: row.attack_score,
         nodeClose: row.node_close ?? null,
-        nodeRank: null,
+        prevRank: row.prev_rank ?? null,
         lastClose: row.last_close ?? null,
         lastPct: row.last_pct ?? null,
         theme: row.theme,
@@ -211,7 +211,7 @@ export default function TodayPanel() {
           pct,
           nodePct,
           status,
-          nodeRank: row.nodeRank ?? held?.coreRank ?? null,
+          prevRank: row.prevRank,
           currentRank: row.rank,
           isHeld: Boolean(held),
           theme: row.theme,
@@ -247,7 +247,7 @@ export default function TodayPanel() {
             ? quotes.data.quotes[code].price! / held.nodeClose - 1
             : null,
         status: held.action === 'buy' ? 'buy' : 'hold',
-        nodeRank: held.coreRank,
+        prevRank: null,
         currentRank: held.todayRank,
         isHeld: true,
         theme: null,
@@ -355,6 +355,9 @@ export default function TodayPanel() {
                 : screen.data?.preview
             }
             heldLabel={data.preopen ? '换仓后持仓' : '当前持仓'}
+            prevRankAvailable={
+              liveOn ? Boolean(liveRanking.data?.prev_rank_available) : Boolean(screen.data?.prev_rank_available)
+            }
             loading={liveOn ? liveRanking.isLoading : screen.isLoading}
             error={liveOn ? liveRanking.error : screen.error}
             entryDateByCode={coreEntry}
@@ -390,6 +393,7 @@ export default function TodayPanel() {
             nextNode={data.next_node}
             entryDateByCode={defenseEntry}
             heldLabel={data.preopen ? '换仓后持仓' : '当前持仓'}
+            prevRankAvailable={Boolean(defense.data?.prev_rank_available)}
           />
         </Col>
       </Row>

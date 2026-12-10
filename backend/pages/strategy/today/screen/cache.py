@@ -41,6 +41,17 @@ def _source_key(conn: sqlite3.Connection, signal: str) -> tuple[str | None, str 
     return (day["generated_at"] if day else None, node_row["generated_at"] if node_row else None)
 
 
+def _decode(
+    row: tuple[str | None, str | None, float | None, bytes] | None,
+    day_generated_at: str | None,
+    node_generated_at: str | None,
+    min_aum: float,
+) -> dict[str, Any] | None:
+    if row is None or row[0] != day_generated_at or row[1] != node_generated_at or row[2] != min_aum:
+        return None
+    return cast(dict[str, Any], json.loads(zlib.decompress(row[3]).decode("utf-8")))
+
+
 def _snapshot(
     conn: sqlite3.Connection,
     signal: str,
@@ -48,13 +59,70 @@ def _snapshot(
     node_generated_at: str | None,
     min_aum: float,
 ) -> dict[str, Any] | None:
-    row = screen_store.get(conn, signal)
-    if row is None or row[0] != day_generated_at or row[1] != node_generated_at or row[2] != min_aum:
-        return None
-    data = cast(dict[str, Any], json.loads(zlib.decompress(row[3]).decode("utf-8")))
-    if data.get("payload_version") != rank.PAYLOAD_VERSION:
+    data = _decode(screen_store.get(conn, signal), day_generated_at, node_generated_at, min_aum)
+    if data is None or data.get("payload_version") != rank.PAYLOAD_VERSION:
         return None
     return data
+
+
+def read_raw(
+    conn: sqlite3.Connection,
+    signal: str,
+    min_aum: float = features.DEFAULT_MIN_AUM_YI,
+) -> dict[str, Any] | None:
+    """读取落盘快照，但不校验行结构版本和当天记录的重算时间。
+
+    昨日排名是当天收盘时系统实际使用的排名；次日收盘链回填/重算昨日记录时，
+    生成时间会变，但这份历史排名不应因此变成「—」。这里只按日期和规模门槛取快照。
+    """
+    screen_store.ensure_schema(conn)
+    row = screen_store.get(conn, signal)
+    if row is None or row[2] != min_aum:
+        return None
+    return cast(dict[str, Any], json.loads(zlib.decompress(row[3]).decode("utf-8")))
+
+
+def previous_trading_day(conn: sqlite3.Connection, signal: str) -> str | None:
+    row = conn.execute(
+        "SELECT date FROM trade_calendar WHERE date < ? ORDER BY date DESC LIMIT 1",
+        (signal,),
+    ).fetchone()
+    return row["date"] if row else None
+
+
+def previous_pool(
+    conn: sqlite3.Connection,
+    signal: str,
+    min_aum: float = features.DEFAULT_MIN_AUM_YI,
+) -> tuple[dict[str, int], bool]:
+    """前一交易日的全量进攻排名 + 快照是否存在。
+
+    返回空 dict 且 available=False 表示昨日快照缺失（显示 —）；
+    available=True 但某 code 不在 dict 里，表示该标的昨日不在评分池（显示「昨未入池」）。
+    """
+    prev = previous_trading_day(conn, signal)
+    if not prev:
+        return {}, False
+    data = read_raw(conn, prev, min_aum)
+    if not data:
+        return {}, False
+    return (
+        {
+            str(row["code"]): int(row["attack_rank"])
+            for row in data.get("rows", [])
+            if row.get("attack_rank") is not None
+        },
+        True,
+    )
+
+
+def previous_ranks(
+    conn: sqlite3.Connection,
+    signal: str,
+    min_aum: float = features.DEFAULT_MIN_AUM_YI,
+) -> dict[str, int]:
+    """前一交易日的全量进攻排名（只要排名，不要快照可用性）。"""
+    return previous_pool(conn, signal, min_aum)[0]
 
 
 def latest_signal(conn: sqlite3.Connection) -> str | None:

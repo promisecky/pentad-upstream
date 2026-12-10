@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import re
 import sqlite3
@@ -354,16 +355,16 @@ def build_at(
             corr, corr_with = _max_corr_with(history, code, selected) if selected else (0.0, None)
             row = frame.loc[code]
             if with_ma60 and not bool(row["ma60_ok"]):
-                status = "MA60 水下"
+                status, status_kind = "MA60 水下", "ma60_below"
             elif len(selected) >= 3:
-                status = "top3 已满"
+                status, status_kind = "top3 已满", "top3_full"
             elif not selected or corr <= CORR_CAP:
                 selected.append(code)
                 corr_values[code] = round(float(corr), 3)
                 corr_with_values[code] = corr_with
-                status = "入选"
+                status, status_kind = "入选", "selected"
             else:
-                status = f"相关性 {corr:.2f} > {CORR_CAP:.2f}"
+                status, status_kind = f"相关性 {corr:.2f} > {CORR_CAP:.2f}", "corr"
             ranking.append(
                 {
                     "rank": len(ranking) + 1,
@@ -390,6 +391,7 @@ def build_at(
                     "corr_with": corr_with,
                     "selected": code in selected,
                     "status": status,
+                    "status_kind": status_kind,
                 }
             )
         vol_map = {c: float(frame.loc[c, "vol"]) for c in selected}
@@ -506,7 +508,9 @@ def build_history(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 _BUILD_CACHE: dict[str, Any] = {}
+_PREV_CACHE: dict[tuple[str, tuple[Any, ...]], tuple[float, dict[str, Any]]] = {}
 _BUILD_LOCK = threading.Lock()
+_PREV_LOCK = threading.Lock()
 _WARM_LOCK = threading.Lock()
 _WARMING = False
 _BUILD_TTL_SEC = 60
@@ -538,6 +542,8 @@ def clear_cache() -> None:
     """链结束后强制丢弃 API 进程里的防御篮子缓存，下一请求按新数据重建。"""
     with _BUILD_LOCK:
         _BUILD_CACHE.clear()
+    with _PREV_LOCK:
+        _PREV_CACHE.clear()
 
 
 def cached_preview(conn: sqlite3.Connection) -> dict[str, Any] | None:
@@ -562,7 +568,10 @@ def warm_async() -> None:
         try:
             from domains.shared.db import get_conn
 
-            build_cached(get_conn())
+            conn = get_conn()
+            build_cached(conn)
+            with contextlib.suppress(Exception):  # 昨日对比失败不影响最新篮子预热
+                warm_previous(conn)
         except Exception:  # noqa: BLE001 - 预热失败留给请求按需计算
             pass
         finally:
@@ -570,6 +579,37 @@ def warm_async() -> None:
                 _WARMING = False
 
     threading.Thread(target=work, name="defense-warm", daemon=True).start()
+
+
+def _previous_trading_day(conn: sqlite3.Connection, day: str) -> str | None:
+    row = conn.execute(
+        "SELECT date FROM trade_calendar WHERE date < ? ORDER BY date DESC LIMIT 1",
+        (day,),
+    ).fetchone()
+    return row["date"] if row else None
+
+
+def build_at_cached(conn: sqlite3.Connection, as_of: str, **kwargs: Any) -> dict[str, Any]:
+    """按日期缓存历史防御篮子；今日 vs 昨日的对比每天只算一次。"""
+    key = (str(as_of)[:10], _data_key(conn))
+    now = time.monotonic()
+    with _PREV_LOCK:
+        hit = _PREV_CACHE.get(key)
+        if hit and now - hit[0] < _IDLE_TTL_SEC:
+            return hit[1]
+        result = build_at(conn, str(as_of)[:10], **kwargs)
+        _PREV_CACHE[key] = (time.monotonic(), result)
+        while len(_PREV_CACHE) > 3:
+            _PREV_CACHE.pop(next(iter(_PREV_CACHE)))
+        return result
+
+
+def warm_previous(conn: sqlite3.Connection) -> None:
+    """预热前一交易日的防御篮子，避免第一次打开页面时多等一次全量计算。"""
+    latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    prev = _previous_trading_day(conn, latest) if latest else None
+    if prev:
+        build_at_cached(conn, prev, with_ma60=True)
 
 
 def build_cached(conn: sqlite3.Connection) -> dict[str, Any]:
