@@ -17,7 +17,7 @@ import threading
 import time
 from bisect import bisect_left
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Optional
 
 from domains.contracts import BASELINE_TOP
 from domains.marketdata.kline import states as macd_states
@@ -65,10 +65,16 @@ STAGE_TEXT: dict[str, str] = {
 }
 
 _guard = threading.Lock()
-_cache: OrderedDict[tuple[str, float], tuple[float, dict[str, Any]]] = OrderedDict()
+CacheKey = tuple[str, float, Optional[str]]
+_cache: OrderedDict[CacheKey, tuple[float, dict[str, Any]]] = OrderedDict()
 
 
-def _cached(key: tuple[str, float]) -> dict[str, Any] | None:
+def _cache_key(conn: sqlite3.Connection, signal: str, min_aum: float) -> CacheKey:
+    row = conn.execute("SELECT value FROM app_meta WHERE key='qfq_revision'").fetchone()
+    return (signal, min_aum, str(row[0]) if row else None)
+
+
+def _cached(key: CacheKey) -> dict[str, Any] | None:
     with _guard:
         hit = _cache.get(key)
         if hit is None or time.time() - hit[0] >= CACHE_TTL_SEC:
@@ -78,7 +84,7 @@ def _cached(key: tuple[str, float]) -> dict[str, Any] | None:
         return hit[1]
 
 
-def _store(key: tuple[str, float], data: dict[str, Any]) -> dict[str, Any]:
+def _store(key: CacheKey, data: dict[str, Any]) -> dict[str, Any]:
     with _guard:
         _cache[key] = (time.time(), data)
         _cache.move_to_end(key)
@@ -279,7 +285,7 @@ def build(
     min_aum: float = features.DEFAULT_MIN_AUM_YI,
 ) -> dict[str, Any]:
     """单日筛选漏斗 + 全量排名(含被筛掉的标的与原因)。"""
-    key = (signal, min_aum)
+    key = _cache_key(conn, signal, min_aum)
     hit = _cached(key)
     if hit is not None:
         return hit

@@ -15,6 +15,7 @@ import pandas as pd
 from domains.contracts import BREADTH_THRESHOLD
 from domains.facts import store as analytics_repo
 from domains.scoring.descriptors import themes
+from domains.shared.config import RAW_PRICE_FALLBACK
 
 # 主题归一: themes.theme_of 对认不出的名字会退回 ETF 前缀, 用于表格足够细;
 # 热力图只保留可比较的粗分组, 其余并入“其他”。
@@ -168,7 +169,12 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
             continue
         price = float(last[code])
         raw_value = raw_last.get(code)
-        raw_price = float(raw_value) if pd.notna(raw_value) else price
+        if pd.notna(raw_value):
+            raw_price: float | None = float(raw_value)
+        elif RAW_PRICE_FALLBACK:
+            raw_price = price
+        else:
+            raw_price = None
         ma = float(ma_last[code])
         if not price or not ma:
             continue
@@ -180,8 +186,16 @@ def build_snapshot(conn: sqlite3.Connection, signal_date: str, macro: dict[str, 
         group = _group_theme(theme)
         amount = vol5.get(code)
         # volume 单位为手(1 手=100 份)，成交额(亿) = 手 × 100 × 未复权价 / 1e8。
-        amount_yi = float(amount) * 100 * raw_price / 1e8 if pd.notna(amount) else None
-        aum_yi = shares_last.get(str(code), 0.0) * raw_price if str(code) in shares_last else None
+        amount_yi = (
+            float(amount) * 100 * raw_price / 1e8
+            if raw_price is not None and pd.notna(amount)
+            else None
+        )
+        aum_yi = (
+            shares_last.get(str(code), 0.0) * raw_price
+            if raw_price is not None and str(code) in shares_last
+            else None
+        )
         rows.append(
             {
                 "code": str(code),

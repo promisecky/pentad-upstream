@@ -72,7 +72,7 @@ strategy_ledger_period / strategy_ledger_period_meta
 
 - `etfs` / `etf_daily` / `etf_shares` / `index_daily`：生产原始数据是权威，且比本地更全；
 - `api_read_model`：导入后由 API 重新读穿；
-- `fitted_daily_*`：由生产日度记录链维护。
+- `fitted_daily_*`：默认由生产日度记录链维护；历史 qfq 修正时必须加 `--include-daily` 一起重建/导出。
 
 ## raw_close 迁移
 
@@ -91,6 +91,35 @@ ssh root@47.93.237.127 'cd /root/pentad/backend && DAILYSCOPE_HOME=/root/pentad-
 ```
 
 导入后必须用同一份原始数据的 shadow 重算派生表（core 规则 v8，持久化标识 `core8-t1-v8`），再按上面的 `derived.sqlite` 流程导入；否则生产下一次增量链会把旧节点当成旧规则并触发全量重算。日常增量由收盘链的 `backfill_daily` 自动补 `raw_close`。
+
+## qfq 复权修复（分红/折算）
+
+`etf_daily.close` 是前复权移动序列；分红/折算后，除权日前全部历史都要重算。系统用 `etf_adjust_event`（仿射事件）记录，日链只对可信基准增量套用；全历史基准用 `repair_qfq.py` 在 shadow 修复。
+
+```bash
+# 1. 只读审计（本地/shadow）
+../.venv/bin/python scripts/repair_qfq.py audit \
+  --db /tmp/pentad-shadow/home/dailyscope.db --scope scoring --report /tmp/qfq-audit.json
+
+# 2. 全历史修复（只在本地/shadow，拒绝生产路径）
+../.venv/bin/python scripts/repair_qfq.py repair \
+  --db /tmp/pentad-shadow/home/dailyscope.db --scope scoring --yes
+../.venv/bin/python scripts/repair_qfq.py verify --db /tmp/pentad-shadow/home/dailyscope.db
+
+# 3. 导出 L1 qfq/事件/状态，导入生产（备份+事务+只更新已存在行）
+../.venv/bin/python scripts/import_qfq_repair.py export \
+  --db /tmp/pentad-shadow/home/dailyscope.db --out /tmp/qfq_repair.sqlite
+scp /tmp/qfq_repair.sqlite root@47.93.237.127:/tmp/qfq_repair.sqlite
+ssh root@47.93.237.127 'cd /root/pentad/backend && DAILYSCOPE_HOME=/root/pentad-data \
+  ../.venv/bin/python scripts/import_qfq_repair.py import --source /tmp/qfq_repair.sqlite --yes'
+
+# 4. 用修复后的 shadow 重算派生表（包含日度记录）
+../.venv/bin/python scripts/prod_shadow.py rebuild --include-daily
+../.venv/bin/python scripts/prod_shadow.py export --include-daily
+../.venv/bin/python scripts/prod_shadow.py import --include-daily --yes
+```
+
+验收：512700 11-27/11-30/12-01 qfq = 1.588/1.567/1.574，11-30 收益约 -1.3%、12-01 约 +0.45%；`etf_adjust_event.applied_at` 非空；`app_meta.qfq_revision` 已更新；top5/top3 与修复前基线一致或差异已解释；生产 journal 无 traceback。全量修复影响历史 NAV/回测，必须整段 shadow 重建后导入派生表，不能只改一根 K 线。
 
 ## 注意
 

@@ -49,6 +49,38 @@ CREATE TABLE IF NOT EXISTS etf_share_scale (
     PRIMARY KEY (code, date)
 );
 CREATE INDEX IF NOT EXISTS idx_share_scale_date ON etf_share_scale (date);
+-- 公司行为/复权事件: qfq 是移动序列, 每次分红/折算都会重算除权日前历史。
+-- 事件用仿射变换表达: 除权日前 qfq = factor * qfq_stored + offset (现金分红 offset=-D, 拆分 factor=1/r)。
+CREATE TABLE IF NOT EXISTS etf_adjust_event (
+    code TEXT NOT NULL,
+    ex_date TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    factor REAL NOT NULL DEFAULT 1.0,
+    offset REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL,
+    evidence_json TEXT,
+    detected_at TEXT NOT NULL,
+    applied_at TEXT,
+    applied_factor REAL,
+    applied_offset REAL,
+    basis_version TEXT,
+    note TEXT,
+    PRIMARY KEY (code, ex_date)
+);
+CREATE INDEX IF NOT EXISTS idx_adjust_event_code_date ON etf_adjust_event (code, ex_date);
+CREATE INDEX IF NOT EXISTS idx_adjust_event_date ON etf_adjust_event (ex_date);
+CREATE INDEX IF NOT EXISTS idx_adjust_event_pending ON etf_adjust_event (applied_at);
+-- 每只 ETF 的 qfq 基准是否可信: 只有 source_full_repair/seed/incremental_full_pull 才允许增量套用事件。
+CREATE TABLE IF NOT EXISTS etf_adjust_state (
+    code TEXT PRIMARY KEY,
+    basis_kind TEXT NOT NULL,
+    basis_version TEXT NOT NULL,
+    basis_at TEXT NOT NULL,
+    last_audit_at TEXT,
+    last_audit_end TEXT,
+    pending_reason TEXT,
+    note TEXT
+);
 CREATE TABLE IF NOT EXISTS trade_calendar (
     date TEXT PRIMARY KEY
 );

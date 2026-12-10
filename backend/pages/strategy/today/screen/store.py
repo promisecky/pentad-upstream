@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS fitted_daily_screen (
     day_generated_at TEXT,
     node_generated_at TEXT,
     min_aum_yi REAL,
+    qfq_revision TEXT,
     generated_at TEXT,
     payload BLOB
 );
@@ -23,17 +24,29 @@ CREATE TABLE IF NOT EXISTS fitted_daily_screen (
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(fitted_daily_screen)")}
+    if "qfq_revision" not in columns:
+        conn.execute("ALTER TABLE fitted_daily_screen ADD COLUMN qfq_revision TEXT")
+        conn.commit()
 
 
-def get(conn: sqlite3.Connection, signal: str) -> tuple[str | None, str | None, float | None, bytes] | None:
+def get(
+    conn: sqlite3.Connection, signal: str
+) -> tuple[str | None, str | None, float | None, str | None, bytes] | None:
     row = conn.execute(
-        "SELECT day_generated_at, node_generated_at, min_aum_yi, payload "
+        "SELECT day_generated_at, node_generated_at, min_aum_yi, qfq_revision, payload "
         "FROM fitted_daily_screen WHERE signal_date = ?",
         (signal,),
     ).fetchone()
     if row is None:
         return None
-    return (row["day_generated_at"], row["node_generated_at"], row["min_aum_yi"], row["payload"])
+    return (
+        row["day_generated_at"],
+        row["node_generated_at"],
+        row["min_aum_yi"],
+        row["qfq_revision"],
+        row["payload"],
+    )
 
 
 def put(
@@ -42,18 +55,20 @@ def put(
     day_generated_at: str | None,
     node_generated_at: str | None,
     min_aum: float,
+    qfq_revision: str | None,
     payload: bytes,
 ) -> None:
     with conn:
         conn.execute(
             "INSERT OR REPLACE INTO fitted_daily_screen "
-            "(signal_date, day_generated_at, node_generated_at, min_aum_yi, generated_at, payload) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "(signal_date, day_generated_at, node_generated_at, min_aum_yi, qfq_revision, generated_at, payload) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 signal,
                 day_generated_at,
                 node_generated_at,
                 min_aum,
+                qfq_revision,
                 datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 payload,
             ),

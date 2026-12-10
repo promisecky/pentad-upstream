@@ -10,6 +10,8 @@ import statistics
 from bisect import bisect_right
 from typing import Any
 
+from domains.marketdata.prices import raw_price_series
+
 VOLUME_SHARES_MULTIPLIER = 100  # 腾讯日线成交量单位为手, 1 手 = 100 份
 PROFILE_BARS = 20
 # 新浪降级源按"股"返回(相差 100 倍), 超阈值视为单位异常, 不输出换手/成交额。
@@ -42,13 +44,19 @@ def build(bars: list[dict[str, Any]], pool: list[dict[str, Any]], r20: float) ->
     closes = [b["close"] for b in bars]
     volumes = [b["volume"] for b in bars]
     # 成交额用未复权收盘（真实成交价）；收益/回撤仍用前复权 close。
-    raw_closes = [b.get("raw_close") or b["close"] for b in bars]
-    amounts = [
-        v * VOLUME_SHARES_MULTIPLIER * c / 1e8
-        for v, c in zip(volumes[-PROFILE_BARS:], raw_closes[-PROFILE_BARS:])
-    ]
+    # 窗口内 all-or-none: 缺一根 raw 就整段退回 qfq, 不逐 bar 混用。
+    raw_prices, amount_basis = raw_price_series(bars, PROFILE_BARS)
+    amounts = (
+        [v * VOLUME_SHARES_MULTIPLIER * c / 1e8 for v, c in zip(volumes[-PROFILE_BARS:], raw_prices)]
+        if raw_prices
+        else []
+    )
     turnovers = _turnover_series(bars, pool, PROFILE_BARS)
-    amount_ok = len(amounts) == PROFILE_BARS and max(amounts) <= MAX_PLAUSIBLE_AMOUNT_YI
+    amount_ok = (
+        bool(amounts)
+        and len(amounts) == PROFILE_BARS
+        and max(amounts) <= MAX_PLAUSIBLE_AMOUNT_YI
+    )
     turnover_ok = amount_ok and all(t is not None and t <= MAX_PLAUSIBLE_TURNOVER for t in turnovers)
     vol_ratio = statistics.fmean(volumes[-5:]) / statistics.fmean(volumes[-PROFILE_BARS:])
     dd20 = closes[-1] / max(closes[-PROFILE_BARS:]) - 1
@@ -58,6 +66,7 @@ def build(bars: list[dict[str, Any]], pool: list[dict[str, Any]], r20: float) ->
         "amount_yi": amounts[-1] if amount_ok else None,
         "amount_yi_5d": _mean(amounts[-5:]) if amount_ok else None,
         "amount_yi_20d": _mean(amounts) if amount_ok else None,
+        "amount_basis": amount_basis,
         "turnover_5d": _mean([t for t in turnovers[-5:] if t is not None]) if turnover_ok else None,
         "turnover_20d": _mean([t for t in turnovers if t is not None]) if turnover_ok else None,
         "shrink_pullback": bool(dd20 <= SHRINK_DD20 and vol_ratio <= SHRINK_VOL_RATIO and r20 > 0),

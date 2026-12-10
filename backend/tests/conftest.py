@@ -14,6 +14,8 @@ _TABLES = (
     "etf_daily",
     "etf_shares",
     "etf_share_scale",
+    "etf_adjust_event",
+    "etf_adjust_state",
     "trade_calendar",
     "indices",
     "index_daily",

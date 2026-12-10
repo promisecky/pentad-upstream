@@ -30,6 +30,17 @@ def test_parse_tencent_rows_qfq_and_raw() -> None:
     assert raw_rows[0]["close"] == 2.1
 
 
+def test_qfq_missing_does_not_fall_back_to_raw_day() -> None:
+    data = {
+        "data": {
+            "sh510300": {
+                "day": [["2024-01-02", "2.0", "2.1", "2.2", "1.9", "1000"]],
+            }
+        }
+    }
+    assert kline._parse_tencent_rows("sh510300", data, "qfq") == []
+
+
 def test_windows_desc_cover_backwards() -> None:
     windows = kline._iter_windows_desc("2020-01-01", "2024-12-31")
     assert windows[0][1] == "2024-12-31"  # 从最新往前

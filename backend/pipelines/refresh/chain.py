@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from domains.macro import snapshot as macro_snapshot
+from domains.marketdata.repositories import adjustments as adjust_repo
 from domains.scoring import features
 from domains.scoring.core import rebalance
 from domains.scoring.core import score as core
@@ -22,7 +23,7 @@ from pages.strategy.today.screen import cache
 from pipelines.build import core_nodes as core_backfill
 from pipelines.build import daily_records as build
 from pipelines.build import macro_facts as analytics_backfill
-from pipelines.build import strategy_sync
+from pipelines.build import qfq_repair, strategy_sync
 from pipelines.fetch import jobs as raw_jobs
 
 SETTLE_TAIL_DAYS = 2  # 每晚兜底重算最后两个交易日: 前一晚结算 + 当晚建行
@@ -233,6 +234,14 @@ def close_chain(report: Report) -> dict[str, Any]:
 
     record_start = records_start(conn, calendar, last_bar)
     core_start = _core_stale_node(conn, calendar, last_bar)
+    adjust_since = adjust_repo.rebuild_since(conn)
+    adjust_inline = bool(adjust_since and qfq_repair.should_rebuild_inline(calendar, adjust_since, last_bar))
+    if adjust_since and adjust_inline:
+        record_start = adjust_since if not record_start else min(record_start, adjust_since)
+        core_start = adjust_since if not core_start else min(core_start, adjust_since)
+        report("adjust", f"qfq 修正内联重算 {adjust_since} → {last_bar}")
+    elif adjust_since:
+        report("adjust", f"qfq 修正窗口过大, 需影子重建: {adjust_since}")
     since = min(
         [day for day in (record_start, core_start) if day] or [last_bar]
     )
@@ -263,7 +272,14 @@ def close_chain(report: Report) -> dict[str, Any]:
 
     record_days = _rebuild_records(conn, calendar, last_bar, report, start=record_start)
     _warm_screen(conn, last_bar, report)
+    if adjust_inline:
+        prev = cache.previous_trading_day(conn, last_bar)
+        if prev:
+            cache.warm(conn, prev)
     _refresh_strategy_layer(conn, report, macro=macro, since=since)
+    if adjust_inline:
+        with conn:
+            adjust_repo.clear_rebuild_since(conn)
     report(None, None)
     return {"last_bar": last_bar, "core_nodes": core_written, "record_days": record_days}
 
@@ -282,9 +298,18 @@ def shares_chain(report: Report) -> dict[str, Any]:
     _refresh_etf_list(report)
     report("shares", f"重拉最近 {SHARES_RESYNC_DAYS} 个交易日份额")
     raw_jobs.backfill_shares(on_progress=_progress(report, "shares"), recent_days=SHARES_RESYNC_DAYS, end_date=last_bar)
+    report("adjust", "抽查复权事件")
+    raw_jobs.audit_adjustments(on_progress=_progress(report, "adjust"))
     # 份额链也可能承担收盘链失败后的兜底：只重建最近的宏观/节点窗口。
     record_start = records_start(conn, calendar, last_bar)
     heal = node_to_complete(conn, calendar, last_bar)
+    adjust_since = adjust_repo.rebuild_since(conn)
+    adjust_inline = bool(adjust_since and qfq_repair.should_rebuild_inline(calendar, adjust_since, last_bar))
+    if adjust_since and adjust_inline:
+        record_start = adjust_since if not record_start else min(record_start, adjust_since)
+        report("adjust", f"qfq 修正内联重算 {adjust_since} → {last_bar}")
+    elif adjust_since:
+        report("adjust", f"qfq 修正窗口过大, 需影子重建: {adjust_since}")
     since = min(
         [day for day in (record_start, heal) if day] or [last_bar]
     )
@@ -295,9 +320,22 @@ def shares_chain(report: Report) -> dict[str, Any]:
         report("core", f"{heal} 旧节点未完成, 兜底重算")
         core_backfill.rebuild_node(conn, heal)
         nodes = 1
+    if adjust_inline and adjust_since:
+        report("core", f"qfq 修正重算节点 {adjust_since} → {last_bar}")
+        result = core_backfill.rebuild(
+            conn, start=adjust_since, end=last_bar, on_progress=_progress(report, "core")
+        )
+        nodes += int(result.get("written") or 0)
     record_days = _rebuild_records(conn, calendar, last_bar, report, start=record_start)
     _warm_screen(conn, last_bar, report)
+    if adjust_inline:
+        prev = cache.previous_trading_day(conn, last_bar)
+        if prev:
+            cache.warm(conn, prev)
     _refresh_strategy_layer(conn, report, macro=macro, since=since)
+    if adjust_inline:
+        with conn:
+            adjust_repo.clear_rebuild_since(conn)
     report(None, None)
     return {
         "last_bar": last_bar,

@@ -15,6 +15,7 @@ import statistics
 from typing import Any
 
 from domains.marketdata.kline import states as macd_states
+from domains.marketdata.prices import raw_last_price
 from domains.scoring.descriptors import factors, profile, scale
 
 DOMESTIC_EQUITY = "指数型-股票"
@@ -198,7 +199,7 @@ def build_features(
                 split_5d = scale.split_events(window)
         info = meta.get(code, {})
         r20 = _ret(closes, 20)
-        raw_close = bars[-1].get("raw_close")
+        raw_close, _raw_basis = raw_last_price(bars[-1])
         # raw_close 是未复权价，必须配未复权份额；折算后的 shares_yi 只用于 qfq 口径。
         aum_shares = shares_raw if raw_close and shares_raw else shares_yi
         rows.append(
@@ -220,7 +221,7 @@ def build_features(
                 "flow_5d_raw": flow_raw,
                 "flow_suspect": suspect,
                 "share_split_5d": split_5d,
-                "aum_yi": ((raw_close or closes[-1]) * aum_shares) if aum_shares else None,
+                "aum_yi": (raw_close * aum_shares) if raw_close and aum_shares else None,
                 **profile.build(bars, pool, r20 or 0.0),
                 **factors.build(bars, bench),
             }

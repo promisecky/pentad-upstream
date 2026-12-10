@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from domains.marketdata.repositories import adjustments as adjust_repo
 from pages.strategy.today.screen import cache, rank
 
 SIGNAL = "2024-03-01"
@@ -51,6 +52,26 @@ def test_snapshot_hit_skips_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
 
     _day(conn, "2024-03-02 00:00:00")
     cache.build_cached(conn, SIGNAL)
+    assert calls["n"] == 2
+
+
+def test_qfq_revision_invalidates_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from domains.shared.db import get_conn
+
+    conn = get_conn()
+    _day(conn, "2024-03-01 00:00:00")
+    calls = {"n": 0}
+
+    def fake_build(conn_: sqlite3.Connection, signal: str, min_aum: float | None = None) -> dict[str, object]:
+        calls["n"] += 1
+        return _fake_screen()
+
+    monkeypatch.setattr(cache.rank, "build", fake_build)
+    cache.build_cached(conn, SIGNAL)
+    with conn:
+        adjust_repo.bump_qfq_revision(conn)
+    cache.build_cached(conn, SIGNAL)
+
     assert calls["n"] == 2
 
 

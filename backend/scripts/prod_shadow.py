@@ -51,6 +51,11 @@ TABLES = (
     "strategy_ledger_period",
     "strategy_ledger_period_meta",
 )
+DAILY_TABLES = ("fitted_daily_summary", "fitted_daily_pick")
+
+
+def _tables(include_daily: bool) -> tuple[str, ...]:
+    return TABLES + DAILY_TABLES if include_daily else TABLES
 
 DEFAULT_HOST = "root@47.93.237.127"
 DEFAULT_REMOTE_HOME = "/root/pentad-data"
@@ -114,13 +119,20 @@ def rebuild(args: argparse.Namespace) -> None:
         "DAILYSCOPE_HOME": str(db.parent),
         "PYTHONPATH": str(backend),
     }
-    code = """
+    daily = """
+from pipelines.build import daily_records
+print("daily", daily_records.rebuild(conn), flush=True)
+""" if args.include_daily else ""
+    code = f"""
 from domains.shared.db import get_conn
 from pipelines.build import core_nodes as core_backfill
+from pipelines.build import macro_facts
 from pipelines.build import strategy_sync
 from domains.macro import snapshot as macro_snapshot
 
 conn = get_conn()
+print("macro", macro_facts.rebuild_macro(conn), flush=True)
+{daily}
 print("core", core_backfill.rebuild(conn, full=True), flush=True)
 print("sync", strategy_sync.sync_all(conn), flush=True)
 print("breadth", macro_snapshot.materialize_latest(conn, force=True), flush=True)
@@ -130,10 +142,16 @@ print("breadth", macro_snapshot.materialize_latest(conn, force=True), flush=True
         sys.path.insert(0, str(backend))
     from pipelines.build import core_nodes as core_backfill
 
+    daily_rule_version = None
+    if args.include_daily:
+        from pipelines.build import daily_records
+
+        daily_rule_version = daily_records.RULE_VERSION
     (workdir / "rebuild.json").write_text(
         json.dumps(
             {
                 "rule_version": core_backfill.RULE_VERSION,
+                "daily_rule_version": daily_rule_version,
                 "rebuilt_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
         ),
@@ -174,16 +192,32 @@ def export(args: argparse.Namespace) -> None:
         for row in shadow.execute("SELECT DISTINCT rule_version FROM fitted_core_summary")
         if row[0] is not None
     }
+    daily_versions = {
+        str(row[0])
+        for row in shadow.execute("SELECT DISTINCT rule_version FROM fitted_daily_summary")
+        if row[0] is not None
+    }
     shadow.close()
     if versions != {core_backfill.RULE_VERSION}:
         raise SystemExit(
             f"shadow derived version {sorted(versions)} != local {core_backfill.RULE_VERSION}; "
             "run `rebuild` first"
         )
+    if args.include_daily:
+        from pipelines.build import daily_records
 
+        if daily_versions != {daily_records.RULE_VERSION}:
+            raise SystemExit(
+                f"shadow daily version {sorted(daily_versions)} != local {daily_records.RULE_VERSION}; "
+                "run `rebuild --include-daily` first"
+            )
+        if marker_data.get("daily_rule_version") != daily_records.RULE_VERSION:
+            raise SystemExit("shadow was not rebuilt with --include-daily; run rebuild again")
+
+    tables = _tables(args.include_daily)
     conn = sqlite3.connect(str(out))
     conn.execute("ATTACH DATABASE ? AS shadow", (str(src),))
-    for table in TABLES:
+    for table in tables:
         exists = conn.execute(
             "SELECT 1 FROM shadow.sqlite_master WHERE type='table' AND name=?", (table,)
         ).fetchone()
@@ -191,7 +225,7 @@ def export(args: argparse.Namespace) -> None:
             raise SystemExit(f"missing shadow table: {table}")
         conn.execute(f'CREATE TABLE "{table}" AS SELECT * FROM shadow."{table}"')
     conn.commit()
-    counts = {table: conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] for table in TABLES}
+    counts = {table: conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] for table in tables}
     conn.close()
     print(f"derived export: {out}")
     print(json.dumps(counts, ensure_ascii=False, indent=2))
@@ -207,7 +241,7 @@ def import_derived(args: argparse.Namespace) -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     remote_tmp = f"/tmp/pentad-derived-{stamp}.db"
     _run(["scp", str(local), f"{args.host}:{remote_tmp}"])
-    payload = json.dumps({"tables": list(TABLES), "export": remote_tmp})
+    payload = json.dumps({"tables": list(_tables(args.include_daily)), "export": remote_tmp})
     remote_code = f"""
 import json, os, sqlite3, time
 from domains.shared.db import get_conn
@@ -281,6 +315,7 @@ def main() -> None:
         cmd.add_argument("--remote-home", default=argparse.SUPPRESS)
         cmd.add_argument("--remote-backend", default=argparse.SUPPRESS)
         cmd.add_argument("--workdir", default=argparse.SUPPRESS)
+        cmd.add_argument("--include-daily", action="store_true", help="同时重建/导出 fitted_daily_*")
         if name in ("export", "all"):
             cmd.add_argument("--out", help="derived sqlite output path")
         if name in ("import", "all"):

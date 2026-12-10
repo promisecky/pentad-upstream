@@ -84,6 +84,7 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
         "affects": [
             "L1 etfs（新增标的/退市标记）",
             "L1 etf_shares（份额）",
+            "L1 etf_adjust_event / etf_adjust_state（复权事件抽查）",
             "L3 fitted_core_pick（节点补算）",
             "L2 fitted_daily_summary（日度记录）",
             "L2 fact_macro_daily（宏观）",
@@ -95,6 +96,7 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
             "检查 ETF 清单与日K是否存在；空库直接跳过并提示先执行一键准备。",
             "刷新交易日历，刷新 ETF 清单：新增标的入库，连续缺席超过宽限期的标的标记退市。",
             "重拉最近 4 个交易日份额（SHARES_RESYNC_DAYS=4），已覆盖日期自动跳过。",
+            "抽查最近 7 天未审计标的的 qfq 重叠窗口；发现分红/折算时可信基准增量套用，否则排队等全量修复。",
             "节点目标已在 T-1 份额上最终确定；仅在旧库节点未完成时兜底补算。",
             "重算最近交易日日度记录：有缺口从缺口前一日开始，否则兜底重算最后 2 日。",
             "预热最新筛选快照，避免页面首次打开时冷算。",
@@ -118,7 +120,8 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
         "affects": [
             "L1 trade_calendar（交易日历）",
             "L1 etfs（新增标的/退市标记）",
-            "L1 etf_daily（日K终值）",
+            "L1 etf_daily（日K终值 + 复权重叠审计）",
+            "L1 etf_adjust_event / etf_adjust_state（分红/折算）",
             "L1 index_daily（指数）",
             "L1 etf_shares（份额）",
             "L3 fitted_core_pick（换仓节点）",
@@ -136,6 +139,7 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
             "补齐缺失份额；当天份额通常尚未发布，缺失属正常。",
             "若最新换仓节点未落库，重建节点；若当天就是节点且已过 16:15，按收盘终值重算。",
             "节点目标已由 T-1 份额确定；T 日份额落地不再改写目标，仅用于刷新数据与记录。",
+            "日K增量带 20 个交易日重叠窗口，发现分红/折算时写入并套用复权事件；基准不可信则排队等全量修复。",
             "重算日度记录：有缺口从缺口前一日开始，否则兜底重算最后 2 日。",
             "预热最新筛选快照，并同步 L2 宏观、L3 策略实体与日度账本。",
         ],
@@ -155,7 +159,8 @@ SCHEDULE_SPECS: tuple[dict[str, Any], ...] = (
         "scheduled": True,
         "purpose": "执行与收盘主链相同的增量逻辑，补齐晚发布的指数/份额并再次结算。",
         "affects": [
-            "L1 etf_daily（日K终值）",
+            "L1 etf_daily（日K终值 + 复权重叠审计）",
+            "L1 etf_adjust_event / etf_adjust_state（分红/折算）",
             "L1 index_daily（指数）",
             "L1 etf_shares（份额）",
             "L3 fitted_core_pick（换仓节点）",

@@ -14,6 +14,7 @@ import threading
 import zlib
 from typing import Any, cast
 
+from domains.marketdata.repositories import adjustments as adjust_repo
 from domains.scoring import features
 from domains.scoring.core import store as core_store
 from legacy.daily_review import store
@@ -42,14 +43,21 @@ def _source_key(conn: sqlite3.Connection, signal: str) -> tuple[str | None, str 
 
 
 def _decode(
-    row: tuple[str | None, str | None, float | None, bytes] | None,
+    row: tuple[str | None, str | None, float | None, str | None, bytes] | None,
     day_generated_at: str | None,
     node_generated_at: str | None,
     min_aum: float,
+    qfq_revision: str | None,
 ) -> dict[str, Any] | None:
-    if row is None or row[0] != day_generated_at or row[1] != node_generated_at or row[2] != min_aum:
+    if (
+        row is None
+        or row[0] != day_generated_at
+        or row[1] != node_generated_at
+        or row[2] != min_aum
+        or row[3] != qfq_revision
+    ):
         return None
-    return cast(dict[str, Any], json.loads(zlib.decompress(row[3]).decode("utf-8")))
+    return cast(dict[str, Any], json.loads(zlib.decompress(row[4]).decode("utf-8")))
 
 
 def _snapshot(
@@ -58,8 +66,15 @@ def _snapshot(
     day_generated_at: str | None,
     node_generated_at: str | None,
     min_aum: float,
+    qfq_revision: str | None,
 ) -> dict[str, Any] | None:
-    data = _decode(screen_store.get(conn, signal), day_generated_at, node_generated_at, min_aum)
+    data = _decode(
+        screen_store.get(conn, signal),
+        day_generated_at,
+        node_generated_at,
+        min_aum,
+        qfq_revision,
+    )
     if data is None or data.get("payload_version") != rank.PAYLOAD_VERSION:
         return None
     return data
@@ -79,7 +94,11 @@ def read_raw(
     row = screen_store.get(conn, signal)
     if row is None or row[2] != min_aum:
         return None
-    return cast(dict[str, Any], json.loads(zlib.decompress(row[3]).decode("utf-8")))
+    current = adjust_repo.qfq_revision(conn)
+    # 旧快照（qfq_revision 为空）保留兼容；新快照一旦 qfq 基准变了就不能再当昨日排名。
+    if row[3] is not None and current is not None and row[3] != current:
+        return None
+    return cast(dict[str, Any], json.loads(zlib.decompress(row[4]).decode("utf-8")))
 
 
 def previous_trading_day(conn: sqlite3.Connection, signal: str) -> str | None:
@@ -148,14 +167,23 @@ def build_cached(
     core_store.ensure_schema(conn)
     screen_store.ensure_schema(conn)
     day_generated_at, node_generated_at = _source_key(conn, signal)
-    hit = _snapshot(conn, signal, day_generated_at, node_generated_at, min_aum)
+    qfq_revision = adjust_repo.qfq_revision(conn)
+    hit = _snapshot(conn, signal, day_generated_at, node_generated_at, min_aum, qfq_revision)
     if hit is not None:
         return hit
     with _lock_for(signal):
-        hit = _snapshot(conn, signal, day_generated_at, node_generated_at, min_aum)
+        hit = _snapshot(conn, signal, day_generated_at, node_generated_at, min_aum, qfq_revision)
         if hit is not None:
             return hit
         data = rank.build(conn, signal, min_aum)
         payload = zlib.compress(json.dumps(data, ensure_ascii=False).encode("utf-8"))
-        screen_store.put(conn, signal, day_generated_at, node_generated_at, min_aum, payload)
+        screen_store.put(
+            conn,
+            signal,
+            day_generated_at,
+            node_generated_at,
+            min_aum,
+            qfq_revision,
+            payload,
+        )
         return data

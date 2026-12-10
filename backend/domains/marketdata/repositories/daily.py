@@ -89,6 +89,18 @@ def history_until(code: str, end: str, limit: int = 120) -> list[dict]:
     return [dict(r) for r in reversed(rows)]
 
 
+def window(code: str, start: str, end: str) -> list[dict]:
+    """指定日期区间的已存 K 线，供复权重叠审计对比。"""
+    return [
+        dict(r)
+        for r in get_conn().execute(
+            "SELECT date, open, close, high, low, volume, raw_close FROM etf_daily "
+            "WHERE code=? AND date BETWEEN ? AND ? ORDER BY date",
+            (code, start, end),
+        )
+    ]
+
+
 def latest_per_code() -> dict[str, str]:
     """全部标的的最新 K 线日期 {code: date}, 回填增量判断用。"""
     return {

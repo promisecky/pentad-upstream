@@ -38,6 +38,8 @@ SHARES_RETRY_BACKOFF_SEC = 5
 BACKFILL_START_DATE = "2015-01-01"  # 份额回填起点(数据源 2015 起)
 KLINE_START_DATE = "2004-01-01"  # 日K全历史起点(最早一批 ETF 2005 年上市, 腾讯有全历史)
 DAILY_FINAL_TIME = (16, 15)  # 当日K线终值时刻: 腾讯收盘后约 16:14 才刷出最终价, 此前拉到的是盘中快照
+# raw_close 覆盖达标前允许整段回退 qfq; 达标后置 False, 缺 raw 的窗口不再混用。
+RAW_PRICE_FALLBACK = True
 
 # 中证官方指数日线(含全历史与市盈率/成分数): 腾讯/新浪只能给最近 650~1023 根, 且不支持中证自编指数。
 CSINDEX_PERF_URL = (

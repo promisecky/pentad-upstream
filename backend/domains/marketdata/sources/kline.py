@@ -86,7 +86,13 @@ def _iter_windows_desc(start_date: str, end_date: str) -> list[tuple[str, str]]:
 def _parse_tencent_rows(symbol: str, data: dict, fq: str = "qfq") -> list[dict]:
     node = data.get("data", {}).get(symbol, {})
     adjusted_key = {"qfq": "qfqday", "hfq": "hfqday"}.get(fq)
-    rows = (node.get(adjusted_key) if adjusted_key else None) or node.get("day") or []
+    if adjusted_key:
+        # 复权请求绝不能退回未复权的 day, 否则 qfq 列会悄悄变成 raw。
+        rows = node.get(adjusted_key) or []
+        if not rows:
+            print(f"[FETCH] qfq missing {symbol} ({adjusted_key})")
+    else:
+        rows = node.get("day") or []
     result = []
     for r in rows:
         if len(r) < 6 or not r[0]:
@@ -192,7 +198,8 @@ def fetch_kline(
 
     urls = tuple(t.format(symbol=symbol, limit=limit, fq=fq) for t in KLINE_URLS)
     bars = _fetch_tencent(symbol, urls, fq)
-    if bars is None:
+    if bars is None and fq == "":
+        # 新浪只有未复权日线; 复权请求不能用它兜底。
         bars = _fetch_sina(symbol, limit)
     _CACHE[key] = (time.time(), bars if bars else None)
     return bars or []

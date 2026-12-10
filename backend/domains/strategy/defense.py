@@ -21,6 +21,7 @@ import pandas as pd
 
 from domains.facts import store as analytics_repo
 from domains.marketdata.sources import realtime
+from domains.shared.config import RAW_PRICE_FALLBACK
 
 BREADTH_THRESHOLD = 0.30
 CORR_CAP = 0.80
@@ -208,10 +209,16 @@ def build_at(
         .fillna(0)
         .astype(bool)
     )
-    # 成交额用未复权收盘；qfq close 仍用于收益/MA。
-    raw["amount_close"] = pd.to_numeric(raw["raw_close"], errors="coerce").fillna(
-        pd.to_numeric(raw["close"], errors="coerce")
-    )
+    # 成交额用未复权收盘；qfq close 仍用于收益/MA。窗口内 all-or-none, 缺 raw 的 code
+    # 整段回退 qfq（迁移期），避免逐 bar 混基。
+    raw_close_series = pd.to_numeric(raw["raw_close"], errors="coerce")
+    close_series = pd.to_numeric(raw["close"], errors="coerce")
+    if RAW_PRICE_FALLBACK:
+        missing_codes = set(raw.loc[raw_close_series.isna(), "code"])
+        amount_close = raw_close_series.where(~raw["code"].isin(missing_codes), close_series)
+    else:
+        amount_close = raw_close_series
+    raw["amount_close"] = amount_close
     amount_price = raw.pivot(index="date", columns="code", values="amount_close").sort_index().ffill()
     amount = raw.pivot(index="date", columns="code", values="volume").sort_index().ffill() * amount_price * 100
     returns = close.pct_change(fill_method=None)
@@ -533,9 +540,10 @@ def _data_key(conn: sqlite3.Connection) -> tuple[Any, ...]:
         " (SELECT COUNT(*) FROM etf_daily WHERE date=(SELECT MAX(date) FROM etf_daily)),"
         " (SELECT MAX(signal_date) FROM fact_macro_daily),"
         " (SELECT MAX(date) FROM etf_shares),"
-        " (SELECT COUNT(*) FROM etf_shares WHERE date=(SELECT MAX(date) FROM etf_shares))"
+        " (SELECT COUNT(*) FROM etf_shares WHERE date=(SELECT MAX(date) FROM etf_shares)),"
+        " (SELECT value FROM app_meta WHERE key='qfq_revision')"
     ).fetchone()
-    return tuple(row) if row else (None, 0, None, None, 0)
+    return tuple(row) if row else (None, 0, None, None, 0, None)
 
 
 def clear_cache() -> None:

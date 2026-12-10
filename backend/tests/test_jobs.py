@@ -6,10 +6,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from domains.marketdata.repositories import adjustments as adjust_repo
 from domains.marketdata.repositories import calendar as calendar_repo
 from domains.marketdata.repositories import daily as daily_repo
 from domains.marketdata.repositories import etfs as etf_repo
 from domains.marketdata.sources import kline as kline_fetch
+from domains.shared.db import get_conn
 from pipelines.fetch import jobs
 
 
@@ -77,6 +79,65 @@ def test_backfill_daily_attaches_raw_close(monkeypatch: pytest.MonkeyPatch) -> N
     assert daily_repo.history("510300")[-1]["close"] == 1.1
 
 
+def test_daily_overlap_applies_dividend_to_trusted_basis(monkeypatch: pytest.MonkeyPatch) -> None:
+    code = "512700"
+    etf_repo.upsert_list([{"code": code, "name": "银行ETF南方"}])
+    days = business_days("2026-11-02", 40)
+    calendar_repo.replace_all(days)
+    stored = {
+        "2026-11-27": (1.638, 1.638),
+        "2026-11-30": (1.617, 1.617),
+        "2026-12-01": (1.574, 1.574),
+        "2026-12-02": (1.574, 1.574),
+        "2026-12-03": (1.574, 1.574),
+    }
+    daily_repo.upsert_rows(
+        code,
+        [
+            {
+                "date": d,
+                "open": c,
+                "close": c,
+                "high": c,
+                "low": c,
+                "volume": 100.0,
+                "raw_close": raw,
+            }
+            for d, (c, raw) in stored.items()
+        ],
+    )
+    conn = get_conn()
+    with conn:
+        adjust_repo.upsert_state(conn, code, "source_full_repair", "v1")
+
+    raw_by = {"2026-11-27": 1.638, "2026-11-30": 1.617}
+
+    def fake_kline(code_, limit=60, start_date=None, end_date=None, fq="qfq"):
+        out = []
+        for day in days:
+            if start_date and day < start_date:
+                continue
+            if end_date and day > end_date:
+                continue
+            raw = raw_by.get(day, 1.574 if day >= "2026-12-01" else 1.60)
+            close = raw if fq != "qfq" else raw - 0.05 if day < "2026-12-01" else raw
+            out.append(
+                {"date": day, "open": close, "close": close, "high": close, "low": close, "volume": 100.0}
+            )
+        return out
+
+    monkeypatch.setattr(kline_fetch, "fetch_kline", fake_kline)
+    jobs.backfill_daily()
+
+    rows = {row["date"]: row for row in daily_repo.window(code, "2026-11-27", "2026-11-30")}
+    assert abs(rows["2026-11-27"]["close"] - 1.588) < 1e-9
+    assert abs(rows["2026-11-30"]["close"] - 1.567) < 1e-9
+    event = conn.execute(
+        "SELECT * FROM etf_adjust_event WHERE code=? AND ex_date='2026-12-01'", (code,)
+    ).fetchone()
+    assert event is not None and event["applied_at"]
+
+
 def test_backfill_daily_advances_after_full_history(monkeypatch: pytest.MonkeyPatch) -> None:
     etf_repo.upsert_list([{"code": "510300", "name": "沪深300ETF"}])
     days = [f"{y}-{m:02d}-{d:02d}" for y in (2022, 2023, 2024) for m in range(1, 13) for d in range(1, 29)]
@@ -126,7 +187,9 @@ def test_backfill_daily_keeps_short_fresh_history_incremental(monkeypatch: pytes
 
     monkeypatch.setattr(kline_fetch, "fetch_kline", fake_kline)
     jobs.backfill_daily()
-    assert calls[0] == (date.fromisoformat(days[-1]) + timedelta(days=1)).isoformat()
+    # 增量抓取现在带 20 个交易日重叠窗口用于复权审计, 但不会触发全历史重拉。
+    assert calls[0] == days[-1 - jobs.ADJUST_OVERLAP_TRADING_DAYS]
+    assert calls[0] != jobs.KLINE_START_DATE
 
 
 def test_backfill_daily_repairs_interrupted_history(monkeypatch: pytest.MonkeyPatch) -> None:

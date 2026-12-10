@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from domains.marketdata.repositories import adjustments as adjust_repo
 from domains.marketdata.repositories import daily as daily_repo
 from domains.marketdata.repositories import indices as index_repo
 from domains.marketdata.repositories import shares as shares_repo
@@ -40,6 +41,8 @@ def dataset_summary() -> dict[str, Any]:
             "last": calendar[-1] if calendar else None,
         },
         "daily": _daily_stats(spans),
+        "raw_close": _raw_close_stats(),
+        "adjust": _adjust_stats(),
         "shares": _shares_stats(),
         "share_scale": _share_scale_stats(),
         "index": _index_stats(),
@@ -65,6 +68,37 @@ def _daily_stats(spans: dict[str, tuple[str, str, int]]) -> dict[str, Any]:
         "first": min(firsts) if firsts else None,
         "last": max(lasts) if lasts else None,
         "no_data": no_data,
+    }
+
+
+def _raw_close_stats() -> dict[str, Any]:
+    row = get_conn().execute(
+        "SELECT COUNT(*) AS total, SUM(raw_close IS NOT NULL) AS filled FROM etf_daily"
+    ).fetchone()
+    total = int(row["total"] or 0)
+    filled = int(row["filled"] or 0)
+    return {
+        "rows": total,
+        "filled": filled,
+        "missing": total - filled,
+        "pct": round(filled / total, 4) if total else None,
+    }
+
+
+def _adjust_stats() -> dict[str, Any]:
+    conn = get_conn()
+    events = conn.execute("SELECT COUNT(*) AS n FROM etf_adjust_event").fetchone()["n"]
+    pending = conn.execute(
+        "SELECT COUNT(*) AS n FROM etf_adjust_event WHERE applied_at IS NULL"
+    ).fetchone()["n"]
+    repaired = conn.execute(
+        "SELECT COUNT(*) AS n FROM etf_adjust_state WHERE basis_kind='source_full_repair'"
+    ).fetchone()["n"]
+    return {
+        "events": events,
+        "pending": pending,
+        "repaired_codes": repaired,
+        "qfq_revision": adjust_repo.qfq_revision(conn),
     }
 
 

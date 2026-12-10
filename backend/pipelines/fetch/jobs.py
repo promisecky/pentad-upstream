@@ -12,6 +12,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
+from domains.marketdata import adjustments as adjust_pure
+from domains.marketdata.repositories import adjustments as adjust_repo
 from domains.marketdata.repositories import calendar as calendar_repo
 from domains.marketdata.repositories import daily as daily_repo
 from domains.marketdata.repositories import etfs as etf_repo
@@ -33,6 +35,8 @@ from domains.shared.config import (
     KLINE_START_DATE,
 )
 from domains.shared.db import get_conn
+
+ADJUST_OVERLAP_TRADING_DAYS = 20
 
 OnProgress = Callable[[int, int, str], None]
 
@@ -117,28 +121,93 @@ def _daily_ranges(
     return [(start, today)]
 
 
-def _attach_raw_close(code: str, rows: list[dict], start: str, end: str) -> None:
-    """给 qfq 日线补未复权收盘；raw 拉取失败不阻断 qfq 落库，后续回填脚本可补齐。"""
-    if not rows:
-        return
+def _audit_start(latest: str | None, end: str, calendar: list[str]) -> str:
+    """重叠审计窗口的起点: 最近 20 个交易日, 足够覆盖刚发生的分红/折算。"""
+    if not calendar:
+        return end
+    anchor = latest or end
+    idx = bisect_left(calendar, anchor)
+    if idx >= len(calendar) or calendar[idx] > anchor:
+        idx = max(0, idx - 1)
+    return calendar[max(0, idx - ADJUST_OVERLAP_TRADING_DAYS)]
+
+
+def _raw_closes(code: str, start: str, end: str) -> dict[str, float]:
+    """未复权收盘; 失败不阻断 qfq 落库, 由回填脚本补齐。"""
     try:
         raw_bars = kline_fetch.fetch_kline(code, start_date=start, end_date=end, fq="")
     except Exception as exc:  # noqa: BLE001 - 未复权是辅助口径，失败不应丢 qfq 行情
         print(f"[FETCH] raw_close {code} failed: {type(exc).__name__}: {exc}")
+        return {}
+    return {
+        str(bar["date"])[:10]: float(bar["close"])
+        for bar in raw_bars
+        if bar.get("date") and bar.get("close") is not None
+    }
+
+
+def _handle_adjust_event(code: str, source_bars: list[dict], stored: list[dict]) -> None:
+    """重叠窗口发现分红/折算: 可信基准立即套用, 否则排队等全量修复。"""
+    event = adjust_pure.infer_overlap_event(source_bars, stored)
+    if event is None:
         return
-    raw = {str(bar["date"])[:10]: bar.get("close") for bar in raw_bars if bar.get("date")}
-    for row in rows:
-        value = raw.get(str(row.get("date", ""))[:10])
-        if value is not None:
-            row["raw_close"] = value
+    conn = get_conn()
+    with conn:
+        if adjust_repo.is_trusted(conn, code):
+            adjust_repo.apply_event(conn, code, event, source="overlap_audit")
+        else:
+            adjust_repo.upsert_event(conn, code, event, source="overlap_audit", applied=False)
+            adjust_repo.upsert_state(
+                conn,
+                code,
+                "unknown",
+                "",
+                pending_reason="needs_full_repair",
+                note=f"overlap event {event.ex_date} {event.kind}",
+            )
+    print(f"[ADJUST] {code} {event.ex_date} {event.kind} factor={event.factor:.6f} offset={event.offset:.6f}")
+
+
+def _mark_full_pull(code: str, end: str) -> None:
+    """全历史重拉后, 本地 qfq 就是源基准; 之前的待处理事件已被重拉覆盖。"""
+    conn = get_conn()
+    with conn:
+        revision = adjust_repo.bump_qfq_revision(conn)
+        conn.execute(
+            "UPDATE etf_adjust_event SET applied_at=datetime('now','localtime'), "
+            "applied_factor=factor, applied_offset=offset, basis_version=? "
+            "WHERE code=? AND applied_at IS NULL",
+            (revision, code),
+        )
+        adjust_repo.upsert_state(conn, code, "incremental_full_pull", revision, last_audit_end=end)
 
 
 def _daily_one(code: str, stats: dict[str, tuple[str, str, int]], today: str, calendar: list[str]) -> int:
     written = 0
     for start, end in _daily_ranges(code, stats, today, calendar, final_bar_ready()):
-        rows = kline_fetch.fetch_kline(code, start_date=start, end_date=end)
-        _attach_raw_close(code, rows, start, end)
-        written += daily_repo.upsert_rows(code, rows)
+        full_pull = start == KLINE_START_DATE
+        latest = stats.get(code, (None, None, 0))[1]
+        audit_start = _audit_start(latest, end, calendar)
+        fetch_start = start if full_pull else min(start, audit_start)
+        rows = kline_fetch.fetch_kline(code, start_date=fetch_start, end_date=end)
+        if not rows:
+            continue
+        if not full_pull:
+            stored = daily_repo.window(code, audit_start, end)
+            _handle_adjust_event(code, rows, stored)
+            rows_to_write = [row for row in rows if str(row["date"])[:10] >= start]
+        else:
+            rows_to_write = rows
+        raw = _raw_closes(code, fetch_start, end)
+        for row in rows_to_write:
+            value = raw.get(str(row["date"])[:10])
+            if value is not None:
+                row["raw_close"] = value
+        written += daily_repo.upsert_rows(code, rows_to_write)
+        if raw:
+            daily_repo.update_raw_closes(code, raw)
+        if full_pull:
+            _mark_full_pull(code, end)
     return written
 
 
@@ -271,6 +340,59 @@ def backfill_index(on_progress: OnProgress | None = None) -> dict:
     return {"indices": total, "rows": rows_total}
 
 
+ADJUST_AUDIT_WINDOW_DAYS = 120
+ADJUST_AUDIT_LIMIT = 120
+
+
+def audit_adjustments(
+    on_progress: OnProgress | None = None,
+    limit: int = ADJUST_AUDIT_LIMIT,
+    window_days: int = ADJUST_AUDIT_WINDOW_DAYS,
+) -> dict:
+    """轮转抽查复权事件: 每次挑最近 7 天未审计的 active code, 抓 120 天窗口。
+
+    只处理最近一次事件; 更老的/多段的历史交给 repair_qfq 全量修复。不可信基准
+    只排队, 不增量套用。
+    """
+    conn = get_conn()
+    cutoff = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    codes = [
+        str(row["code"])
+        for row in conn.execute(
+            "SELECT e.code FROM etfs e WHERE e.status='active' AND NOT EXISTS ("
+            " SELECT 1 FROM etf_adjust_state s WHERE s.code=e.code AND s.last_audit_at>=?"
+            ") ORDER BY e.code LIMIT ?",
+            (cutoff, limit),
+        )
+    ]
+    calendar = calendar_repo.all_dates()
+    stats = daily_repo.stats_per_code()
+    counts = {"codes": len(codes), "events": 0, "errors": 0}
+    for i, code in enumerate(codes, 1):
+        try:
+            latest = stats.get(code, (None, None, 0))[1]
+            if not latest:
+                continue
+            if calendar:
+                idx = bisect_left(calendar, latest)
+                start = calendar[max(0, idx - window_days)]
+            else:
+                start = (datetime.strptime(latest, "%Y-%m-%d") - timedelta(days=window_days * 2)).strftime("%Y-%m-%d")
+            source = kline_fetch.fetch_kline(code, start_date=start, end_date=latest, fq="qfq")
+            stored = daily_repo.window(code, start, latest)
+            if source and stored:
+                _handle_adjust_event(code, source, stored)
+                if adjust_repo.pending_events(conn, code):
+                    counts["events"] += 1
+            with conn:
+                adjust_repo.touch_audit(conn, code, latest)
+        except Exception as exc:  # noqa: BLE001 - 单只失败不终止轮转
+            counts["errors"] += 1
+            print(f"[ADJUST] audit {code} failed: {type(exc).__name__}: {exc}")
+        _report(on_progress, i, len(codes), f"{code} 复权审计")
+    return counts
+
+
 JOB_FNS: dict[str, Callable[..., dict]] = {
     "refresh_etf_list": refresh_etf_list,
     "refresh_calendar": refresh_calendar,
@@ -278,6 +400,7 @@ JOB_FNS: dict[str, Callable[..., dict]] = {
     "backfill_shares": backfill_shares,
     "backfill_index": backfill_index,
     "detect_share_conversions": detect_share_conversions,
+    "audit_adjustments": audit_adjustments,
 }
 
 # 带进度回调的任务: 各任务签名不同, 在编排层显式分发, 路由层只认任务名。
@@ -286,6 +409,7 @@ _PROGRESS_JOBS: dict[str, Callable[..., dict]] = {
     "backfill_shares": backfill_shares,
     "backfill_index": backfill_index,
     "detect_share_conversions": detect_share_conversions,
+    "audit_adjustments": audit_adjustments,
 }
 
 
