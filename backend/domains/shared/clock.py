@@ -45,6 +45,7 @@ class DataClock:
     settled_date: str | None  # 账本结算日
     as_of: str | None  # 官方口径/收益基准日
     live: bool  # 是否允许用当日现价覆盖收益
+    preopen: bool  # 上一交易日收盘后、下一交易日 09:30 前
 
 
 def _latest(conn: sqlite3.Connection, sql: str) -> str | None:
@@ -53,8 +54,26 @@ def _latest(conn: sqlite3.Connection, sql: str) -> str | None:
     return str(value)[:10] if value else None
 
 
-def resolve(conn: sqlite3.Connection, today: str | None = None) -> DataClock:
-    """读取当前数据时钟；today 仅测试注入，生产一律取本机日期。"""
+def _is_preopen(calendar: list[str], as_of: str | None, day: str, now: datetime | None) -> bool:
+    """上一交易日收盘后到下一交易日 09:30 前：页面应继续展示上一交易日的持仓/收益。"""
+    if not as_of:
+        return False
+    nxt = next((d for d in calendar if d > as_of), None)
+    if not nxt or day > nxt:
+        return False
+    if day < nxt:
+        return True
+    current = now or datetime.now(SHANGHAI_TZ)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=SHANGHAI_TZ)
+    open_at = datetime.strptime(nxt, "%Y-%m-%d").replace(
+        hour=9, minute=30, tzinfo=SHANGHAI_TZ
+    )
+    return current < open_at
+
+
+def resolve(conn: sqlite3.Connection, today: str | None = None, now: datetime | None = None) -> DataClock:
+    """读取当前数据时钟；today/now 仅测试注入，生产一律取本机日期/时间。"""
     day = today or datetime.now().strftime("%Y-%m-%d")
     calendar = features.trading_days(conn)
     trading_day = day in set(calendar)
@@ -72,4 +91,5 @@ def resolve(conn: sqlite3.Connection, today: str | None = None) -> DataClock:
         settled_date=settled,
         as_of=as_of,
         live=live,
+        preopen=_is_preopen(calendar, as_of, day, now),
     )

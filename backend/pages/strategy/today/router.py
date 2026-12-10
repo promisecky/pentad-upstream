@@ -231,6 +231,7 @@ def _with_clock_fields(
         "server_now_ms": data_clock.now_ms(),
         "trading_day": clock.trading_day,
         "market_open": bool(clock.trading_day and clock.trading_now),
+        "preopen": clock.preopen,
         "node_cycle_day": rebalance.cycle_day(calendar, latest, clock.today) if latest else None,
         "next_node_at_ms": payload.get("next_node_at_ms")
         or (data_clock.at_ms(next_node, 15, 0) if next_node else None),
@@ -270,11 +271,15 @@ def _overview_payload(conn: sqlite3.Connection, clock: data_clock.DataClock) -> 
         ).fetchone()
         macro = dict(row) if row else None
     latest_node = core_store.node_at(conn, as_of) if as_of else None
-    strategies = {sid.value: _strategy_today(conn, sid, as_of, today=clock.today) for sid in StrategyId}
+    show_day = bool(clock.preopen or (as_of and clock.today == as_of))
+    strategies = {
+        sid.value: _strategy_today(conn, sid, as_of, today=clock.today, show_day=show_day)
+        for sid in StrategyId
+    }
     live = False
     quote_as_of = None
     quotes = _live_quotes(conn, clock, strategies)
-    if quotes:
+    if quotes and as_of:
         applied = [sid.value for sid in StrategyId if _apply_live_returns(conn, strategies[sid.value], as_of, quotes)]
         if applied:
             live = True

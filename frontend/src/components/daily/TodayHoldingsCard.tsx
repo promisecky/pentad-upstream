@@ -1,6 +1,6 @@
 import { Card, Col, Grid, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import type { StrategyEntityHolding, StrategyEntityToday, StrategyIdKey, StrategyOverview } from '../../api/types';
-import { fmtPct, fmtSignedPct, returnColor } from '../common/format';
+import { fmtPct, fmtSignedPct, returnColor, todayStr } from '../common/format';
 import { STRATEGY_META } from './strategyMeta';
 
 const HOLDING_GRID = 'minmax(0,1fr) 38px 56px 56px 92px';
@@ -315,6 +315,8 @@ export default function TodayHoldingsCard({
   const todayBasis = Boolean(
     overview.strategies.core.today_holdings != null || overview.strategies.defense.today_holdings != null,
   );
+  const preopen = Boolean(overview.preopen);
+  const previousSession = preopen && overview.as_of !== todayStr();
   const liveInfo = {
     isTrading: Boolean(overview.is_trading),
     quoteAsOf: overview.quote_as_of ?? null,
@@ -324,12 +326,15 @@ export default function TodayHoldingsCard({
   return (
     <Card
       size="small"
-      title="今日持仓"
+      title={previousSession ? `${overview.as_of} 收盘持仓` : '今日持仓'}
       extra={
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           收益截至 {overview.as_of} · {overview.is_trading ? '盘中估算' : '收盘'}
+          {previousSession ? '（下一交易日开盘前）' : ''}
           {todayBasis
-            ? ' · 今日盘中持仓（收盘调仓前）'
+            ? previousSession
+              ? ' · 收盘调仓前持仓'
+              : ' · 今日盘中持仓（收盘调仓前）'
             : pending
               ? ' · 账本口径，节点目标见操作卡'
               : ''}
@@ -357,7 +362,7 @@ export default function TodayHoldingsCard({
       </Row>
       {todayBasis && (
         <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 10 }}>
-          收盘后已按 {overview.latest_node ?? '最近'} 节点调仓；新持仓下一交易日生效，节点动作见「今日操作与计划」。
+          收盘后已按 {overview.latest_node ?? '最近'} 节点调仓；新持仓下一交易日开盘生效，节点动作见「今日操作与计划」。
         </Typography.Text>
       )}
     </Card>

@@ -587,6 +587,12 @@ def test_node_day_today_holdings_are_intraday_positions(monkeypatch: pytest.Monk
     assert next_day["today_holdings"] is None
     assert [row["code"] for row in next_day["holdings"]] == ["510300", "512800"]
 
+    # 周五 09:30 前仍显示周四盘中持仓；09:30 后调用方不再传 show_day。
+    preopen = today_router._strategy_today(  # noqa: SLF001
+        conn, StrategyId.CORE, "2026-12-10", today="2026-12-11", show_day=True
+    )
+    assert [row["code"] for row in preopen["today_holdings"]] == ["510300", "510500"]
+
 
 def test_overview_uses_ledger_date_when_bars_run_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
     """K 线先落库、账本未结算时，官方 as_of 必须停在账本日，涨跌只用现价估算。"""

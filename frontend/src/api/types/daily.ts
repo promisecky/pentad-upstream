@@ -662,6 +662,8 @@ export interface StrategyOverview {
   trading_day?: boolean;
   /** 交易日且处于连续竞价时段（与 is_trading 的“行情叠加”语义区分）。 */
   market_open?: boolean;
+  /** 上一交易日收盘后、下一交易日 09:30 前：页面继续展示上一交易日的持仓/收益。 */
+  preopen?: boolean;
   /** 下一换仓节点决策收盘（节点日 15:00 +08:00）的 epoch 毫秒。 */
   next_node_at_ms?: number | null;
   /** 最新节点之后已运行的交易日数，0=节点日；用于周期进度条。 */

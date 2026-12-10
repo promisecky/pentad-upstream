@@ -331,11 +331,13 @@ def _strategy_today(
     sid: StrategyId,
     as_of: str | None,
     today: str | None = None,
+    show_day: bool | None = None,
 ) -> dict[str, Any]:
     """as_of 必须由 data_clock 提供；这里不再自行读 MAX(etf_daily)，避免两套时钟。
 
-    `holdings` 是收盘后账本持仓（下一交易日的目标）；若 `as_of` 正是今天，
-    另给 `today_holdings` = 当日盘中持仓（收盘调仓前），让“今日”收益和
+    `holdings` 是收盘后账本持仓（下一交易日的目标）；若 `show_day` 为真
+    （as_of 正是今天，或已收盘到下一交易日 09:30 前），另给
+    `today_holdings` = 该交易日盘中持仓（收盘调仓前），让“今日”收益和
     贡献与当天真正持有的标的对齐，收盘后的新目标只在操作卡里展示。
     """
     daily_state = strategy_store.latest_state_daily(conn, sid.value, "9999-12-31")
@@ -347,7 +349,8 @@ def _strategy_today(
             "node_date": daily_state.get("node_date") or daily_state.get("decision_date"),
         }
         holdings = strategy_store.positions_on(conn, sid.value, daily_state["date"])
-        if today and daily_state["date"] == today:
+        want_day = (today == daily_state["date"]) if show_day is None else show_day
+        if want_day:
             start_rows = strategy_store.positions_start_on(conn, sid.value, daily_state["date"])
     else:
         latest = strategy_store.latest_state(conn, sid.value, "9999-12-31")
