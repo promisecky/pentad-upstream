@@ -348,7 +348,8 @@ export default function TodayPanel() {
       />
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} xxl={12}>
+        {/* xl(1200) 起并列：多数笔记本 100% 缩放下视口约 1440–1600，旧 xxl 只有放大页面才并列。 */}
+        <Col xs={24} xl={12}>
           <CoreRankingCard
             rows={coreRowsWithHeld}
             held={coreHeld}
@@ -385,7 +386,7 @@ export default function TodayPanel() {
             }
           />
         </Col>
-        <Col xs={24} xxl={12}>
+        <Col xs={24} xl={12}>
           <DefenseRankingCard
             data={defense.data}
             quotes={defenseQuotes}
