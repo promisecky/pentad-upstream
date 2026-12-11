@@ -288,8 +288,32 @@ export interface DefenseBasket {
   ranking: DefenseCandidate[];
   /** 昨日排名快照是否可用；true 时 prev_rank 为空表示昨日未入池。 */
   prev_rank_available?: boolean;
+  /** 本轮换仓清单：盘中实时 diff，15:00 后锁定，账本落库后 phase=booked。 */
+  round?: DefenseRound | null;
   note: string;
   reason?: string;
+}
+
+/** 本轮清单行：weight 是组合口径目标权重；卖出行 weight 为空、用 prev_weight。 */
+export interface DefenseRoundItem {
+  code: string;
+  name?: string | null;
+  weight?: number | null;
+  prev_weight?: number | null;
+  target_weight?: number | null;
+}
+
+/** 今日防御本轮换仓：目标篮子 vs 账本持仓；账本落库后由节点动作接管。 */
+export interface DefenseRound {
+  trade_date: string;
+  data_as_of?: string | null;
+  phase: 'intraday' | 'close' | 'booked';
+  /** true=正常期当天风险成立（收盘触发防御）；false=防御中的节点再平衡。 */
+  trigger?: boolean;
+  hold: DefenseRoundItem[];
+  buy: DefenseRoundItem[];
+  sell: DefenseRoundItem[];
+  trim: DefenseRoundItem[];
 }
 
 

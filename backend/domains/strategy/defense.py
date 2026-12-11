@@ -440,6 +440,63 @@ def build_at(
     }
 
 
+# 权重差小于该阈值视为同一仓位：反波动权重每轮都会小幅漂移，不能都算减仓。
+ROUND_WEIGHT_EPS = 1e-4
+
+
+def round_actions(
+    picks: list[dict[str, Any]],
+    holdings: list[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    """本轮换仓清单：目标篮子 vs 账本持仓，按成员和权重差区分 买/卖/减仓/持有。
+
+    国债是固定底仓（60%），不参与买卖判断；权重均为组合口径（含 40/60）。
+    """
+    prev = {
+        str(h["code"]): float(h.get("weight") or 0.0)
+        for h in holdings or []
+        if str(h["code"]) != TREASURY_CODE
+    }
+    prev_name = {str(h["code"]): h.get("name") for h in holdings or []}
+    groups: dict[str, list[dict[str, Any]]] = {"buy": [], "sell": [], "trim": [], "hold": []}
+    target: set[str] = set()
+    for pick in picks or []:
+        code = str(pick["code"])
+        target.add(code)
+        weight = round(float(pick.get("weight") or 0.0), 6)
+        item = {
+            "code": code,
+            "name": pick.get("name"),
+            "weight": weight,
+            "prev_weight": round(prev[code], 6) if code in prev else None,
+            "target_weight": weight,
+        }
+        if code not in prev:
+            groups["buy"].append(item)
+        elif abs(prev[code] - weight) > ROUND_WEIGHT_EPS:
+            groups["trim"].append(item)
+        else:
+            groups["hold"].append(item)
+    for code, weight in prev.items():
+        if code in target:
+            continue
+        groups["sell"].append(
+            {
+                "code": code,
+                "name": prev_name.get(code),
+                "weight": None,
+                "prev_weight": round(weight, 6),
+                "target_weight": 0.0,
+            }
+        )
+    groups["buy"].sort(key=lambda r: -(r["weight"] or 0.0))
+    groups["trim"].sort(key=lambda r: -(r["weight"] or 0.0))
+    groups["hold"].sort(key=lambda r: -(r["weight"] or 0.0))
+    groups["sell"].sort(key=lambda r: -(r["prev_weight"] or 0.0))
+    return groups
+
+
+
 def build(conn: sqlite3.Connection) -> dict[str, Any]:
     """最新日期的防御预览；live 策略与预览共用 build_at，默认启用 MA60 过滤。"""
     latest = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]

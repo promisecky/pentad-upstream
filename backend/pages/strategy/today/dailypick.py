@@ -3,19 +3,43 @@
 from __future__ import annotations
 
 from datetime import datetime
+from datetime import time as dtime
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
 from domains.contracts import display_rule_version
+from domains.scoring import features
+from domains.scoring.core import rebalance
 from domains.scoring.core import store as core_store
 from domains.shared.db import get_conn
 from domains.strategy import defense
+from domains.strategy import store as strategy_store
 from legacy.daily_review import store
 from pages.strategy.today.live import context, preview
 from pages.strategy.today.screen import cache
 
 router = APIRouter(prefix="/api/dailypick", tags=["dailypick"])
+
+CLOSE_AT = dtime(15, 0)
+
+# 15:00 前的最后一次盘中快照就是本轮口径；15:00 后不再改写，账本落库后以账本为准。
+_CLOSE_ROUND: dict[str, Any] = {"date": None, "data": None}
+
+
+def _now() -> datetime:
+    return datetime.now()
+
+
+def _is_node_day(conn: Any, day: str) -> bool:
+    calendar = features.trading_days(conn)
+    return day in calendar and rebalance.should_rebalance(calendar, day)
+
+
+def _live_phase(now: datetime | None = None) -> str:
+    """15:00 后盘中预演即本轮锁定口径；按响应时刻判定，不受 60 秒/10 分钟缓存影响。"""
+    return "intraday" if (now or _now()).time() < CLOSE_AT else "close"
+
 
 @router.get("/days")
 def days(start: Optional[str] = None, end: Optional[str] = None) -> list[dict[str, Any]]:  # noqa: UP045
@@ -60,7 +84,7 @@ def live_day() -> dict[str, Any]:
     closed = _closed_today(conn)
     if closed is not None:
         return closed
-    return preview.build_picks(conn, datetime.now().strftime("%Y-%m-%d"))
+    return {**preview.build_picks(conn, datetime.now().strftime("%Y-%m-%d")), "phase": _live_phase()}
 
 @router.get("/live/ranking")
 def live_ranking() -> dict[str, Any]:
@@ -71,7 +95,7 @@ def live_ranking() -> dict[str, Any]:
     closed = _closed_today(conn)
     if closed is not None:
         return closed
-    return preview.build_ranking(conn, datetime.now().strftime("%Y-%m-%d"))
+    return {**preview.build_ranking(conn, datetime.now().strftime("%Y-%m-%d")), "phase": _live_phase()}
 
 @router.post("/live/refresh")
 def live_refresh() -> dict[str, Any]:
@@ -107,6 +131,61 @@ def _previous_trading_day(conn: Any, day: str | None) -> str | None:
     return row["date"] if row else None
 
 
+def _defense_round(
+    conn: Any,
+    basket: dict[str, Any],
+    today: str,
+    state: dict[str, Any],
+    on_node: bool,
+) -> dict[str, Any] | None:
+    """本轮防御换仓清单：目标篮子 vs 账本持仓。
+
+    防御中只在节点日再平衡，周中持有到下一节点；正常期当天风险成立即为触发日，
+    账本没有防御持仓，目标全部计入买入。
+    """
+    if not basket.get("risk") or not basket.get("picks"):
+        return None
+    if state.get("state") == "defense":
+        if not on_node:
+            return None
+        holdings = strategy_store.positions_on(conn, "defense", str(state.get("date")))
+        if not holdings:
+            return None
+        codes = [str(h["code"]) for h in holdings]
+        names = {
+            str(row["code"]): row["name"]
+            for row in conn.execute(
+                f"SELECT code, name FROM etfs WHERE code IN ({','.join('?' * len(codes))})",
+                codes,
+            )
+        }
+        actions = defense.round_actions(
+            basket["picks"],
+            [{**h, "name": names.get(str(h["code"]))} for h in holdings],
+        )
+        return {"trade_date": today, "data_as_of": basket.get("as_of"), "trigger": False, **actions}
+    actions = defense.round_actions(basket["picks"], [])
+    return {"trade_date": today, "data_as_of": basket.get("as_of"), "trigger": True, **actions}
+
+
+def _today_defense(conn: Any) -> dict[str, Any]:
+    """今日防御篮子 + 本轮换仓清单：盘中预估 → 15:00 锁定 → 账本落库后交还账本。"""
+    now = _now()
+    today = now.strftime("%Y-%m-%d")
+    basket = defense.build_cached(conn)
+    state = strategy_store.latest_state_daily(conn, "defense", today) or {}
+    booked = bool(strategy_store.trades(conn, "defense", today, today))
+    phase = "booked" if booked else ("intraday" if now.time() < CLOSE_AT else "close")
+    stored = _CLOSE_ROUND["data"] if _CLOSE_ROUND.get("date") == today else None
+    if stored is not None and phase in ("close", "booked"):
+        return {**basket, "round": {**stored, "phase": phase}}
+    round_plan = _defense_round(conn, basket, today, state, _is_node_day(conn, today))
+    if round_plan is not None:
+        _CLOSE_ROUND.update(date=today, data=round_plan)
+        round_plan = {**round_plan, "phase": phase}
+    return {**basket, "round": round_plan}
+
+
 def _defense_prev_ranks(conn: Any, as_of: str | None) -> tuple[dict[str, int], bool]:
     """前一交易日的全量防御排名 + 排名是否可用。"""
     prev = _previous_trading_day(conn, as_of)
@@ -128,10 +207,11 @@ def _defense_prev_ranks(conn: Any, as_of: str | None) -> tuple[dict[str, int], b
 def defense_preview(date: Optional[str] = None) -> dict[str, Any]:  # noqa: UP045
     """动态防御篮子只读预览：风险状态 + top3 + 国债；不执行交易。
 
+    今日视图额外带 round（本轮目标 vs 账本持仓的买卖清单），15:00 后锁定为当日口径；
     传 date 时按该日截面重建，只使用 date 及以前的数据；交易记录页展开历史防御节点时使用。
     """
     conn = get_conn()
-    data = defense.build_at(conn, date, with_ma60=True) if date else defense.build_cached(conn)
+    data = defense.build_at(conn, date, with_ma60=True) if date else _today_defense(conn)
     prev_ranks, prev_available = ({}, False) if date else _defense_prev_ranks(conn, data.get("as_of"))
     ranking = data.get("ranking") or []
     # 只装饰返回副本：build_cached 的进程内缓存不能带入前一交易日排名。

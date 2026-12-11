@@ -338,6 +338,7 @@ export default function TodayPanel() {
         // 排名快照加载完成前不展示 60 秒轻量预演，避免两套动作短暂打架。
         live={liveOn && !liveRanking.data ? null : live.data}
         livePreview={livePreviewActions}
+        defense={defense.data ?? null}
         updatedAt={overview.dataUpdatedAt}
       />
       <TodayHoldingsCard
@@ -403,6 +404,7 @@ export default function TodayPanel() {
             entryDateByCode={defenseEntry}
             heldLabel={data.preopen ? '换仓后持仓' : '当前持仓'}
             prevRankAvailable={Boolean(defense.data?.prev_rank_available)}
+            round={defense.data?.round ?? null}
           />
         </Col>
       </Row>

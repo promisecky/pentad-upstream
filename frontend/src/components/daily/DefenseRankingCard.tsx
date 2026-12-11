@@ -1,7 +1,7 @@
 import { Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { CoreFactor, DefenseBasket, DefenseCandidate, StrategyEntityToday } from '../../api/types';
-import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
+import type { CoreFactor, DefenseBasket, DefenseCandidate, DefenseRound, StrategyEntityToday } from '../../api/types';
+import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
 import FactorDetailTable from './FactorDetailTable';
 import StrategyRankingCard, { type RankingHeldChip, type RankingRowBase } from './StrategyRankingCard';
@@ -125,6 +125,7 @@ export default function DefenseRankingCard({
   entryDateByCode,
   heldLabel,
   prevRankAvailable,
+  round,
 }: {
   data?: DefenseBasket;
   quotes?: Record<string, QuotePct>;
@@ -137,8 +138,27 @@ export default function DefenseRankingCard({
   entryDateByCode: Map<string, string | null>;
   heldLabel?: string;
   prevRankAvailable?: boolean;
+  /** 本轮换仓清单；与操作卡同源，状态列展示 目标买入/目标卖出/减仓/持有。 */
+  round?: DefenseRound | null;
 }) {
   const ranking = data?.ranking ?? [];
+  const roundActive = Boolean(round && round.phase !== 'booked');
+  type RoundAction = { action: 'buy' | 'sell' | 'trim' | 'hold'; prev: number | null; target: number | null };
+  const roundAction = new Map<string, RoundAction>();
+  if (roundActive && round) {
+    for (const item of round.buy) {
+      roundAction.set(item.code, { action: 'buy', prev: item.prev_weight ?? null, target: item.target_weight ?? null });
+    }
+    for (const item of round.sell) {
+      roundAction.set(item.code, { action: 'sell', prev: item.prev_weight ?? null, target: item.target_weight ?? null });
+    }
+    for (const item of round.trim) {
+      roundAction.set(item.code, { action: 'trim', prev: item.prev_weight ?? null, target: item.target_weight ?? null });
+    }
+    for (const item of round.hold) {
+      roundAction.set(item.code, { action: 'hold', prev: item.prev_weight ?? null, target: item.target_weight ?? null });
+    }
+  }
   const currentEquity = (currentHoldings ?? []).filter((row) => row.code !== '511010');
   const holdingByCode = new Map(currentEquity.map((row) => [row.code, row]));
   const rankByCode = new Map(ranking.map((row) => [row.code, row.rank]));
@@ -214,6 +234,30 @@ export default function DefenseRankingCard({
   };
 
   const renderStatus = (row: DefenseRankRow) => {
+    const hit = roundAction.get(row.code);
+    if (hit) {
+      const info = {
+        buy: { text: '目标买入', color: 'red', title: '本轮目标篮子新进：账本当前未持有，收盘确认后买入。' },
+        sell: { text: '目标卖出', color: 'green', title: '本轮目标篮子剔除：当前持有，收盘确认后卖出。' },
+        trim: { text: '减仓', color: 'orange', title: '本轮目标篮子保留但权重调整，收盘确认后按目标权重建仓。' },
+        hold: { text: '持有', color: 'default', title: '本轮目标篮子保留且权重不变。' },
+      }[hit.action];
+      const weight =
+        hit.action === 'sell'
+          ? hit.prev != null
+            ? `当前 ${fmtPct(hit.prev, 1)}`
+            : ''
+          : hit.target != null && hit.prev != null && Math.abs(hit.prev - hit.target) > 1e-4
+            ? `${fmtPct(hit.prev, 1)}→${fmtPct(hit.target, 1)}`
+            : hit.target != null
+              ? `${fmtPct(hit.target, 1)}`
+              : '';
+      return (
+        <Tooltip title={weight ? `${info.title}（权重 ${weight}）` : info.title}>
+          <Tag color={info.color}>{info.text}</Tag>
+        </Tooltip>
+      );
+    }
     if (row.selected) {
       return <Tag color={currentState === 'defense' ? 'green' : 'default'}>{currentState === 'defense' ? '入选' : '候选入选'}</Tag>;
     }
@@ -336,7 +380,11 @@ export default function DefenseRankingCard({
           {currentState === 'defense' ? '防御中' : currentState === 'cash' ? '空仓' : '正常'}
         </Tag>
       }
-      meta={`数据日 ${data?.as_of ?? '—'} · 节点 ${nodeDate ?? '—'} · 下次 ${nextNode ?? '—'}`}
+      meta={`数据日 ${data?.as_of ?? '—'} · 节点 ${nodeDate ?? '—'} · 下次 ${nextNode ?? '—'}${
+        round
+          ? ` · 本轮${round.phase === 'close' ? '已锁定' : round.phase === 'booked' ? '已入账' : '盘中预估'}${round.trigger ? '（触发）' : ''}`
+          : ''
+      }`}
       rows={rows}
       totalLabel="候选池"
       scoreLabel="防御分"
@@ -365,7 +413,7 @@ export default function DefenseRankingCard({
       )}
       footer={`硬底线后按防御分排序；相关上限 ${data?.corr_cap ?? 0.8}，流动性门槛 ${
         data?.liquidity_cutoff_yi != null ? `${fmtNum(data.liquidity_cutoff_yi, 3)} 亿` : '—'
-      }；状态：入选=进入前3，满额=top3 已满，水下=低于 MA60，相关=与已选 > ${data?.corr_cap ?? 0.8} 而跳过。防御分看下跌捕获/Beta/波动/回撤，和进攻策略分不是同一口径；排名变化 = 前一交易日 → 今日，防御 active 时对全部候选显示，昨日未入池显示「昨未入池」。`}
+      }；状态：入选=进入前3，满额=top3 已满，水下=低于 MA60，相关=与已选 > ${data?.corr_cap ?? 0.8} 而跳过。防御分看下跌捕获/Beta/波动/回撤，和进攻策略分不是同一口径；排名变化 = 前一交易日 → 今日，防御 active 时对全部候选显示，昨日未入池显示「昨未入池」。${roundActive ? ' 本轮清单与操作卡同源：目标买入=新进，目标卖出=剔除，减仓=保留但调权。' : ''}`}
     />
   );
 }

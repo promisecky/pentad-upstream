@@ -55,6 +55,8 @@ export interface DailyLive {
   /** 行情时间戳(YYYY-MM-DD HH:MM:SS), 说明预选基于哪个时点的价格。 */
   as_of?: string | null;
   is_trading?: boolean;
+  /** intraday=盘中预估；close=15:00 后本轮已锁定、待账本落库。 */
+  phase?: 'intraday' | 'close';
   last_day?: string;
   /** 今日是否换仓; 非换仓日目标=沿用上一节点持仓(策略忠实语义, 不虚拟调仓)。 */
   rebalance?: boolean;
