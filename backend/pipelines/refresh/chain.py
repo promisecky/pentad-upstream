@@ -64,9 +64,13 @@ def _core_stale_node(conn: Any, calendar: list[str], last_bar: str) -> str | Non
         str(row["signal_date"])[:10]
         for row in core_store.list_nodes(conn, end=last_bar)
     }
-    for node in nodes:
-        if node not in existing:
-            return node
+    missing = [node for node in nodes if node not in existing]
+    if missing and existing and missing[0] == nodes[0]:
+        # 2015-01-05 是网格锚点: 第一次决策需要前序数据, 重建只产出 2015-01-12 起的节点。
+        # 锚点本身永远不在库中, 不能因此每晚都从 2015 全量重算（1C2G 上约 30 分钟）。
+        missing = missing[1:]
+    if missing:
+        return missing[0]
     for row in core_store.list_nodes(conn, start=nodes[0], end=last_bar):
         if row.get("rule_version") != core_backfill.RULE_VERSION:
             return str(row["signal_date"])[:10]

@@ -16,7 +16,12 @@ from pipelines.refresh import scheduler
 NODE_DAYS = ["2015-01-05", "2015-01-06", "2015-01-07", "2015-01-08", "2015-01-09", "2015-01-12"]
 
 
-def _seed_node(conn: sqlite3.Connection, node: str = NODE_DAYS[-1], complete: int = 0) -> None:
+def _seed_node(
+    conn: sqlite3.Connection,
+    node: str = NODE_DAYS[-1],
+    complete: int = 0,
+    rule_version: str = "attack-v1",
+) -> None:
     calendar_repo.replace_all(NODE_DAYS)
     core_store.replace_node(
         conn,
@@ -24,7 +29,7 @@ def _seed_node(conn: sqlite3.Connection, node: str = NODE_DAYS[-1], complete: in
             "signal_date": node,
             "next_rebalance": None,
             "generated_at": "x",
-            "rule_version": "attack-v1",
+            "rule_version": rule_version,
             "scored": 0,
             "min_aum_yi": 2.0,
             "complete": bool(complete),
@@ -344,6 +349,24 @@ def test_core_stale_node_returns_first_missing_node() -> None:
 
     # 锚点网格下 NODE_DAYS 里只有 01-05 / 01-12 两个节点，01-12 缺失。
     assert refresh_chain._core_stale_node(conn, NODE_DAYS, NODE_DAYS[-1]) == NODE_DAYS[-1]  # noqa: SLF001
+
+
+def test_core_stale_node_ignores_empty_anchor() -> None:
+    """2015-01-05 是网格锚点，重建只产出 01-12 起；锚点缺失不能触发每晚全量重算。"""
+    conn = get_conn()
+    _seed_node(
+        conn,
+        node=NODE_DAYS[-1],
+        complete=1,
+        rule_version=refresh_chain.core_backfill.RULE_VERSION,  # noqa: SLF001
+    )
+    with conn:
+        conn.execute(
+            "INSERT INTO etf_daily (date, code, close, volume) VALUES (?, '510300', 1.0, 1000)",
+            (NODE_DAYS[-1],),
+        )
+
+    assert refresh_chain._core_stale_node(conn, NODE_DAYS, NODE_DAYS[-1]) is None  # noqa: SLF001
 
 
 def test_refresh_strategy_layer_passes_since(monkeypatch: pytest.MonkeyPatch) -> None:
