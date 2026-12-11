@@ -182,6 +182,15 @@ export default function TodayPanel() {
     return Array.from(codes);
   }, [coreBase, heldMap, defenseRows, overview.data]);
   const quotes = useQuotes(quoteCodes, quoteCodes.length > 0);
+  // 全量实时排名行内嵌全市场行情：防御表排在前 40 之外的行也能拿到今日涨跌，
+  // 否则会退回数据日 last_pct，被误读成「今日涨跌」。useQuotes 覆盖的行更新更频繁，优先覆盖。
+  const defenseQuotes = useMemo<Record<string, { pct: number | null }>>(() => {
+    const merged: Record<string, { pct: number | null }> = {};
+    for (const row of liveRanking.data?.rows ?? []) {
+      if (row.quote) merged[row.code] = row.quote;
+    }
+    return Object.assign(merged, quotes.data?.quotes ?? {});
+  }, [liveRanking.data, quotes.data]);
   const quotesTrading = quotes.data?.is_trading;
   const liveTrading = live.data?.is_trading;
   const liveRefetch = live.refetch;
@@ -378,7 +387,7 @@ export default function TodayPanel() {
         <Col xs={24} xxl={12}>
           <DefenseRankingCard
             data={defense.data}
-            quotes={quotes.data?.quotes}
+            quotes={defenseQuotes}
             currentHoldings={data.strategies.defense.holdings}
             currentState={data.strategies.defense.state.state}
             loading={defense.isLoading}

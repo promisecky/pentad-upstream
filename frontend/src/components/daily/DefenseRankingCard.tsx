@@ -1,6 +1,6 @@
 import { Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { CoreFactor, DefenseBasket, DefenseCandidate, RealtimeQuote, StrategyEntityToday } from '../../api/types';
+import type { CoreFactor, DefenseBasket, DefenseCandidate, StrategyEntityToday } from '../../api/types';
 import { fmtNum, fmtSignedPct, returnColor } from '../common/format';
 import ExpandedKline from './ExpandedKline';
 import FactorDetailTable from './FactorDetailTable';
@@ -107,6 +107,11 @@ function details(row: DefenseRankRow, names: Map<string, string | null>) {
   );
 }
 
+/** 今日涨跌取用：实时行情快照或全量排名行内嵌行情，两者都只需 pct。 */
+interface QuotePct {
+  pct: number | null;
+}
+
 /** 防御策略排名：与进攻策略共用标题/搜索/当前持仓/下一节点预览/表格列顺序，保留防御因子列。 */
 export default function DefenseRankingCard({
   data,
@@ -122,7 +127,7 @@ export default function DefenseRankingCard({
   prevRankAvailable,
 }: {
   data?: DefenseBasket;
-  quotes?: Record<string, RealtimeQuote>;
+  quotes?: Record<string, QuotePct>;
   currentHoldings?: StrategyEntityToday['holdings'];
   currentState?: 'normal' | 'cash' | 'defense' | null;
   loading: boolean;
