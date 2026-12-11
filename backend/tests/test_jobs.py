@@ -79,6 +79,54 @@ def test_backfill_daily_attaches_raw_close(monkeypatch: pytest.MonkeyPatch) -> N
     assert daily_repo.history("510300")[-1]["close"] == 1.1
 
 
+def test_backfill_daily_falls_back_to_raw_latest_when_qfq_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """腾讯对无复权事件的标的只返回未复权 day；用最新一根补齐当日，历史不回写。"""
+    etf_repo.upsert_list([{"code": "510300", "name": "沪深300ETF"}])
+    days = business_days("2026-11-25", 15)
+    calendar_repo.replace_all(days)
+    daily_repo.upsert_rows(
+        "510300",
+        [{"date": days[-2], "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0, "volume": 100}],
+    )
+
+    def fake_kline(
+        code: str, limit: int = 60, start_date: str | None = None, end_date: str | None = None, fq: str = "qfq"
+    ) -> list[dict]:
+        if fq == "qfq":
+            return []  # 无 qfqday，和腾讯对无复权事件标的的响应一致
+        return [
+            {"date": days[-2], "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0, "volume": 100},
+            {"date": days[-1], "open": 1.1, "close": 1.2, "high": 1.2, "low": 1.1, "volume": 110},
+        ]
+
+    monkeypatch.setattr(kline_fetch, "fetch_kline", fake_kline)
+    jobs.backfill_daily()
+
+    row = daily_repo.history("510300")[-1]
+    assert row["date"] == days[-1]
+    assert row["close"] == 1.2
+    assert row["raw_close"] == 1.2
+
+
+def test_backfill_daily_full_pull_does_not_write_raw_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    """全量拉取不允许用未复权历史冒充 qfq；只有增量最新一根才回退。"""
+    etf_repo.upsert_list([{"code": "510300", "name": "沪深300ETF"}])
+    days = business_days("2026-11-25", 15)
+    calendar_repo.replace_all(days)
+
+    def fake_kline(
+        code: str, limit: int = 60, start_date: str | None = None, end_date: str | None = None, fq: str = "qfq"
+    ) -> list[dict]:
+        if fq == "qfq":
+            return []
+        return [{"date": d, "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0, "volume": 100} for d in days[-3:]]
+
+    monkeypatch.setattr(kline_fetch, "fetch_kline", fake_kline)
+    jobs.backfill_daily()
+
+    assert daily_repo.coverage("510300")["rows"] == 0
+
+
 def test_daily_overlap_applies_dividend_to_trusted_basis(monkeypatch: pytest.MonkeyPatch) -> None:
     code = "512700"
     etf_repo.upsert_list([{"code": code, "name": "银行ETF南方"}])

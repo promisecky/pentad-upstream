@@ -132,16 +132,19 @@ def _audit_start(latest: str | None, end: str, calendar: list[str]) -> str:
     return calendar[max(0, idx - ADJUST_OVERLAP_TRADING_DAYS)]
 
 
-def _raw_closes(code: str, start: str, end: str) -> dict[str, float]:
-    """未复权收盘; 失败不阻断 qfq 落库, 由回填脚本补齐。"""
+def _raw_bars(code: str, start: str, end: str) -> list[dict]:
+    """未复权 OHLCV; 失败不阻断 qfq 落库, 由回填脚本补齐。"""
     try:
-        raw_bars = kline_fetch.fetch_kline(code, start_date=start, end_date=end, fq="")
+        return kline_fetch.fetch_kline(code, start_date=start, end_date=end, fq="") or []
     except Exception as exc:  # noqa: BLE001 - 未复权是辅助口径，失败不应丢 qfq 行情
         print(f"[FETCH] raw_close {code} failed: {type(exc).__name__}: {exc}")
-        return {}
+        return []
+
+
+def _raw_closes(bars: list[dict]) -> dict[str, float]:
     return {
         str(bar["date"])[:10]: float(bar["close"])
-        for bar in raw_bars
+        for bar in bars
         if bar.get("date") and bar.get("close") is not None
     }
 
@@ -190,6 +193,14 @@ def _daily_one(code: str, stats: dict[str, tuple[str, str, int]], today: str, ca
         audit_start = _audit_start(latest, end, calendar)
         fetch_start = start if full_pull else min(start, audit_start)
         rows = kline_fetch.fetch_kline(code, start_date=fetch_start, end_date=end)
+        raw_bars = _raw_bars(code, fetch_start, end)
+        if not rows and raw_bars and not full_pull:
+            # 腾讯对没有复权事件的标的只返回未复权 day（无 qfqday）。前复权最新一根
+            # 与未复权收盘恒等，所以只回退最新一根补当日，绝不把 raw 写进历史。
+            newest = max(raw_bars, key=lambda bar: str(bar["date"]))
+            if str(newest["date"])[:10] >= start:
+                rows = [dict(newest)]
+                print(f"[FETCH] qfq missing {code}, 最新一根回退未复权 {newest['date']}")
         if not rows:
             continue
         if not full_pull:
@@ -198,7 +209,7 @@ def _daily_one(code: str, stats: dict[str, tuple[str, str, int]], today: str, ca
             rows_to_write = [row for row in rows if str(row["date"])[:10] >= start]
         else:
             rows_to_write = rows
-        raw = _raw_closes(code, fetch_start, end)
+        raw = _raw_closes(raw_bars)
         for row in rows_to_write:
             value = raw.get(str(row["date"])[:10])
             if value is not None:
