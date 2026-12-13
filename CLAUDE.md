@@ -26,6 +26,10 @@ Startup creates all schemas, starts the TaskRunner worker, and (unless `PENTAD_E
 # single test
 .venv/bin/python -m pytest tests/test_smoke.py::test_schemas_and_calendar_queries -q
 
+# seed snapshot
+.venv/bin/python scripts/build_seed.py --src ../data/dailyscope.db
+.venv/bin/python scripts/restore_seed.py
+
 # read-only / no background jobs
 PENTAD_ENABLE_SCHEDULER=0 .venv/bin/python -m uvicorn app.main:app --port 8003
 ```
@@ -46,6 +50,8 @@ VITE_APP_BASE=/pentad/ npm run build   # subpath deployment
 
 `PENTAD_HOME` (fallback `DAILYSCOPE_HOME`) defaults to `<repo>/data`; the SQLite DB is `<PENTAD_HOME>/dailyscope.db`. The repo may contain a ~779 MB production snapshot locally for cold start; `data/*.db*` is gitignored and must be copied separately.
 
+`backend/seed/` is the tracked warm-start snapshot (gzip CSV + manifest, currently 19 tables / ~96 MB). `RebuildAllData` defaults to `use_seed=true`: it restores empty tables first, then only fetches/rebuilds dates after the seed cutoff. If the seed already covers the requested end date, online backfills are skipped; use `reset_allweather=true` when a full allweather recomputation is explicitly required. Regenerate the seed from a current DB with `scripts/build_seed.py`; restore it with `scripts/restore_seed.py`.
+
 ## Architecture
 
 ### Backend module boundaries
@@ -53,7 +59,7 @@ VITE_APP_BASE=/pentad/ npm run build   # subpath deployment
 The backend is layered. Keep these directions:
 
 - `finance/` is the internal financial implementation: market data, macro, rankings, allweather engine, today snapshots. It must not import `application/`, `api/`, or `scheduler/`.
-- `application/` contains self-explanatory use cases: `RefreshCalendar`, `BackfillShares`, `RebuildAllData`, `CaptureIntradaySnapshot`, `SettleTradingDay`, plus `tasks.py` (TaskRunner) and `status.py`.
+- `application/` contains self-explanatory use cases: `RefreshCalendar`, `BackfillShares`, `RebuildAllData`, `CaptureIntradaySnapshot`, `SettleTradingDay`, plus `tasks.py` (TaskRunner), `status.py`, and `seed.py` (warm-start snapshot build/restore).
 - `scheduler/` is only timing: `plan.py` decides what is due, `loop.py` submits jobs to the TaskRunner. It must not import `finance/` internals.
 - `api/routers/` is HTTP: parse params, call application use cases for writes and `finance/*` read models for read-only queries, return JSON.
 - Only `app/composition.py` wires the layers. `ensure_schemas()` order is core → calendar → finance → allweather → today → ops.

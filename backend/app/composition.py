@@ -11,6 +11,7 @@ from typing import Any
 
 from app.application.calendar import RefreshCalendar
 from app.application.rebuild import RebuildAllData
+from app.application.seed import SeedStore
 from app.application.settlement import SettleTradingDay
 from app.application.shares import BackfillShares
 from app.application.snapshot import CaptureIntradaySnapshot
@@ -87,6 +88,7 @@ def build_application() -> Application:
             services.macro,
             services.rankings,
             services.allweather,
+            seed=SeedStore(),
         ),
         settlement=SettleTradingDay(
             services.calendar,

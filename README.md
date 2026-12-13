@@ -106,6 +106,19 @@ npm run dev          # http://127.0.0.1:5177，/api 代理到 8003
 `<PENTAD_HOME>/dailyscope.db`。如需冷启动，可单独放一份生产快照到 `data/`；
 快照本身不入库（`data/*.db` 已在 `.gitignore` 中排除），迁移时请单独拷贝。
 
+### 预热种子
+
+代码库自带 `backend/seed/`（gzip CSV + manifest），空库可先还原种子，再只补截止日后的增量：
+
+```bash
+cd backend
+.venv/bin/python scripts/restore_seed.py          # 按当前 PENTAD_HOME 还原
+.venv/bin/python scripts/build_seed.py --src ../data/dailyscope.db  # 重新生成种子
+```
+
+`POST /api/ops/rebuild` 默认 `use_seed=true`：种子覆盖到最新交易日时只还原、不再全量拉取；
+种子未覆盖到请求截止日时，仅对截止日之后做增量。
+
 构建：
 
 ```bash

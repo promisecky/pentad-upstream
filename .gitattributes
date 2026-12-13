@@ -1,0 +1,2 @@
+backend/seed/*.csv.gz binary
+backend/seed/manifest.json text eol=lf

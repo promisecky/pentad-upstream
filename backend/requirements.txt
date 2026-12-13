@@ -2,6 +2,7 @@ fastapi
 uvicorn[standard]
 requests
 akshare
+pandas
 pyyaml
 pytest
 ruff

@@ -58,6 +58,10 @@ class _Market:
         self.calls.append(("market.backfill_daily_full",))
         return {"etfs": 1}
 
+    def backfill_daily_incremental(self, cutoff: str):
+        self.calls.append(("market.backfill_daily_incremental", cutoff))
+        return {"etfs": 1}
+
     def backfill_index(self):
         self.calls.append(("market.backfill_index",))
         return {"indices": 1}
@@ -69,6 +73,16 @@ class _Market:
     def detect_share_conversions(self):
         self.calls.append(("market.detect_share_conversions",))
         return {"codes": 1}
+
+
+class _Seed:
+    def __init__(self, calls: list[tuple], cutoff: str) -> None:
+        self.calls = calls
+        self.cutoff = cutoff
+
+    def restore(self, conn, on_rows=None):
+        self.calls.append(("seed.restore", self.cutoff))
+        return {"cutoff": self.cutoff, "tables": {"etf_daily": 1}, "rows": 1}
 
 
 class _Macro:
@@ -185,3 +199,46 @@ def test_rebuild_runs_steps_in_dependency_order():
         ("rankings.build_day", "2026-12-02"),
         ("allweather.run", "2026-12-01", "2026-12-03", True),
     ]
+
+
+def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
+    ensure_schemas()
+    calls: list[tuple] = []
+    calendar, market, macro, rankings, allweather = _services(calls)
+    seed = _Seed(calls, "2026-12-01")
+    use_case = RebuildAllData(calendar, market, macro, rankings, allweather, seed=seed)
+
+    result = use_case.run(RebuildRequest(end="2026-12-03"))
+
+    assert result["seed"]["cutoff"] == "2026-12-01"
+    assert calls == [
+        ("seed.restore", "2026-12-01"),
+        ("calendar.refresh", True),
+        ("market.refresh_universe",),
+        ("market.backfill_daily_incremental", "2026-12-01"),
+        ("market.backfill_index",),
+        ("market.backfill_shares_range", "2026-12-03"),
+        ("market.detect_share_conversions",),
+        ("market.audit_adjustments",),
+        ("macro.rebuild", "2026-12-01", "2026-12-03"),
+        ("macro.rebuild_breadth", "2026-12-03"),
+        ("rankings.build_day", "2026-12-02"),
+        ("allweather.run", "2026-12-01", "2026-12-03", False),
+    ]
+
+
+def test_rebuild_with_complete_seed_skips_online_steps():
+    ensure_schemas()
+    calls: list[tuple] = []
+    calendar, market, macro, rankings, allweather = _services(calls)
+    seed = _Seed(calls, "2026-12-03")
+    use_case = RebuildAllData(calendar, market, macro, rankings, allweather, seed=seed)
+
+    result = use_case.run(RebuildRequest(end="2026-12-03"))
+
+    assert result["seed"]["cutoff"] == "2026-12-03"
+    assert calls == [
+        ("seed.restore", "2026-12-03"),
+        ("calendar.refresh", True),
+    ]
+    assert [step["name"] for step in result["steps"]] == ["种子数据", "交易日历", "在线补齐"]

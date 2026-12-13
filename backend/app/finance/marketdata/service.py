@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from app.core.db import get_conn
+from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.marketdata import jobs
 from app.finance.marketdata.repositories import adjustments as adjust_repo
+from app.finance.marketdata.repositories import daily as daily_repo
 from app.finance.marketdata.repositories import etfs as etf_repo
 from app.finance.marketdata.sources import realtime
 
@@ -37,6 +40,27 @@ class MarketDataService:
 
     def backfill_daily_full(self) -> dict[str, Any]:
         return jobs.backfill_daily(full=True)
+
+    def backfill_daily_incremental(self, cutoff: str) -> dict[str, Any]:
+        """种子恢复后的增量：不重拉已有历史，跳过从未有过 K 线的旧标的。
+
+        种子已覆盖最近交易日时直接跳过，避免部署当天仍对全市场发请求。
+        """
+        latest_trading = get_calendar_api().last_trading_day(
+            datetime.now().date().isoformat()
+        )
+        if not latest_trading or latest_trading <= cutoff:
+            return {"etfs": 0, "rows": 0, "blocked": False, "message": "种子已覆盖最新交易日"}
+        stats = daily_repo.stats_per_code()
+        selected: list[str] = []
+        for row in get_conn().execute(
+            "SELECT code, list_date FROM etfs WHERE status='active' ORDER BY code"
+        ):
+            code = str(row["code"])
+            list_date = str(row["list_date"])[:10] if row["list_date"] else None
+            if code in stats or (list_date is not None and list_date > cutoff):
+                selected.append(code)
+        return jobs.backfill_daily(codes=selected)
 
     def ensure_index(self, day: str) -> dict[str, Any]:
         return jobs.backfill_index()

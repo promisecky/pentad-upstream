@@ -50,10 +50,14 @@ export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
   const [rebuildStart, setRebuildStart] = useState<Dayjs | null>(null);
   const [rebuildEnd, setRebuildEnd] = useState<Dayjs | null>(null);
   const [resetAllweather, setResetAllweather] = useState(false);
+  const [useSeed, setUseSeed] = useState(true);
 
-  const runRebuild = useRunOpsTask<{ start?: string; end?: string; reset_allweather?: boolean }>(
-    runRebuildApi,
-  );
+  const runRebuild = useRunOpsTask<{
+    start?: string;
+    end?: string;
+    reset_allweather?: boolean;
+    use_seed?: boolean;
+  }>(runRebuildApi);
 
   const active = ops?.tasks.active;
   const watermarks = ops?.watermarks ?? {};
@@ -65,6 +69,7 @@ export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
         start: rebuildStart?.format('YYYY-MM-DD'),
         end: rebuildEnd?.format('YYYY-MM-DD'),
         reset_allweather: resetAllweather,
+        use_seed: useSeed,
       },
       {
         onSuccess: (res) => {
@@ -143,7 +148,7 @@ export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
             type="warning"
             showIcon
             message="长任务，后台执行"
-            description="会按 日历 → ETF → 宏观/排名 → 全天候 的顺序重算；建议非交易时段执行，重建期间会占用单任务队列。"
+            description="默认先还原 backend/seed 的预热种子，只补种子截止日之后的增量；种子已覆盖最新交易日时无需联网拉全历史。"
           />
           <Space wrap>
             <DatePicker
@@ -159,14 +164,19 @@ export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
               onChange={setRebuildEnd}
             />
           </Space>
-          <Checkbox
-            checked={resetAllweather}
-            onChange={(event) => setResetAllweather(event.target.checked)}
-          >
-            重置全天候区间
-          </Checkbox>
+          <Space direction="vertical" size={6}>
+            <Checkbox checked={useSeed} onChange={(event) => setUseSeed(event.target.checked)}>
+              优先使用种子快照
+            </Checkbox>
+            <Checkbox
+              checked={resetAllweather}
+              onChange={(event) => setResetAllweather(event.target.checked)}
+            >
+              重置全天候区间
+            </Checkbox>
+          </Space>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            不填日期表示按后端默认锚点到最近交易日；区间重建可用于修复。
+            不填日期表示按后端默认锚点到最近交易日；区间重建可用于修复。关闭种子快照后会回退到全量在线拉取。
           </Typography.Text>
         </Space>
       </Modal>

@@ -37,6 +37,7 @@ class RebuildBody(BaseModel):
     allweather: bool = True
     reset_allweather: bool = False
     breadth_end_only: bool = True
+    use_seed: bool = True
 
 
 class SettleBody(BaseModel):
@@ -114,6 +115,7 @@ def rebuild(body: RebuildBody) -> dict[str, Any]:
         allweather=body.allweather,
         reset_allweather=body.reset_allweather,
         breadth_end_only=body.breadth_end_only,
+        use_seed=body.use_seed,
     )
     return _submit("rebuild", "全量重建", lambda report: application.rebuild.run(request, report))
 

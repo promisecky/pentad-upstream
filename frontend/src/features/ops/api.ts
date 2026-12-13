@@ -15,6 +15,7 @@ export const runRebuild = (body: {
   start?: string;
   end?: string;
   reset_allweather?: boolean;
+  use_seed?: boolean;
 }) => postJson<OpsTriggerResponse>('/api/ops/rebuild', body);
 
 export const settleDay = (body: { date?: string }) =>

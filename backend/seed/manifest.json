@@ -1,0 +1,552 @@
+{
+  "format": 2,
+  "generated_at": "2026-12-13 11:14:55",
+  "cutoff": "2026-12-11",
+  "source": "dailyscope.db",
+  "tables": {
+    "app_meta": {
+      "rows": 2,
+      "columns": [
+        "key",
+        "value",
+        "updated_at"
+      ],
+      "types": {
+        "key": "TEXT",
+        "value": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "app_meta.csv.gz",
+      "date_column": null
+    },
+    "etfs": {
+      "rows": 1908,
+      "columns": [
+        "code",
+        "name",
+        "fund_type",
+        "list_date",
+        "track_index",
+        "updated_at",
+        "status",
+        "last_seen_at",
+        "delisted_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "name": "TEXT",
+        "fund_type": "TEXT",
+        "list_date": "TEXT",
+        "track_index": "TEXT",
+        "updated_at": "TEXT",
+        "status": "TEXT",
+        "last_seen_at": "TEXT",
+        "delisted_at": "TEXT"
+      },
+      "file": "etfs.csv.gz",
+      "date_column": null
+    },
+    "trade_calendar": {
+      "rows": 8797,
+      "columns": [
+        "date"
+      ],
+      "types": {
+        "date": "TEXT"
+      },
+      "file": "trade_calendar.csv.gz",
+      "date_column": null
+    },
+    "indices": {
+      "rows": 11,
+      "columns": [
+        "code",
+        "name",
+        "updated_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "name": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "indices.csv.gz",
+      "date_column": null
+    },
+    "etf_daily": {
+      "rows": 1608903,
+      "columns": [
+        "date",
+        "code",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "raw_close"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "open": "REAL",
+        "close": "REAL",
+        "high": "REAL",
+        "low": "REAL",
+        "volume": "REAL",
+        "raw_close": "REAL"
+      },
+      "file": "etf_daily.csv.gz",
+      "date_column": "date"
+    },
+    "etf_shares": {
+      "rows": 1540304,
+      "columns": [
+        "date",
+        "code",
+        "shares_yi"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "shares_yi": "REAL"
+      },
+      "file": "etf_shares.csv.gz",
+      "date_column": "date"
+    },
+    "etf_share_scale": {
+      "rows": 4106,
+      "columns": [
+        "code",
+        "date",
+        "ratio",
+        "method",
+        "detected_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "date": "TEXT",
+        "ratio": "REAL",
+        "method": "TEXT",
+        "detected_at": "TEXT"
+      },
+      "file": "etf_share_scale.csv.gz",
+      "date_column": "date"
+    },
+    "etf_adjust_event": {
+      "rows": 48,
+      "columns": [
+        "code",
+        "ex_date",
+        "kind",
+        "factor",
+        "offset",
+        "source",
+        "evidence_json",
+        "detected_at",
+        "applied_at",
+        "applied_factor",
+        "applied_offset",
+        "basis_version",
+        "note"
+      ],
+      "types": {
+        "code": "TEXT",
+        "ex_date": "TEXT",
+        "kind": "TEXT",
+        "factor": "REAL",
+        "offset": "REAL",
+        "source": "TEXT",
+        "evidence_json": "TEXT",
+        "detected_at": "TEXT",
+        "applied_at": "TEXT",
+        "applied_factor": "REAL",
+        "applied_offset": "REAL",
+        "basis_version": "TEXT",
+        "note": "TEXT"
+      },
+      "file": "etf_adjust_event.csv.gz",
+      "date_column": "ex_date"
+    },
+    "etf_adjust_state": {
+      "rows": 1698,
+      "columns": [
+        "code",
+        "basis_kind",
+        "basis_version",
+        "basis_at",
+        "last_audit_at",
+        "last_audit_end",
+        "pending_reason",
+        "note"
+      ],
+      "types": {
+        "code": "TEXT",
+        "basis_kind": "TEXT",
+        "basis_version": "TEXT",
+        "basis_at": "TEXT",
+        "last_audit_at": "TEXT",
+        "last_audit_end": "TEXT",
+        "pending_reason": "TEXT",
+        "note": "TEXT"
+      },
+      "file": "etf_adjust_state.csv.gz",
+      "date_column": null
+    },
+    "index_daily": {
+      "rows": 54827,
+      "columns": [
+        "date",
+        "code",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "amount_yi",
+        "cons_number",
+        "pe"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "open": "REAL",
+        "close": "REAL",
+        "high": "REAL",
+        "low": "REAL",
+        "volume": "REAL",
+        "amount_yi": "REAL",
+        "cons_number": "REAL",
+        "pe": "REAL"
+      },
+      "file": "index_daily.csv.gz",
+      "date_column": "date"
+    },
+    "fact_macro_daily": {
+      "rows": 2902,
+      "columns": [
+        "signal_date",
+        "hs300_close",
+        "hs300_ma250",
+        "hs300_below_ma250",
+        "breadth60",
+        "breadth_threshold",
+        "risk_condition",
+        "generated_at",
+        "ret1_valid",
+        "ret1_up",
+        "ret1_down",
+        "ret1_flat",
+        "ret1_up_ratio",
+        "ret1_down_ratio",
+        "ret1_flat_ratio",
+        "median_ret1"
+      ],
+      "types": {
+        "signal_date": "TEXT",
+        "hs300_close": "REAL",
+        "hs300_ma250": "REAL",
+        "hs300_below_ma250": "INTEGER",
+        "breadth60": "REAL",
+        "breadth_threshold": "REAL",
+        "risk_condition": "INTEGER",
+        "generated_at": "TEXT",
+        "ret1_valid": "INTEGER",
+        "ret1_up": "INTEGER",
+        "ret1_down": "INTEGER",
+        "ret1_flat": "INTEGER",
+        "ret1_up_ratio": "REAL",
+        "ret1_down_ratio": "REAL",
+        "ret1_flat_ratio": "REAL",
+        "median_ret1": "REAL"
+      },
+      "file": "fact_macro_daily.csv.gz",
+      "date_column": "signal_date"
+    },
+    "fact_macro_breadth": {
+      "rows": 21472,
+      "columns": [
+        "signal_date",
+        "code",
+        "name",
+        "theme",
+        "group_name",
+        "close",
+        "ma60",
+        "ma59",
+        "deviation",
+        "above",
+        "ret1",
+        "ret5",
+        "ret20",
+        "amount_yi",
+        "aum_yi"
+      ],
+      "types": {
+        "signal_date": "TEXT",
+        "code": "TEXT",
+        "name": "TEXT",
+        "theme": "TEXT",
+        "group_name": "TEXT",
+        "close": "REAL",
+        "ma60": "REAL",
+        "ma59": "REAL",
+        "deviation": "REAL",
+        "above": "INTEGER",
+        "ret1": "REAL",
+        "ret5": "REAL",
+        "ret20": "REAL",
+        "amount_yi": "REAL",
+        "aum_yi": "REAL"
+      },
+      "file": "fact_macro_breadth.csv.gz",
+      "date_column": "signal_date"
+    },
+    "ranking_run": {
+      "rows": 5804,
+      "columns": [
+        "strategy",
+        "signal_date",
+        "status",
+        "rows_total",
+        "universe",
+        "shares_through",
+        "qfq_revision",
+        "rule_version",
+        "data_through",
+        "duration_ms",
+        "error",
+        "generated_at"
+      ],
+      "types": {
+        "strategy": "TEXT",
+        "signal_date": "TEXT",
+        "status": "TEXT",
+        "rows_total": "INTEGER",
+        "universe": "INTEGER",
+        "shares_through": "TEXT",
+        "qfq_revision": "TEXT",
+        "rule_version": "TEXT",
+        "data_through": "TEXT",
+        "duration_ms": "INTEGER",
+        "error": "TEXT",
+        "generated_at": "TEXT"
+      },
+      "file": "ranking_run.csv.gz",
+      "date_column": "signal_date"
+    },
+    "ranking_daily": {
+      "rows": 553516,
+      "columns": [
+        "strategy",
+        "signal_date",
+        "code",
+        "score",
+        "rank",
+        "in_pool",
+        "status",
+        "shares_through",
+        "qfq_revision",
+        "rule_version",
+        "generated_at"
+      ],
+      "types": {
+        "strategy": "TEXT",
+        "signal_date": "TEXT",
+        "code": "TEXT",
+        "score": "REAL",
+        "rank": "INTEGER",
+        "in_pool": "INTEGER",
+        "status": "TEXT",
+        "shares_through": "TEXT",
+        "qfq_revision": "TEXT",
+        "rule_version": "TEXT",
+        "generated_at": "TEXT"
+      },
+      "file": "ranking_daily.csv.gz",
+      "date_column": "signal_date"
+    },
+    "ranking_detail_daily": {
+      "rows": 5804,
+      "columns": [
+        "strategy",
+        "signal_date",
+        "generated_at",
+        "qfq_revision",
+        "payload"
+      ],
+      "types": {
+        "strategy": "TEXT",
+        "signal_date": "TEXT",
+        "generated_at": "TEXT",
+        "qfq_revision": "TEXT",
+        "payload": "BLOB"
+      },
+      "file": "ranking_detail_daily.csv.gz",
+      "date_column": "signal_date"
+    },
+    "allweather_state_daily": {
+      "rows": 2902,
+      "columns": [
+        "date",
+        "state_before",
+        "state",
+        "regime",
+        "is_due",
+        "is_rebalance",
+        "reason",
+        "last_rebalance_date",
+        "days_since_rebalance",
+        "nav_start",
+        "nav",
+        "day_return",
+        "contribution_sum",
+        "cash_weight_start",
+        "cash_weight",
+        "positions_count",
+        "turnover",
+        "segment_start_date",
+        "segment_start_nav",
+        "segment_return",
+        "closed_segment_return",
+        "macro_date",
+        "breadth60",
+        "breadth_threshold",
+        "hs300_close",
+        "hs300_ma250",
+        "hs300_below_ma250",
+        "risk_condition",
+        "data_status",
+        "data_note",
+        "rule_version",
+        "qfq_revision",
+        "created_at"
+      ],
+      "types": {
+        "date": "TEXT",
+        "state_before": "TEXT",
+        "state": "TEXT",
+        "regime": "TEXT",
+        "is_due": "INTEGER",
+        "is_rebalance": "INTEGER",
+        "reason": "TEXT",
+        "last_rebalance_date": "TEXT",
+        "days_since_rebalance": "INTEGER",
+        "nav_start": "REAL",
+        "nav": "REAL",
+        "day_return": "REAL",
+        "contribution_sum": "REAL",
+        "cash_weight_start": "REAL",
+        "cash_weight": "REAL",
+        "positions_count": "INTEGER",
+        "turnover": "REAL",
+        "segment_start_date": "TEXT",
+        "segment_start_nav": "REAL",
+        "segment_return": "REAL",
+        "closed_segment_return": "REAL",
+        "macro_date": "TEXT",
+        "breadth60": "REAL",
+        "breadth_threshold": "REAL",
+        "hs300_close": "REAL",
+        "hs300_ma250": "REAL",
+        "hs300_below_ma250": "INTEGER",
+        "risk_condition": "INTEGER",
+        "data_status": "TEXT",
+        "data_note": "TEXT",
+        "rule_version": "TEXT",
+        "qfq_revision": "TEXT",
+        "created_at": "TEXT"
+      },
+      "file": "allweather_state_daily.csv.gz",
+      "date_column": "date"
+    },
+    "allweather_position_daily": {
+      "rows": 12822,
+      "columns": [
+        "date",
+        "code",
+        "name",
+        "sleeve",
+        "weight",
+        "close",
+        "price_date",
+        "stale",
+        "entry_date"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "name": "TEXT",
+        "sleeve": "TEXT",
+        "weight": "REAL",
+        "close": "REAL",
+        "price_date": "TEXT",
+        "stale": "INTEGER",
+        "entry_date": "TEXT"
+      },
+      "file": "allweather_position_daily.csv.gz",
+      "date_column": "date"
+    },
+    "allweather_pnl_daily": {
+      "rows": 12818,
+      "columns": [
+        "date",
+        "code",
+        "name",
+        "sleeve",
+        "weight_start",
+        "close_start",
+        "close_end",
+        "day_return",
+        "contribution",
+        "stale"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "name": "TEXT",
+        "sleeve": "TEXT",
+        "weight_start": "REAL",
+        "close_start": "REAL",
+        "close_end": "REAL",
+        "day_return": "REAL",
+        "contribution": "REAL",
+        "stale": "INTEGER"
+      },
+      "file": "allweather_pnl_daily.csv.gz",
+      "date_column": "date"
+    },
+    "allweather_trade_ledger": {
+      "rows": 3823,
+      "columns": [
+        "date",
+        "seq",
+        "code",
+        "name",
+        "action",
+        "prev_weight",
+        "target_weight",
+        "delta_weight",
+        "price",
+        "price_date",
+        "stale",
+        "reason"
+      ],
+      "types": {
+        "date": "TEXT",
+        "seq": "INTEGER",
+        "code": "TEXT",
+        "name": "TEXT",
+        "action": "TEXT",
+        "prev_weight": "REAL",
+        "target_weight": "REAL",
+        "delta_weight": "REAL",
+        "price": "REAL",
+        "price_date": "TEXT",
+        "stale": "INTEGER",
+        "reason": "TEXT"
+      },
+      "file": "allweather_trade_ledger.csv.gz",
+      "date_column": "date"
+    }
+  },
+  "total_rows": 3842467
+}
