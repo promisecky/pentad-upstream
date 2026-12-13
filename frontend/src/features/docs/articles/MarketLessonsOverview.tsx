@@ -35,7 +35,7 @@ export default function MarketLessonsOverview() {
     <div>
       <ArticleTitle
         title="市场课：知止、勿空、智勤"
-        lead="市场不会按教科书走。真正难的不是判断一次牛熊，而是在利润回吐、熊市漫长、反复拉扯时，仍然做出可持续的选择。"
+        lead="市场不会按教科书走。三张图讲的不是三个道理，而是同一个道在三种场景下的执行；普通人缺的往往不是道理，而是术法，以及术法产生的因果。"
       />
 
       <Section title="三课分别解决什么">
@@ -67,10 +67,49 @@ export default function MarketLessonsOverview() {
         </Paragraph>
       </Section>
 
+      <Section title="道、术、因果：三张图讲的是同一件事">
+        <Paragraph>
+          三课不是三个道理，而是同一个道在三种场景下的执行：
+          不预测牛熊，按已经确认的市场形态应对。知止换目标，勿空换仓位，智勤换节奏。
+        </Paragraph>
+        <Paragraph>
+          但道不能直接落地。普通人缺的往往不是“知止”这句话，而是术法：
+          什么时候止？止了之后仓位放在哪里？下一次什么时候再动？
+          所以前两篇先讲宏观四象限和两套策略，这一篇再用三张图把术法的因果摆出来。
+        </Paragraph>
+        <Row gutter={[12, 12]}>
+          <Col xs={24} md={8}>
+            <Card size="small" title="道 · 为什么" style={{ height: '100%' }}>
+              <Text>知止、勿空、智勤。先定目标，再定仓位，最后定节奏。</Text>
+            </Card>
+          </Col>
+          <Col xs={24} md={8}>
+            <Card size="small" title="术 · 怎么做" style={{ height: '100%' }}>
+              <Text>宏观四象限判断牛熊；牛市进攻、熊市防御；固定节点与风险条件执行。</Text>
+            </Card>
+          </Col>
+          <Col xs={24} md={8}>
+            <Card size="small" title="因果 · 做完会怎样" style={{ height: '100%' }}>
+              <Space direction="vertical" size={4}>
+                <Text>2026 切防御后：纯进攻 -12.9% / 全天候 -1.5%。</Text>
+                <Text>2024 空仓转进攻：全年 +17.1% / 全天候 +28.4%。</Text>
+                <Text>2021–2024：全天候 +81.8% / 沪深300 -27.4%。</Text>
+              </Space>
+            </Card>
+          </Col>
+        </Row>
+        <Paragraph style={{ marginBottom: 0 }}>
+          心态不是靠道理撑住的，是靠术法反复产生可复现的结果撑住的。
+          只讲道、不讲术，道会变成鸡汤；术的结果很惨，道也会被连带怀疑。
+          道不会因为别人用错术法而消失，但一个人要相信道，最好自己走通一次“术法 → 因果”。
+        </Paragraph>
+      </Section>
+
       <Section title="为什么把市场课放在框架之后">
         <Paragraph>
-          前两篇讲的是“怎么判断、怎么选股”；这一篇讲的是“判断之后，人怎么不被市场带走”。
-          规则可以帮你计算，但不能替你承受回撤；市场课是把规则变成可执行的心态。
+          市场课放在框架之后，不是因为心态比方法重要，而是因为方法先成立，心态才有东西可依附。
+          同样的行情，按术法做和不按术法做，结果差在哪里；规则可以帮你计算，
+          但只有规则反复产生可复现的结果，心态才有立足点。
         </Paragraph>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
           不需要把这三课当成格言。把它们当成三次自检：目标有没有换？仓位是不是空了？过程是不是又在预测？
