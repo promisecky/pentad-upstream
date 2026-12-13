@@ -118,6 +118,7 @@ export default function PipelinePage() {
           dataSource={tasks.recent}
           columns={taskColumns}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 760 }}
           locale={{ emptyText: '暂无任务' }}
         />
       </Card>

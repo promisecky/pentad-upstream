@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Grid, Input, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
@@ -205,6 +205,8 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
   rowClassName,
   emptyText,
 }: Props<T>) {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -317,6 +319,55 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
     ...extraColumns,
   ];
 
+  /** 手机端保留“排名 / 标的 / 分数 / 当日涨跌”，把状态、排名变化和附加列收进标的下方或折叠区。 */
+  const mobileColumns: ColumnsType<T> = [
+    {
+      title: '排名',
+      width: 40,
+      render: (_, row) => (row.rank == null ? <Tag>—</Tag> : <Tag color={rankTone(row)}>{row.rank}</Tag>),
+    },
+    {
+      title: '标的',
+      width: 100,
+      render: (_, row) => (
+        <div style={{ lineHeight: 1.35, minWidth: 0 }}>
+          <Space size={4} wrap>
+            <Typography.Text strong>{row.code}</Typography.Text>
+            <Typography.Text ellipsis style={{ maxWidth: 92 }}>
+              {shortName(row.name, 12)}
+            </Typography.Text>
+            {renderStatus?.(row)}
+          </Space>
+          {segmentLabel && row.segmentPct != null ? (
+            <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>
+              {segmentLabel} {fmtSignedPct(row.segmentPct)}
+            </div>
+          ) : row.theme ? (
+            <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>{row.theme}</div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      title: scoreLabel,
+      dataIndex: 'score',
+      width: 50,
+      align: 'right',
+      render: (value: number | null) => fmtNum(value, 3),
+    },
+    {
+      title: '当日',
+      dataIndex: 'pct',
+      width: 64,
+      align: 'right',
+      sorter: comparePct,
+      sortDirections: ['descend', 'ascend'],
+      render: (value: number | null) => (
+        <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>
+      ),
+    },
+  ];
+
   if (error) {
     return <Alert type="error" showIcon message={errorTitle} description={String(error)} />;
   }
@@ -365,7 +416,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
           size="small"
           value={keyword}
           placeholder="搜索代码/名称/主题"
-          style={{ width: 240 }}
+          style={{ width: isMobile ? '100%' : 240 }}
           onSearch={handleSearch}
           onChange={(event) => handleSearch(event.target.value)}
         />
@@ -411,12 +462,14 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
         size="small"
         rowKey={(row) => row.code}
         loading={loading}
-        columns={columns}
+        columns={isMobile ? mobileColumns : columns}
         dataSource={filtered}
+        tableLayout={isMobile ? 'fixed' : undefined}
         pagination={{
           current: page,
-          pageSize,
-          showSizeChanger: true,
+          pageSize: isMobile ? 10 : pageSize,
+          simple: isMobile,
+          showSizeChanger: !isMobile,
           pageSizeOptions: ['20', '50', '100'],
           showTotal: (total) => `共 ${total} 只`,
           onChange: (nextPage, nextSize) => {
@@ -424,7 +477,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
             setPageSize(nextSize);
           },
         }}
-        scroll={{ x: tableWidth }}
+        scroll={isMobile ? undefined : { x: tableWidth }}
         onChange={(_pagination, _filters, _sorter, info) => {
           if (info.action === 'sort') setPage(1);
         }}

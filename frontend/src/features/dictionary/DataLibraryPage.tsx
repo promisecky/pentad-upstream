@@ -5,7 +5,9 @@ import {
   Card,
   Checkbox,
   DatePicker,
+  Grid,
   Modal,
+  Select,
   Space,
   Tabs,
   Tag,
@@ -43,6 +45,8 @@ const DATASET_ITEMS = [
  * 唯一重建入口在这里；份额回补是 ETF 子页里的独立 T+1 维护动作。
  */
 export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const navigate = useNavigate();
   const { message } = AntdApp.useApp();
   const { data: ops } = useOpsStatus();
@@ -125,14 +129,33 @@ export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
         )}
       </Card>
 
-      <Tabs
-        size="small"
-        activeKey={dataset}
-        onChange={(key) => {
-          if (key !== dataset) navigate(dataLibraryPath(key as DataDataset));
-        }}
-        items={[...DATASET_ITEMS]}
-      />
+      {isMobile ? (
+        <>
+          <Select
+            size="large"
+            value={dataset}
+            onChange={(key) => {
+              if (key !== dataset) navigate(dataLibraryPath(key as DataDataset));
+            }}
+            options={DATASET_ITEMS.map((item) => ({ value: item.key, label: item.label }))}
+            style={{ width: '100%' }}
+            aria-label="选择数据集"
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            表格列较多时可左右滑动查看完整列。
+          </Typography.Text>
+          {DATASET_ITEMS.find((item) => item.key === dataset)?.children}
+        </>
+      ) : (
+        <Tabs
+          size="small"
+          activeKey={dataset}
+          onChange={(key) => {
+            if (key !== dataset) navigate(dataLibraryPath(key as DataDataset));
+          }}
+          items={[...DATASET_ITEMS]}
+        />
+      )}
 
       <Modal
         title="全量重建冷库"

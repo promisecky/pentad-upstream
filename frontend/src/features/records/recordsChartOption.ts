@@ -142,9 +142,10 @@ function tooltipHtml(rows: RecordsOverviewRow[], index: number): string {
 }
 
 /** 记录页走势：宏观四象限背景 + 全天候/沪深300 净值 + 回撤。 */
-export function buildRecordsChartOption(data: RecordsOverview): EChartsOption | null {
+export function buildRecordsChartOption(data: RecordsOverview, isMobile = false): EChartsOption | null {
   const rows = data.rows;
   if (rows.length < 2) return null;
+  const axisFont = isMobile ? 9 : 10;
   const dates = rows.map((row) => row.date);
   const regimes = rows.map(regimeOf);
   const firstNav = data.start_nav ?? rows[0].nav;
@@ -240,17 +241,17 @@ export function buildRecordsChartOption(data: RecordsOverview): EChartsOption | 
     legend: {
       top: 0,
       left: 'center',
-      itemGap: 10,
-      itemWidth: 10,
-      itemHeight: 8,
-      textStyle: { fontSize: 10, color: '#8c8c8c' },
+      itemGap: isMobile ? 6 : 10,
+      itemWidth: isMobile ? 8 : 10,
+      itemHeight: isMobile ? 7 : 8,
+      textStyle: { fontSize: isMobile ? 9 : 10, color: '#8c8c8c' },
       data: ['全天候策略', '沪深300', 'MA250偏离', 'breadth60'],
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
     grid: [
-      { left: 64, right: 64, top: 34, height: '24%' },
-      { left: 64, right: 64, top: '40%', height: '28%' },
-      { left: 64, right: 64, top: '75%', height: '12%' },
+      { left: isMobile ? 38 : 64, right: isMobile ? 42 : 64, top: 34, height: '24%' },
+      { left: isMobile ? 38 : 64, right: isMobile ? 42 : 64, top: '40%', height: '28%' },
+      { left: isMobile ? 38 : 64, right: isMobile ? 42 : 64, top: '75%', height: '12%' },
     ],
     xAxis: [
       {
@@ -274,7 +275,7 @@ export function buildRecordsChartOption(data: RecordsOverview): EChartsOption | 
         data: dates,
         gridIndex: 2,
         boundaryGap: false,
-        axisLabel: { fontSize: 10, color: '#8c8c8c', hideOverlap: true },
+        axisLabel: { fontSize: axisFont, color: '#8c8c8c', hideOverlap: true },
         axisLine: { lineStyle: { color: '#d9d9d9' } },
       },
     ],
@@ -284,7 +285,7 @@ export function buildRecordsChartOption(data: RecordsOverview): EChartsOption | 
         type: 'value',
         min: -maxAbs,
         max: maxAbs,
-        axisLabel: { fontSize: 10, color: MA_COLOR, formatter: '{value}%' },
+        axisLabel: { fontSize: axisFont, color: MA_COLOR, formatter: '{value}%' },
         splitLine: { lineStyle: { color: '#f0f0f0' } },
       },
       {
@@ -295,7 +296,7 @@ export function buildRecordsChartOption(data: RecordsOverview): EChartsOption | 
         interval: 20,
         position: 'right',
         axisLabel: {
-          fontSize: 10,
+          fontSize: axisFont,
           color: BREADTH_COLOR,
           formatter: (value: number) => (value < 0 || value > 100 ? '' : `${value}%`),
         },
@@ -304,19 +305,19 @@ export function buildRecordsChartOption(data: RecordsOverview): EChartsOption | 
       {
         gridIndex: 1,
         type: 'value',
-        axisLabel: { fontSize: 10, color: '#8c8c8c', formatter: '{value}%' },
+        axisLabel: { fontSize: axisFont, color: '#8c8c8c', formatter: '{value}%' },
         splitLine: { lineStyle: { color: '#f0f0f0' } },
       },
       {
         gridIndex: 2,
         type: 'value',
-        axisLabel: { fontSize: 10, color: '#8c8c8c', formatter: '{value}%' },
+        axisLabel: { fontSize: axisFont, color: '#8c8c8c', formatter: '{value}%' },
         splitLine: { lineStyle: { color: '#f5f5f5' } },
       },
     ],
     dataZoom: [
       { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100 },
-      { type: 'slider', xAxisIndex: [0, 1, 2], bottom: 4, height: 18 },
+      { type: 'slider', xAxisIndex: [0, 1, 2], bottom: 4, height: isMobile ? 14 : 18 },
     ],
     series: [
       {

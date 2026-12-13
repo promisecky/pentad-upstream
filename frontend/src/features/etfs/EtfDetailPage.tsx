@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Card, Col, Descriptions, Empty, Row, Segmented, Space, Spin, Statistic, Table, Tag, Tooltip, Typography, theme } from 'antd';
+import { Alert, Card, Col, Descriptions, Empty, Grid, Row, Segmented, Space, Spin, Statistic, Table, Tag, Tooltip, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -64,6 +64,8 @@ const AMOUNT_BASIS_LABEL: Record<string, string> = {
 export default function EtfDetail() {
   const { code = '' } = useParams();
   const location = useLocation();
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const { token } = theme.useToken();
   const [period, setPeriod] = useState<KlinePeriod>('day');
   const [rangeIndex, setRangeIndex] = useState(1);
@@ -184,6 +186,13 @@ export default function EtfDetail() {
       align: 'right',
       render: (v: number | null) => (v == null ? '—' : v.toFixed(2)),
     },
+  ];
+
+  const mobileRawColumns: ColumnsType<DailyBar> = [
+    { title: '日期', dataIndex: 'date', width: 92 },
+    { title: '收盘', dataIndex: 'close', width: 76, align: 'right', render: (v: number | null) => fmt(v) },
+    { title: '最高', dataIndex: 'high', width: 76, align: 'right', render: (v: number | null) => fmt(v) },
+    { title: '最低', dataIndex: 'low', width: 76, align: 'right', render: (v: number | null) => fmt(v) },
   ];
 
   return (
@@ -357,10 +366,10 @@ export default function EtfDetail() {
         <Table<DailyBar>
           rowKey="date"
           size="small"
-          columns={rawColumns}
+          columns={isMobile ? mobileRawColumns : rawColumns}
           dataSource={rawRows}
           pagination={{ pageSize: 20, showSizeChanger: false }}
-          scroll={{ x: 1120 }}
+          scroll={isMobile ? undefined : { x: 1120 }}
           onRow={(row) => ({
             onClick: () => setSelectedDate(row.date),
             style: row.date === rawView?.date ? { background: token.colorPrimaryBg } : undefined,

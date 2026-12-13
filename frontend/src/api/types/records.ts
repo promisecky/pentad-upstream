@@ -40,6 +40,12 @@ export interface RecordsOverviewRow {
   pnl: RecordsPnlRow[];
 }
 
+export interface RecordsOverviewMeta {
+  latest_date: string | null;
+  rule_version: string | null;
+  qfq_revision: string | null;
+}
+
 export interface RecordsOverview {
   start: string | null;
   end: string | null;
@@ -47,4 +53,5 @@ export interface RecordsOverview {
   start_hs300: number | null;
   count: number;
   rows: RecordsOverviewRow[];
+  meta: RecordsOverviewMeta;
 }

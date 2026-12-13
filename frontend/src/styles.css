@@ -380,6 +380,12 @@ a {
   min-width: 120px;
 }
 
+.records-toolbar__refresh {
+  padding-left: 6px;
+  border-left: 1px solid var(--pentad-border);
+  line-height: 1;
+}
+
 .record-day-modal .ant-modal {
   max-width: calc(100vw - 24px);
 }

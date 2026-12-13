@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Card, Col, DatePicker, Empty, Grid, Row, Segmented, Space, Statistic, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import type { ECharts } from 'echarts';
@@ -8,6 +9,7 @@ import { MACRO_REGIMES, MACRO_REGIME_ORDER } from '@/features/macro/regime';
 import RecordDayModal from './RecordDayModal';
 import RecordsSegmentsCard from './RecordsSegmentsCard';
 import { buildRecordsChartOption } from './recordsChartOption';
+import { clearRecordsCache } from './recordsCache';
 import { useRecordsOverview } from './useRecords';
 
 type Range = '1y' | '3y' | 'all' | 'custom';
@@ -29,6 +31,8 @@ function startForRange(range: Range, customStart: string | null): string | undef
 /** 记录：全天候历史走势 + 换仓区间 + 日度明细。 */
 export default function RecordsPage() {
   const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
+  const queryClient = useQueryClient();
   const [range, setRange] = useState<Range>('3y');
   const [customStart, setCustomStart] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -41,7 +45,10 @@ export default function RecordsPage() {
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
-  const option = useMemo(() => (data ? buildRecordsChartOption(data) : null), [data]);
+  const option = useMemo(
+    () => (data ? buildRecordsChartOption(data, isMobile) : null),
+    [data, isMobile],
+  );
 
   const first = rows[0];
   const last = rows[rows.length - 1];
@@ -122,6 +129,23 @@ export default function RecordsPage() {
               <Typography.Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
                 截止 {data?.end ?? '最新'}
               </Typography.Text>
+              {overview.isFetching && data ? (
+                <Typography.Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+                  更新中…
+                </Typography.Text>
+              ) : null}
+              <Typography.Link
+                className="records-toolbar__refresh"
+                style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+                title="清除本地记录缓存并重新拉取当前区间，全量重建后可手动刷新"
+                onClick={() => {
+                  void clearRecordsCache().then(() =>
+                    queryClient.invalidateQueries({ queryKey: ['records', 'overview'] }),
+                  );
+                }}
+              >
+                刷新历史
+              </Typography.Link>
             </div>
           </div>
         }

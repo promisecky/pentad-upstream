@@ -7,5 +7,6 @@ export const fetchRecordsOverview = (start?: string | null, end?: string | null)
   if (start) search.set('start', start);
   if (end) search.set('end', end);
   const suffix = search.toString();
-  return getJson<RecordsOverview>(`/api/records/overview${suffix ? `?${suffix}` : ''}`);
+  // 全历史首次冷加载约 730KB gzip，移动网络下给足 60 秒。
+  return getJson<RecordsOverview>(`/api/records/overview${suffix ? `?${suffix}` : ''}`, 60_000);
 };

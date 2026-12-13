@@ -1,4 +1,4 @@
-import { Alert, Col, Empty, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Col, Empty, Grid, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type {
   AllweatherPnlRow,
@@ -135,6 +135,8 @@ export function PnlTable({
   segmentTotalLabel?: string;
   segmentWindow?: string;
 }) {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const data = rows ?? [];
   const unavailable = pnlUnavailable(data, priceMode);
   let empty = 'PnL 明细缺失，无法归因';
@@ -208,6 +210,52 @@ export function PnlTable({
     },
   ];
 
+  const mobileColumns: ColumnsType<AllweatherPnlRow> = [
+    {
+      title: '标的',
+      width: 140,
+      render: (_, row) => (
+        <div style={{ lineHeight: 1.35, minWidth: 0 }}>
+          <Space size={4} wrap>
+            <Typography.Text strong>{row.code}</Typography.Text>
+            <Typography.Text>{row.name || '—'}</Typography.Text>
+            {row.stale ? <Tag color="orange">陈旧</Tag> : null}
+          </Space>
+          {segmentReturns ? (
+            <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>
+              {segmentLabel} {fmtSignedPct(segmentReturns[row.code])}
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      title: '权重',
+      dataIndex: 'weight_start',
+      width: 50,
+      align: 'right',
+      render: (value: number) => fmtPct(value, 2),
+    },
+    {
+      title: '当日',
+      dataIndex: 'day_return',
+      width: 54,
+      align: 'right',
+      render: (value: number) => (
+        <span style={{ color: returnColor(value) }}>{fmtSignedPct(value, 2)}</span>
+      ),
+    },
+    {
+      title: '贡献',
+      dataIndex: 'contribution',
+      width: 54,
+      align: 'right',
+      render: (value: number) => (
+        <span style={{ color: returnColor(value) }}>{fmtSignedPp(value, 2)}</span>
+      ),
+    },
+  ];
+
   return (
     <div>
       <Typography.Text strong>{title}</Typography.Text>
@@ -220,8 +268,9 @@ export function PnlTable({
         style={{ marginTop: 6 }}
         pagination={false}
         dataSource={data}
-        scroll={{ x: segmentReturns ? 640 : 540 }}
-        columns={columns}
+        tableLayout={isMobile ? 'fixed' : undefined}
+        scroll={isMobile ? undefined : { x: segmentReturns ? 640 : 540 }}
+        columns={isMobile ? mobileColumns : columns}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} /> }}
       />
       {data.length > 0 && (
@@ -407,6 +456,8 @@ export function HoldingsTable({
   segmentReturns?: Record<string, number>;
   segmentLabel?: string;
 }) {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const data = positions ?? [];
   let empty = '无持仓';
   if (blocked) empty = '持仓不可用（数据阻断）';
@@ -467,6 +518,54 @@ export function HoldingsTable({
     },
   ];
 
+  const mobileColumns: ColumnsType<TodayPreviewPosition> = [
+    {
+      title: '标的',
+      width: 140,
+      render: (_, row) => (
+        <div style={{ lineHeight: 1.35, minWidth: 0 }}>
+          <Space size={4} wrap>
+            <Typography.Text strong>{row.code}</Typography.Text>
+            <Typography.Text>{row.name || '—'}</Typography.Text>
+            {row.stale ? <Tag color="orange">陈旧</Tag> : null}
+          </Space>
+          {row.price_date ? (
+            <div style={{ fontSize: 11, color: 'var(--pentad-muted)' }}>价格日 {row.price_date}</div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      title: '权重',
+      dataIndex: 'weight',
+      width: 50,
+      align: 'right',
+      render: (value: number) => fmtPct(value, 2),
+    },
+    segmentReturns
+      ? {
+          title: segmentLabel,
+          key: 'segment_return',
+          width: 62,
+          align: 'right',
+          render: (_: unknown, row: TodayPreviewPosition) => {
+            const value = segmentReturns[row.code];
+            return (
+              <span style={{ color: returnColor(value) }}>
+                {value == null ? '—' : fmtSignedPct(value)}
+              </span>
+            );
+          },
+        }
+      : {
+          title: '收盘',
+          dataIndex: 'close',
+          width: 70,
+          align: 'right',
+          render: (value: number | null | undefined) => (value == null ? '—' : fmtNum(value, 3)),
+        },
+  ];
+
   return (
     <div>
       <Typography.Text strong>{title}</Typography.Text>
@@ -476,8 +575,9 @@ export function HoldingsTable({
         style={{ marginTop: 6 }}
         pagination={false}
         dataSource={data}
-        scroll={{ x: segmentReturns ? 660 : 560 }}
-        columns={columns}
+        tableLayout={isMobile ? 'fixed' : undefined}
+        scroll={isMobile ? undefined : { x: segmentReturns ? 660 : 560 }}
+        columns={isMobile ? mobileColumns : columns}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} /> }}
       />
       <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>

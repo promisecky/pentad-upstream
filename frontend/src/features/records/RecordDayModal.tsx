@@ -204,7 +204,7 @@ export default function RecordDayModal({
       footer={null}
       width={980}
       wrapClassName="record-day-modal"
-      destroyOnClose
+      destroyOnHidden
     >
       {detail.error ? (
         <Alert type="error" showIcon message="日度记录加载失败" description={String(detail.error)} />

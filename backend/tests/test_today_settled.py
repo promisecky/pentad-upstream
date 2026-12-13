@@ -474,3 +474,6 @@ def test_records_overview_returns_nav_and_hs300_series() -> None:
     assert data["rows"][1]["drawdown"] is not None
     assert {row["code"] for row in data["rows"][1]["pnl"]} == {"510300", "511010"}
     assert abs(sum(row["contribution"] for row in data["rows"][1]["pnl"]) - 0.0105) < 1e-9
+    assert data["meta"]["latest_date"] == "2026-01-05"
+    assert data["meta"]["rule_version"] == ALLWEATHER_RULE_VERSION
+    assert data["meta"]["qfq_revision"] is None

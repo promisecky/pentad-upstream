@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchRecordsOverview } from './api';
+import { loadRecordsOverview, RECORDS_CACHE_VERSION } from './recordsCache';
 
 export function useRecordsOverview(start?: string | null, end?: string | null) {
   return useQuery({
-    queryKey: ['records', 'overview', start ?? null, end ?? null],
-    queryFn: () => fetchRecordsOverview(start, end),
-    staleTime: 60_000,
+    queryKey: ['records', 'overview', RECORDS_CACHE_VERSION, start ?? null, end ?? null],
+    queryFn: () => loadRecordsOverview(start, end),
+    staleTime: 5 * 60_000,
   });
 }

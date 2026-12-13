@@ -47,7 +47,7 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
         "SELECT date, state, state_before, regime, is_rebalance, reason, nav, day_return, "
         " segment_return, closed_segment_return, cash_weight, positions_count, macro_date, "
         " breadth60, breadth_threshold, hs300_close, hs300_ma250, hs300_below_ma250, "
-        " risk_condition, data_status "
+        " risk_condition, data_status, rule_version, qfq_revision "
         f"FROM allweather_state_daily {clause} ORDER BY date",
         params,
     ).fetchall()
@@ -137,6 +137,7 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
     for item in items:
         item["pnl"] = pnl_by_date.get(item["date"], [])
 
+    latest = rows[-1] if rows else None
     return {
         "start": items[0]["date"] if items else start_day,
         "end": items[-1]["date"] if items else end_day,
@@ -144,4 +145,9 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
         "start_hs300": first_hs300,
         "count": len(items),
         "rows": items,
+        "meta": {
+            "latest_date": str(latest["date"])[:10] if latest is not None else None,
+            "rule_version": latest["rule_version"] if latest is not None else None,
+            "qfq_revision": latest["qfq_revision"] if latest is not None else None,
+        },
     }
