@@ -1,5 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Card, Col, DatePicker, Empty, Grid, Row, Segmented, Space, Statistic, Tag, Typography } from 'antd';
+import {
+  Alert,
+  Card,
+  Col,
+  DatePicker,
+  Empty,
+  Grid,
+  Row,
+  Segmented,
+  Space,
+  Statistic,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
 import dayjs from 'dayjs';
 import type { ECharts } from 'echarts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,7 +26,13 @@ import { buildRecordsChartOption } from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
 import { useRecordsOverview } from './useRecords';
 
-type Range = '1y' | '3y' | 'all' | 'custom';
+type Range = '1y' | '3y' | 'all' | 'custom' | `saved:${string}`;
+
+interface SavedRange {
+  id: string;
+  label: string;
+  start: string;
+}
 
 const RANGE_OPTIONS = [
   { label: '近1年', value: '1y' },
@@ -20,12 +40,51 @@ const RANGE_OPTIONS = [
   { label: '全部', value: 'all' },
 ];
 
+const SAVED_RANGES_KEY = 'pentad.records.savedRanges.v1';
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
 
-function startForRange(range: Range, customStart: string | null): string | undefined {
+function startForRange(range: Range, customStart: string | null, savedRanges: SavedRange[]): string | undefined {
   if (range === 'all') return undefined;
   if (range === 'custom') return customStart ?? undefined;
+  if (range.startsWith('saved:')) {
+    return savedRanges.find((item) => `saved:${item.id}` === range)?.start;
+  }
   return dayjs().subtract(range === '1y' ? 1 : 3, 'year').format('YYYY-MM-DD');
+}
+
+function savedRangeLabel(start: string, existing: SavedRange[]): string {
+  const date = dayjs(start);
+  const short = date.month() === 0 && date.date() === 1 ? `${date.year()}起` : date.format('YYYY-MM');
+  return existing.some((item) => item.label === short) ? date.format('YYYY-MM-DD') : short;
+}
+
+function loadSavedRanges(): SavedRange[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_RANGES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    return parsed
+      .flatMap((item): SavedRange[] => {
+        if (!item || typeof item !== 'object') return [];
+        const value = item as Partial<SavedRange>;
+        if (typeof value.start !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.start)) return [];
+        if (seen.has(value.start)) return [];
+        seen.add(value.start);
+        const label =
+          typeof value.label === 'string' && value.label.trim() ? value.label.trim() : value.start;
+        return [{ id: value.start, label, start: value.start }];
+      })
+      .sort((a, b) => a.start.localeCompare(b.start));
+  } catch {
+    return [];
+  }
+}
+
+function fmtRatio(value: number | null): string {
+  return value == null || !Number.isFinite(value) ? '—' : value.toFixed(2);
 }
 
 /** 记录：全天候历史走势 + 换仓区间 + 日度明细。 */
@@ -35,9 +94,73 @@ export default function RecordsPage() {
   const queryClient = useQueryClient();
   const [range, setRange] = useState<Range>('3y');
   const [customStart, setCustomStart] = useState<string | null>(null);
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>(loadSavedRanges);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  const start = startForRange(range, customStart);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SAVED_RANGES_KEY, JSON.stringify(savedRanges));
+    } catch {
+      // 隐私模式下 localStorage 可能不可用，快捷区间仍可在本次会话中使用。
+    }
+  }, [savedRanges]);
+
+  useEffect(() => {
+    const container = document.querySelector<HTMLElement>('.records-toolbar .ant-segmented');
+    const selected = container?.querySelector<HTMLElement>('.ant-segmented-item-selected');
+    if (!container || !selected) return;
+    const bounds = container.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.left < bounds.left) container.scrollLeft -= bounds.left - item.left + 8;
+    else if (item.right > bounds.right) container.scrollLeft += item.right - bounds.right + 8;
+  }, [range, savedRanges.length]);
+
+  const activeSavedRange =
+    range.startsWith('saved:')
+      ? savedRanges.find((item) => `saved:${item.id}` === range)
+      : undefined;
+  const customIsSaved = customStart
+    ? savedRanges.some((item) => item.start === customStart)
+    : false;
+  const start = startForRange(range, customStart, savedRanges);
+  const rangeOptions = [
+    ...RANGE_OPTIONS,
+    ...savedRanges.map((item) => ({
+      value: `saved:${item.id}`,
+      label: (
+        <span className="records-saved-range" title={`${item.start} 起，截止最新交易日`}>
+          {item.label}
+        </span>
+      ),
+    })),
+  ];
+
+  const saveCurrentRange = () => {
+    if (!customStart) return;
+    const existing = savedRanges.find((item) => item.start === customStart);
+    if (existing) {
+      setRange(`saved:${existing.id}`);
+      return;
+    }
+    const saved: SavedRange = {
+      id: customStart,
+      label: savedRangeLabel(customStart, savedRanges),
+      start: customStart,
+    };
+    setSavedRanges((previous) =>
+      [...previous, saved].sort((a, b) => a.start.localeCompare(b.start)),
+    );
+    setRange(`saved:${saved.id}`);
+  };
+
+  const deleteActiveRange = () => {
+    if (!activeSavedRange) return;
+    const fallbackStart = activeSavedRange.start;
+    setSavedRanges((previous) => previous.filter((item) => item.id !== activeSavedRange.id));
+    setCustomStart(fallbackStart);
+    setRange('custom');
+  };
+
   const overview = useRecordsOverview(start);
   const data = overview.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
@@ -58,6 +181,29 @@ export default function RecordsPage() {
   const maxDrawdown = rows.length
     ? Math.min(...rows.map((row) => row.drawdown ?? 0))
     : null;
+  const dailyReturns = rows
+    .slice(1)
+    .map((row) => row.day_return)
+    .filter((value): value is number => value != null && Number.isFinite(value));
+  const meanDaily = dailyReturns.length
+    ? dailyReturns.reduce((sum, value) => sum + value, 0) / dailyReturns.length
+    : null;
+  const dailyStd =
+    meanDaily == null || dailyReturns.length < 2
+      ? null
+      : Math.sqrt(
+          dailyReturns.reduce((sum, value) => sum + (value - meanDaily) ** 2, 0) /
+            (dailyReturns.length - 1),
+        );
+  const sharpe = meanDaily == null || !dailyStd ? null : (meanDaily / dailyStd) * Math.sqrt(252);
+  const periods = Math.max(rows.length - 1, 1);
+  const annualized = cumulative != null && 1 + cumulative > 0 && rows.length > 1
+    ? Math.pow(1 + cumulative, 252 / periods) - 1
+    : null;
+  const calmar =
+    annualized != null && maxDrawdown != null && maxDrawdown < 0
+      ? annualized / Math.abs(maxDrawdown)
+      : null;
   const selectedRow = selectedDate ? rows.find((row) => row.date === selectedDate) : undefined;
 
   /** 折线本身很难点中；用 zrender 把任意网格内的点击换算成日期。 */
@@ -99,9 +245,9 @@ export default function RecordsPage() {
             <Segmented
               size="small"
               value={range}
-              options={RANGE_OPTIONS}
+              options={rangeOptions}
               onChange={(value) => {
-                setRange(value as Range);
+                setRange(String(value) as Range);
                 setCustomStart(null);
               }}
             />
@@ -118,14 +264,34 @@ export default function RecordsPage() {
                 disabledDate={(current) => Boolean(current && current > dayjs().endOf('day'))}
                 onChange={(value) => {
                   if (value) {
-                    setCustomStart(value.format('YYYY-MM-DD'));
-                    setRange('custom');
+                    const formatted = value.format('YYYY-MM-DD');
+                    const existing = savedRanges.find((item) => item.start === formatted);
+                    setCustomStart(formatted);
+                    setRange(existing ? `saved:${existing.id}` : 'custom');
                   } else {
                     setCustomStart(null);
                     setRange('3y');
                   }
                 }}
               />
+              {range === 'custom' && customStart && !customIsSaved ? (
+                <Typography.Link
+                  style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+                  title="保存当前起始日为本地快捷区间（仅当前浏览器），截止始终为最新交易日"
+                  onClick={saveCurrentRange}
+                >
+                  保存
+                </Typography.Link>
+              ) : null}
+              {activeSavedRange ? (
+                <Typography.Link
+                  style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+                  title={`删除快捷区间 ${activeSavedRange.label}`}
+                  onClick={deleteActiveRange}
+                >
+                  删除
+                </Typography.Link>
+              ) : null}
               <Typography.Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
                 截止 {data?.end ?? '最新'}
               </Typography.Text>
@@ -159,28 +325,48 @@ export default function RecordsPage() {
         ) : (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Row gutter={[16, 12]}>
-              <Col xs={12} md={6}>
+              <Col xs={12} sm={8} lg={4}>
                 <Statistic
                   title="区间累计"
                   value={fmtSignedPct(cumulative)}
                   valueStyle={{ color: returnColor(cumulative) }}
                 />
               </Col>
-              <Col xs={12} md={6}>
+              <Col xs={12} sm={8} lg={4}>
                 <Statistic
                   title="最大回撤"
                   value={fmtSignedPct(maxDrawdown)}
                   valueStyle={{ color: returnColor(maxDrawdown) }}
                 />
               </Col>
-              <Col xs={12} md={6}>
+              <Col xs={12} sm={8} lg={4}>
+                <Statistic
+                  title={
+                    <Tooltip title="按日收益年化：日收益均值 ÷ 日收益标准差 × √252，无风险利率按 0。">
+                      <span>夏普比率</span>
+                    </Tooltip>
+                  }
+                  value={fmtRatio(sharpe)}
+                />
+              </Col>
+              <Col xs={12} sm={8} lg={4}>
+                <Statistic
+                  title={
+                    <Tooltip title="区间年化收益 ÷ 最大回撤绝对值；最大回撤为 0 时不展示。">
+                      <span>卡玛比率</span>
+                    </Tooltip>
+                  }
+                  value={fmtRatio(calmar)}
+                />
+              </Col>
+              <Col xs={12} sm={8} lg={4}>
                 <Statistic
                   title="相对沪深300"
                   value={fmtSignedPct(excess)}
                   valueStyle={{ color: returnColor(excess) }}
                 />
               </Col>
-              <Col xs={12} md={6}>
+              <Col xs={12} sm={8} lg={4}>
                 <Statistic
                   title="当前状态"
                   value={STATE_LABEL[last.state] ?? last.state}

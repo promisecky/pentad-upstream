@@ -386,6 +386,10 @@ a {
   line-height: 1;
 }
 
+.records-saved-range {
+  white-space: nowrap;
+}
+
 .record-day-modal .ant-modal {
   max-width: calc(100vw - 24px);
 }
@@ -407,6 +411,12 @@ a {
 
   .records-toolbar .ant-segmented {
     width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .records-toolbar .ant-segmented::-webkit-scrollbar {
+    display: none;
   }
 
   .records-toolbar .ant-segmented-group {
@@ -417,6 +427,10 @@ a {
   .records-toolbar .ant-segmented-item {
     flex: 1;
     text-align: center;
+  }
+
+  .records-toolbar .ant-segmented-item-label {
+    white-space: nowrap;
   }
 
   .records-toolbar__start {
