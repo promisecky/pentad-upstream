@@ -1,7 +1,7 @@
 import { DownOutlined } from '@ant-design/icons';
 import { Dropdown, Space } from 'antd';
 import { Link, useLocation } from 'react-router-dom';
-import { RECORDS_PATH, TODAY_PATH, dataLibraryPath } from '@/app/routes';
+import { DOCS_PATH, RECORDS_PATH, TODAY_PATH, dataLibraryPath } from '@/app/routes';
 
 function navStyle(active: boolean) {
   return {
@@ -23,6 +23,7 @@ export default function HeaderNav() {
     (pathname.startsWith('/dictionary') ||
       pathname.startsWith('/etf/') ||
       pathname.startsWith('/ops'));
+  const docsActive = pathname === DOCS_PATH || pathname.startsWith(`${DOCS_PATH}/`);
 
   return (
     <Space size={24}>
@@ -51,6 +52,9 @@ export default function HeaderNav() {
           运维 <DownOutlined style={{ fontSize: 10 }} />
         </span>
       </Dropdown>
+      <Link to={DOCS_PATH} style={navStyle(docsActive)}>
+        文档
+      </Link>
     </Space>
   );
 }

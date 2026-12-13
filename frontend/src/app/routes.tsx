@@ -10,7 +10,10 @@ export type DataDataset = (typeof DATA_DATASETS)[number];
 
 export const DEFAULT_DATA_DATASET: DataDataset = 'etfs';
 
-export const DEFAULT_DICTIONARY_PATH = '/dictionary/calendar';
+export const HOME_PATH = '/';
+export const DOCS_PATH = '/docs';
+export const CALENDAR_PATH = '/dictionary/calendar';
+export const DEFAULT_DICTIONARY_PATH = CALENDAR_PATH;
 export const TODAY_PATH = '/dictionary/today';
 export const RECORDS_PATH = '/records';
 export const DATA_LIBRARY_PATH = '/dictionary/data';

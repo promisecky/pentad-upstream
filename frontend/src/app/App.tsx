@@ -5,6 +5,8 @@ import HeaderNav from '@/app/layout/HeaderNav';
 import {
   DATA_LIBRARY_PATH,
   DEFAULT_DICTIONARY_PATH,
+  DOCS_PATH,
+  HOME_PATH,
   LEGACY_DATA_TABS,
   OPS_PATH,
   RECORDS_PATH,
@@ -14,6 +16,8 @@ import {
   isDictionaryTab,
 } from '@/app/routes';
 
+const HomePage = lazy(() => import('@/features/home/HomePage'));
+const DocsPage = lazy(() => import('@/features/docs/DocsPage'));
 const DataDictionary = lazy(() => import('@/features/dictionary/DataDictionaryPage'));
 const TodayPage = lazy(() => import('@/features/today/TodayPage'));
 const RecordsPage = lazy(() => import('@/features/records/RecordsPage'));
@@ -27,7 +31,7 @@ export default function App() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Header style={{ display: 'flex', alignItems: 'center', gap: 28, paddingInline: 20 }}>
-        <Link to={DEFAULT_DICTIONARY_PATH} style={{ color: 'inherit' }}>
+        <Link to={HOME_PATH} style={{ color: 'inherit' }} aria-label="返回首页" title="返回首页">
           <Text strong style={{ fontSize: 18 }}>Pentad</Text>
         </Link>
         <HeaderNav />
@@ -35,7 +39,7 @@ export default function App() {
       <Content style={{ padding: 16 }}>
         <Suspense fallback={null}>
           <Routes>
-            <Route path="/" element={<Navigate to={DEFAULT_DICTIONARY_PATH} replace />} />
+            <Route path={HOME_PATH} element={<HomePage />} />
             <Route path="/dictionary" element={<Navigate to={DEFAULT_DICTIONARY_PATH} replace />} />
             <Route path={TODAY_PATH} element={<TodayPage />} />
             <Route path={RECORDS_PATH} element={<RecordsPage />} />
@@ -44,7 +48,9 @@ export default function App() {
             <Route path="/dictionary/:tab" element={<DataDictionaryRoute />} />
             <Route path="/etf/:code" element={<EtfDetail />} />
             <Route path={OPS_PATH} element={<PipelinePage />} />
-            <Route path="*" element={<Navigate to={DEFAULT_DICTIONARY_PATH} replace />} />
+            <Route path={DOCS_PATH} element={<DocsPage />} />
+            <Route path={`${DOCS_PATH}/:slug`} element={<DocsPage />} />
+            <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
           </Routes>
         </Suspense>
       </Content>

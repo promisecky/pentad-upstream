@@ -1,10 +1,12 @@
 import { Alert, Card, Empty, Space, Tag, Typography } from 'antd';
+import { Link } from 'react-router-dom';
 import type {
   TodayAllweatherPreview,
   TodayOfficial,
   TodaySegment,
   TodayStrategySection,
 } from '@/api/types/today';
+import { DOCS_PATH } from '@/app/routes';
 import { fmtNum, fmtSignedPct, returnColor } from '@/shared/format';
 import { AllweatherSummary, HoldingsTable, TradesTable, Warnings } from './AllweatherParts';
 import {
@@ -106,6 +108,12 @@ export default function StrategyDecisionCard({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             来源 {isPreview ? '盘中预估' : '正式记录'} · {section.as_of ?? '—'}
           </Typography.Text>
+          <Link
+            to={`${DOCS_PATH}/strategy-overview`}
+            style={{ fontSize: 12, color: 'var(--pentad-blue)' }}
+          >
+            策略说明 →
+          </Link>
         </Space>
       }
     >

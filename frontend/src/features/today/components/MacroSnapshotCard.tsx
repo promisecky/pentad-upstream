@@ -1,7 +1,9 @@
 import { Alert, Card, Col, Empty, Row, Space, Statistic, Tag, Typography } from 'antd';
 import type { EChartsOption } from 'echarts';
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import type { TodayMacroSection } from '@/api/types/today';
+import { DOCS_PATH } from '@/app/routes';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { fmtPct, fmtSignedPct, returnColor } from '@/shared/format';
 
@@ -118,6 +120,12 @@ export default function MacroSnapshotCard({
       extra={
         <Space wrap size={6}>
           <Tag color={source.color}>{sourceText}</Tag>
+          <Link
+            to={`${DOCS_PATH}/macro-quadrant`}
+            style={{ fontSize: 12, color: 'var(--pentad-blue)' }}
+          >
+            熊牛说明 →
+          </Link>
           {breadthRisk && <Tag color="orange">breadth60 低于阈值</Tag>}
           {market.is_previous && <Tag color="default">历史数据日</Tag>}
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>

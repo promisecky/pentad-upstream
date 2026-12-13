@@ -1,5 +1,6 @@
 import { Alert, Card, Col, Empty, Row, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import type { CoreFactor, DefenseCandidate } from '@/api/types';
 import type {
   TodayRankingPayload,
@@ -8,6 +9,7 @@ import type {
   TodaySegment,
   TodaySnapshot,
 } from '@/api/types/today';
+import { DOCS_PATH } from '@/app/routes';
 import ExpandedKline from '@/features/etfs/kline/ExpandedKline';
 import FactorDetailTable from '@/shared/ranking/FactorDetailTable';
 import StrategyRankingCard, { type RankingRowBase } from '@/shared/ranking/StrategyRankingCard';
@@ -334,7 +336,17 @@ export default function RankingsSection({
     <Row gutter={[16, 16]}>
       <Col xs={24} xl={12} style={{ minWidth: 0 }}>
         <StrategyRankingCard<AttackFactRow>
-          title="进攻策略排名"
+          title={
+            <Space size={4}>
+              <span>进攻策略排名</span>
+              <Link
+                to={`${DOCS_PATH}/attack-factors`}
+                style={{ fontSize: 12, fontWeight: 400, color: 'var(--pentad-blue)' }}
+              >
+                因子说明 →
+              </Link>
+            </Space>
+          }
           tags={<Tag color={attackSource.color}>{attackSource.text}</Tag>}
           meta={
             attackSnapshot
@@ -360,7 +372,17 @@ export default function RankingsSection({
       </Col>
       <Col xs={24} xl={12} style={{ minWidth: 0 }}>
         <StrategyRankingCard<DefenseFactRow>
-          title="防御策略排名"
+          title={
+            <Space size={4}>
+              <span>防御策略排名</span>
+              <Link
+                to={`${DOCS_PATH}/defense-factors`}
+                style={{ fontSize: 12, fontWeight: 400, color: 'var(--pentad-blue)' }}
+              >
+                因子说明 →
+              </Link>
+            </Space>
+          }
           tags={
             <Space size={4}>
               <Tag color={defenseSource.color}>{defenseSource.text}</Tag>
