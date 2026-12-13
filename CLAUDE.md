@@ -101,7 +101,7 @@ Strict three-layer split:
 
 - `/api/today/status` — server time, session, mode (`settled | intraday | pending_settlement | carried`), official/data/snapshot dates.
 - `/api/today/macro` — today's intraday snapshot, else the latest settled/carried macro fact.
-- `/api/today/strategy` — read-only allweather preview on trading days after pre-open; the latest official record when settled or non-trading.
+- `/api/today/strategy` — read-only allweather preview on trading days after pre-open; reads the latest `allweather_preview` snapshot written by the intraday capture, falling back to a 15-second TTL read-only preview only when that snapshot is missing. The latest official record when settled or non-trading.
 - `/api/today/holdings` — always the latest official record (date-capped at today), never preview; it is the fixed input for the next strategy step.
 - `/api/today/rankings` — today's intraday ranking snapshots, else the latest settled rankings.
 - `/api/today/official` — the latest persisted allweather record.

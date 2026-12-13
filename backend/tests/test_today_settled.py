@@ -11,6 +11,7 @@ from app.composition import ensure_schemas
 from app.core.db import get_conn
 from app.finance.allweather import ALLWEATHER_RULE_VERSION
 from app.finance.allweather.api import get_api as get_allweather_api
+from app.finance.today.data.store import save_snapshot
 from app.finance.today.view import settled
 
 
@@ -293,6 +294,61 @@ def test_today_strategy_preview_on_next_trading_day() -> None:
     strategy = today_query.strategy(now=moment)
     assert strategy["mode"] == "preview"
     assert strategy["data"]["facts_mode"] == "preview"
+
+
+def test_today_strategy_reads_materialized_preview(monkeypatch) -> None:
+    ensure_schemas()
+    conn = get_conn()
+    _seed(conn)
+    day = "2026-01-06"
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (day,))
+    payload = {
+        "facts_mode": "preview",
+        "date": day,
+        "generated_at": "2026-01-06 10:00:15",
+        "nav": 123.0,
+    }
+    save_snapshot(conn, "allweather_preview", day, "2026-01-06 10:00:15", payload)
+
+    api = get_allweather_api()
+
+    def _unexpected(*args, **kwargs):
+        raise AssertionError("strategy should read the materialized preview")
+
+    monkeypatch.setattr(api, "preview", _unexpected)
+    strategy = today_query.strategy(now=datetime(2026, 1, 6, 10, 0, 30))
+
+    assert strategy["mode"] == "preview"
+    assert strategy["source"] == "preview"
+    assert strategy["as_of"] == "2026-01-06 10:00:15"
+    assert strategy["data"] == payload
+
+
+def test_today_strategy_fallback_preview_is_cached(monkeypatch) -> None:
+    ensure_schemas()
+    conn = get_conn()
+    _seed(conn)
+    day = "2026-01-07"
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (day,))
+
+    api = get_allweather_api()
+    real_preview = api.preview
+    calls: list[int] = []
+
+    def _counting(*args, **kwargs):
+        assert kwargs["market"]["live"] is False
+        calls.append(1)
+        return real_preview(*args, **kwargs)
+
+    monkeypatch.setattr(api, "preview", _counting)
+    first = today_query.strategy(now=datetime(2026, 1, 7, 10, 0))
+    second = today_query.strategy(now=datetime(2026, 1, 7, 10, 0, 5))
+
+    assert first["mode"] == "preview"
+    assert second["data"] == first["data"]
+    assert len(calls) == 1
 
 
 def test_today_macro_uses_intraday_before_settlement() -> None:

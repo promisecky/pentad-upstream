@@ -1,6 +1,7 @@
 """今日数据快照仓储：按 (trade_date, snapshot_at, kind) 读取压缩 JSON。
 
-本项目只读历史快照；kind 为 ranking_attack / ranking_defense / full。
+本项目只读历史快照；对外 kind 为 ranking_attack / ranking_defense / full。
+allweather_preview 是盘中策略物化快照，只供 /api/today/strategy 读取。
 today_day 是 canonical 日槽位。
 """
 
@@ -14,6 +15,7 @@ from typing import Any
 from app.core.config import SNAPSHOT_RANKING_INTERVAL_SEC
 
 KINDS = ("ranking_attack", "ranking_defense", "full")
+PREVIEW_KIND = "allweather_preview"
 RETENTION_DAYS = 30
 # 快照节奏与 application/snapshot.py 共用同一个配置，页面只读取该值做展示。
 RANKING_INTERVAL_SEC = SNAPSHOT_RANKING_INTERVAL_SEC

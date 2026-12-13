@@ -104,7 +104,7 @@ class CaptureIntradaySnapshot:
             attack_payload=attack,
             defense_payload=defense,
         )
-        save_snapshot(conn, "allweather_preview", day, snapshot_at, preview)
+        save_snapshot(conn, today_repo.PREVIEW_KIND, day, snapshot_at, preview)
         if report:
             report(f"策略 preview={preview.get('status')}")
         return {
