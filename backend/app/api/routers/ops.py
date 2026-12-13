@@ -1,0 +1,137 @@
+"""数据运维 API：状态、水位、手动触发。
+
+所有动作都提交给 TaskRunner，不在请求线程里跑长任务。
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app.application.rebuild import RebuildRequest
+from app.application.tasks import TaskBusyError, TaskFn
+from app.composition import get_application
+from app.scheduler import loop as scheduler_loop
+
+router = APIRouter(prefix="/api/ops", tags=["ops"])
+
+
+class SharesBackfillBody(BaseModel):
+    date: Optional[str] = None  # noqa: UP045
+    start: Optional[str] = None  # noqa: UP045
+    end: Optional[str] = None  # noqa: UP045
+    recent_days: int = 2
+
+
+class RebuildBody(BaseModel):
+    start: Optional[str] = None  # noqa: UP045
+    end: Optional[str] = None  # noqa: UP045
+    marketdata: bool = True
+    shares: bool = True
+    macro: bool = True
+    rankings: bool = True
+    allweather: bool = True
+    reset_allweather: bool = False
+    breadth_end_only: bool = True
+
+
+class SettleBody(BaseModel):
+    date: Optional[str] = None  # noqa: UP045
+
+
+def _submit(name: str, task: str, fn: TaskFn) -> dict[str, Any]:
+    application = get_application()
+    key = f"{name}:manual:{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    try:
+        status = application.tasks.submit(key, task, fn)
+    except TaskBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"task_id": status.id, "status": status.status}
+
+
+@router.get("/status")
+def status() -> dict[str, Any]:
+    data = get_application().status.snapshot()
+    data["scheduler"] = scheduler_loop.status()
+    return data
+
+
+@router.get("/tasks")
+def tasks() -> dict[str, Any]:
+    return get_application().tasks.status()
+
+
+@router.get("/tasks/{task_id}")
+def task_detail(task_id: str) -> dict[str, Any]:
+    status = get_application().tasks.get(task_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail=f"unknown task: {task_id}")
+    return asdict(status)
+
+
+@router.post("/calendar/refresh")
+def refresh_calendar() -> dict[str, Any]:
+    application = get_application()
+    return _submit("calendar", "刷新交易日历", lambda report: application.calendar.run(report))
+
+
+@router.post("/shares/backfill")
+def backfill_shares(body: SharesBackfillBody) -> dict[str, Any]:
+    application = get_application()
+    if body.date:
+        return _submit(
+            "shares",
+            "补全份额",
+            lambda report: application.shares.run(body.date, recent_days=body.recent_days, report=report),
+        )
+    if body.start and body.end:
+        return _submit(
+            "shares",
+            "补全份额",
+            lambda report: application.shares.run_range(body.start, body.end, report=report),
+        )
+    return _submit(
+        "shares",
+        "补全份额",
+        lambda report: application.shares.run_for_previous(report=report),
+    )
+
+
+@router.post("/rebuild")
+def rebuild(body: RebuildBody) -> dict[str, Any]:
+    application = get_application()
+    request = RebuildRequest(
+        start=body.start,
+        end=body.end,
+        marketdata=body.marketdata,
+        shares=body.shares,
+        macro=body.macro,
+        rankings=body.rankings,
+        allweather=body.allweather,
+        reset_allweather=body.reset_allweather,
+        breadth_end_only=body.breadth_end_only,
+    )
+    return _submit("rebuild", "全量重建", lambda report: application.rebuild.run(request, report))
+
+
+@router.post("/settle")
+def settle(body: SettleBody) -> dict[str, Any]:
+    application = get_application()
+    day = body.date or application.calendar.last_trading_day(datetime.now().date().isoformat())
+    if not day:
+        raise HTTPException(status_code=400, detail="没有可用交易日")
+    return _submit("settle", "盘后确认", lambda report: application.settlement.run(day, report=report))
+
+
+@router.post("/snapshot")
+def snapshot() -> dict[str, Any]:
+    application = get_application()
+    return _submit(
+        "snapshot",
+        "盘中快照",
+        lambda report: application.snapshot.run(force=True, report=report),
+    )

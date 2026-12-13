@@ -1,0 +1,339 @@
+"""全天候引擎的日度事实表：建表、单日写入、断点读取与区间清理。"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime
+from typing import Any
+
+from app.finance.allweather.engine.models import DayResult, EngineState, Holding
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS allweather_state_daily (
+    date TEXT PRIMARY KEY,
+    state_before TEXT NOT NULL,
+    state TEXT NOT NULL,
+    regime TEXT,
+    is_due INTEGER NOT NULL DEFAULT 0,
+    is_rebalance INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    last_rebalance_date TEXT,
+    days_since_rebalance INTEGER,
+    nav_start REAL,
+    nav REAL NOT NULL,
+    day_return REAL,
+    contribution_sum REAL,
+    cash_weight_start REAL,
+    cash_weight REAL,
+    positions_count INTEGER,
+    turnover REAL,
+    segment_start_date TEXT,
+    segment_start_nav REAL,
+    segment_return REAL,
+    closed_segment_return REAL,
+    macro_date TEXT,
+    breadth60 REAL,
+    breadth_threshold REAL,
+    hs300_close REAL,
+    hs300_ma250 REAL,
+    hs300_below_ma250 INTEGER,
+    risk_condition INTEGER,
+    data_status TEXT,
+    data_note TEXT,
+    rule_version TEXT NOT NULL,
+    qfq_revision TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS allweather_position_daily (
+    date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    sleeve TEXT NOT NULL,
+    weight REAL NOT NULL,
+    close REAL,
+    price_date TEXT,
+    stale INTEGER NOT NULL DEFAULT 0,
+    entry_date TEXT,
+    PRIMARY KEY (date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_allweather_position_code_date
+    ON allweather_position_daily(code, date);
+
+CREATE TABLE IF NOT EXISTS allweather_pnl_daily (
+    date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    sleeve TEXT NOT NULL,
+    weight_start REAL NOT NULL,
+    close_start REAL,
+    close_end REAL,
+    day_return REAL,
+    contribution REAL NOT NULL,
+    stale INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_allweather_pnl_code_date
+    ON allweather_pnl_daily(code, date);
+
+CREATE TABLE IF NOT EXISTS allweather_trade_ledger (
+    date TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    action TEXT NOT NULL,
+    prev_weight REAL NOT NULL,
+    target_weight REAL NOT NULL,
+    delta_weight REAL NOT NULL,
+    price REAL,
+    price_date TEXT,
+    stale INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    PRIMARY KEY (date, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_allweather_trade_code_date
+    ON allweather_trade_ledger(code, date);
+"""
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+
+
+def _stamp() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _round(value: float | None, digits: int = 8) -> float | None:
+    return None if value is None else round(float(value), digits)
+
+
+def _bool_int(value: bool | None) -> int | None:
+    return None if value is None else (1 if value else 0)
+
+
+def _state_row(result: DayResult) -> dict[str, Any]:
+    macro = result.macro
+    return {
+        "date": result.date,
+        "state_before": result.state_before,
+        "state": result.state,
+        "regime": result.regime,
+        "is_due": 1 if result.is_due else 0,
+        "is_rebalance": 1 if result.is_rebalance else 0,
+        "reason": result.reason,
+        "last_rebalance_date": result.last_rebalance_date,
+        "days_since_rebalance": result.days_since_rebalance,
+        "nav_start": _round(result.nav_start),
+        "nav": _round(result.nav),
+        "day_return": _round(result.day_return),
+        "contribution_sum": _round(result.contribution_sum),
+        "cash_weight_start": _round(result.cash_weight_start),
+        "cash_weight": _round(result.cash_weight),
+        "positions_count": len(result.positions),
+        "turnover": _round(result.turnover),
+        "segment_start_date": result.segment_start_date,
+        "segment_start_nav": _round(result.segment_start_nav),
+        "segment_return": _round(result.segment_return),
+        "closed_segment_return": _round(result.closed_segment_return),
+        "macro_date": macro.date if macro is not None else None,
+        "breadth60": _round(macro.breadth60 if macro is not None else None),
+        "breadth_threshold": _round(macro.breadth_threshold if macro is not None else None),
+        "hs300_close": _round(macro.hs300_close if macro is not None else None),
+        "hs300_ma250": _round(macro.hs300_ma250 if macro is not None else None),
+        "hs300_below_ma250": _bool_int(macro.hs300_below_ma250 if macro is not None else None),
+        "risk_condition": _bool_int(macro.risk_condition if macro is not None else None),
+        "data_status": result.data_status,
+        "data_note": result.data_note,
+        "rule_version": "",  # save_day fills the engine rule version
+        "qfq_revision": result.qfq_revision,
+        "created_at": _stamp(),
+    }
+
+
+def save_day(conn: sqlite3.Connection, result: DayResult, rule_version: str) -> None:
+    """一个交易日的状态、收盘持仓、当日 PnL 和交易在同一个事务里替换。"""
+    state = _state_row(result)
+    state["rule_version"] = rule_version
+    with conn:
+        conn.execute(
+            "DELETE FROM allweather_position_daily WHERE date=?",
+            (result.date,),
+        )
+        conn.execute("DELETE FROM allweather_pnl_daily WHERE date=?", (result.date,))
+        conn.execute("DELETE FROM allweather_trade_ledger WHERE date=?", (result.date,))
+        conn.execute(
+            "INSERT OR REPLACE INTO allweather_state_daily "
+            "(date, state_before, state, regime, is_due, is_rebalance, reason, "
+            " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
+            " contribution_sum, cash_weight_start, cash_weight, positions_count, turnover, "
+            " segment_start_date, segment_start_nav, segment_return, closed_segment_return, "
+            " macro_date, breadth60, breadth_threshold, hs300_close, hs300_ma250, "
+            " hs300_below_ma250, risk_condition, data_status, data_note, rule_version, "
+            " qfq_revision, created_at) "
+            "VALUES (:date, :state_before, :state, :regime, :is_due, :is_rebalance, :reason, "
+            " :last_rebalance_date, :days_since_rebalance, :nav_start, :nav, :day_return, "
+            " :contribution_sum, :cash_weight_start, :cash_weight, :positions_count, :turnover, "
+            " :segment_start_date, :segment_start_nav, :segment_return, :closed_segment_return, "
+            " :macro_date, :breadth60, :breadth_threshold, :hs300_close, :hs300_ma250, "
+            " :hs300_below_ma250, :risk_condition, :data_status, :data_note, :rule_version, "
+            " :qfq_revision, :created_at)",
+            state,
+        )
+        conn.executemany(
+            "INSERT INTO allweather_position_daily "
+            "(date, code, name, sleeve, weight, close, price_date, stale, entry_date) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    result.date,
+                    holding.code,
+                    holding.name,
+                    result.state,
+                    _round(holding.weight),
+                    _round(holding.close),
+                    holding.price_date,
+                    1 if holding.price_date != result.date else 0,
+                    holding.entry_date,
+                )
+                for holding in result.positions
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO allweather_pnl_daily "
+            "(date, code, name, sleeve, weight_start, close_start, close_end, "
+            " day_return, contribution, stale) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    result.date,
+                    row.code,
+                    row.name,
+                    row.sleeve,
+                    _round(row.weight_start),
+                    _round(row.close_start),
+                    _round(row.close_end),
+                    _round(row.day_return),
+                    _round(row.contribution),
+                    1 if row.stale else 0,
+                )
+                for row in result.pnl
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO allweather_trade_ledger "
+            "(date, seq, code, name, action, prev_weight, target_weight, delta_weight, "
+            " price, price_date, stale, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    trade.date,
+                    trade.seq,
+                    trade.code,
+                    trade.name,
+                    trade.action,
+                    _round(trade.prev_weight),
+                    _round(trade.target_weight),
+                    _round(trade.delta_weight),
+                    _round(trade.price),
+                    trade.price_date,
+                    1 if trade.stale else 0,
+                    trade.reason,
+                )
+                for trade in result.trades
+            ],
+        )
+
+
+def load_checkpoint(conn: sqlite3.Connection, before_date: str) -> EngineState | None:
+    """读取 before_date 之前最后一个日度状态；用于增量续跑和中途重建。"""
+    row = conn.execute(
+        "SELECT * FROM allweather_state_daily WHERE date < ? ORDER BY date DESC LIMIT 1",
+        (before_date,),
+    ).fetchone()
+    if row is None:
+        return None
+    positions = conn.execute(
+        "SELECT code, name, weight, close, price_date, entry_date "
+        "FROM allweather_position_daily WHERE date=? ORDER BY code",
+        (row["date"],),
+    ).fetchall()
+    holdings = tuple(
+        Holding(
+            code=str(item["code"]),
+            name=item["name"],
+            weight=float(item["weight"]),
+            close=item["close"],
+            price_date=item["price_date"],
+            entry_date=item["entry_date"],
+        )
+        for item in positions
+    )
+    return EngineState(
+        date=str(row["date"]),
+        state=str(row["state"]),
+        holdings=holdings,
+        cash_weight=float(row["cash_weight"] or 0.0),
+        nav=float(row["nav"]),
+        last_rebalance_date=row["last_rebalance_date"],
+        segment_start_date=row["segment_start_date"],
+        segment_start_nav=float(row["segment_start_nav"] or row["nav"]),
+    )
+
+
+def delete_range(conn: sqlite3.Connection, start: str, end: str) -> None:
+    with conn:
+        for table in (
+            "allweather_state_daily",
+            "allweather_position_daily",
+            "allweather_pnl_daily",
+            "allweather_trade_ledger",
+        ):
+            conn.execute(f"DELETE FROM {table} WHERE date BETWEEN ? AND ?", (start, end))
+
+
+def latest_date(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute("SELECT MAX(date) FROM allweather_state_daily").fetchone()
+    return str(row[0])[:10] if row and row[0] else None
+
+
+def latest_fact_date(conn: sqlite3.Connection) -> str | None:
+    """宏观、进攻/防御排名、行情四类事实都存在时的最近共同日期。"""
+    for table in ("fact_macro_daily", "ranking_run", "etf_daily"):
+        if conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is None:
+            return None
+    for strategy in ("attack", "defense"):
+        if conn.execute(
+            "SELECT 1 FROM ranking_run WHERE strategy=? LIMIT 1", (strategy,)
+        ).fetchone() is None:
+            return None
+    row = conn.execute(
+        "SELECT MIN(m) FROM ("
+        " SELECT MAX(signal_date) m FROM fact_macro_daily"
+        " UNION ALL SELECT MAX(signal_date) FROM ranking_run"
+        " WHERE strategy='attack' AND status IN ('ok','empty')"
+        " UNION ALL SELECT MAX(signal_date) FROM ranking_run"
+        " WHERE strategy='defense' AND status IN ('ok','empty')"
+        " UNION ALL SELECT MAX(date) FROM etf_daily"
+        ")"
+    ).fetchone()
+    return str(row[0])[:10] if row and row[0] else None
+
+
+def summary(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute(
+        "SELECT COUNT(*), MIN(date), MAX(date), SUM(is_rebalance) FROM allweather_state_daily"
+    ).fetchone()
+    states = {
+        str(item[0]): int(item[1])
+        for item in conn.execute(
+            "SELECT state, COUNT(*) FROM allweather_state_daily GROUP BY state"
+        )
+    }
+    return {
+        "days": int(row[0] or 0),
+        "start": row[1],
+        "end": row[2],
+        "rebalances": int(row[3] or 0),
+        "states": states,
+    }

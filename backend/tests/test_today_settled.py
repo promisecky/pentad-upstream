@@ -1,0 +1,420 @@
+"""今日数据兜底：从已落库排名/宏观事实派生，不读取盘中实时预览。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from app.api.routers import today as today_router
+from app.application.queries import records as records_query
+from app.application.queries import today as today_query
+from app.composition import ensure_schemas
+from app.core.db import get_conn
+from app.finance.allweather import ALLWEATHER_RULE_VERSION
+from app.finance.allweather.api import get_api as get_allweather_api
+from app.finance.today.view import settled
+
+
+def _seed(conn) -> str:
+    day = "2026-01-05"
+    prev = "2026-01-02"
+    with conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO etfs (code, name, status) VALUES (?, ?, 'active')",
+            [("510300", "沪深300ETF"), ("511010", "国债ETF")],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO etf_daily (date, code, close, raw_close) VALUES (?, ?, ?, ?)",
+            [
+                (prev, "510300", 4.0, 4.0),
+                (day, "510300", 4.08, 4.08),
+                (prev, "511010", 100.0, 100.0),
+                (day, "511010", 100.1, 100.1),
+            ],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO index_daily (date, code, close) VALUES (?, '000300', ?)",
+            [(prev, 4000.0), (day, 4080.0)],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO ranking_run "
+            "(strategy, signal_date, status, rows_total, universe, rule_version, generated_at) "
+            "VALUES (?, ?, 'ok', ?, 2, 'test', '2026-01-05 18:30:00')",
+            [("attack", day, 2), ("defense", day, 1)],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO ranking_daily "
+            "(strategy, signal_date, code, score, rank, in_pool, status, rule_version, generated_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?, 'test', '2026-01-05 18:30:00')",
+            [
+                ("attack", day, "510300", 0.9, 1, "candidate"),
+                ("attack", day, "511010", 0.5, 2, "candidate"),
+                ("defense", day, "511010", 0.8, 1, "selected"),
+            ],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO fact_macro_breadth "
+            "(signal_date, code, name, close, ma60, above, ret1) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (day, "510300", "沪深300ETF", 4.08, 3.9, 1, 0.02),
+                (day, "511010", "国债ETF", 100.1, 100.0, 1, 0.001),
+            ],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO fact_macro_daily "
+            "(signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
+            " breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat, "
+            " median_ret1, generated_at) "
+            "VALUES (?, 4080, 4000, 0, 1.0, 0.3, 0, 2, 2, 0, 0, 0.02, '2026-01-05 18:31:00')",
+            (day,),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO fact_macro_intraday "
+            "(trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct, "
+            " hs300_price, hs300_pct) VALUES (?, '2026-01-05 14:59:45', 2, 0, 2, 1.0, 2, 0, 0, 0.02, 4080, 0.02)",
+            (day,),
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)",
+            [(prev,), (day,)],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO allweather_state_daily "
+            "(date, state_before, state, regime, is_due, is_rebalance, reason, nav, cash_weight, "
+            " rule_version, created_at) "
+            "VALUES (?, 'cash', 'cash', 'bull', 0, 0, 'seed', 1.0, 1.0, 'test', '2026-01-02 18:30:00')",
+            (prev,),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO allweather_state_daily "
+            "(date, state_before, state, regime, is_due, is_rebalance, reason, last_rebalance_date, "
+            " days_since_rebalance, nav_start, nav, day_return, contribution_sum, "
+            " cash_weight_start, cash_weight, positions_count, turnover, data_status, data_note, "
+            " rule_version, created_at) "
+            "VALUES (?, 'attack', 'attack', 'bull', 1, 1, 'attack_rotate', ?, 5, 1.0, 1.0105, "
+            " 0.0105, 0.0105, 0.0, 0.0, 2, 0.1, 'ok', '', 'test', '2026-01-05 18:30:00')",
+            (day, day),
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO allweather_position_daily "
+            "(date, code, name, sleeve, weight, close, price_date, stale, entry_date) "
+            "VALUES (?, ?, ?, 'attack', ?, ?, ?, 0, ?)",
+            [
+                (day, "510300", "沪深300ETF", 0.5, 4.08, day, day),
+                (day, "511010", "国债ETF", 0.5, 100.1, day, day),
+            ],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO allweather_pnl_daily "
+            "(date, code, name, sleeve, weight_start, close_start, close_end, day_return, "
+            " contribution, stale) VALUES (?, ?, ?, 'attack', ?, ?, ?, ?, ?, 0)",
+            [
+                (day, "510300", "沪深300ETF", 0.5, 4.0, 4.08, 0.02, 0.01),
+                (day, "511010", "国债ETF", 0.5, 100.0, 100.1, 0.001, 0.0005),
+            ],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO allweather_trade_ledger "
+            "(date, seq, code, name, action, prev_weight, target_weight, delta_weight, "
+            " price, price_date, stale, reason) VALUES (?, ?, ?, ?, 'buy', 0.0, 0.5, 0.5, ?, ?, 0, 'attack_rotate')",
+            [
+                (day, 1, "510300", "沪深300ETF", 4.08, day),
+                (day, 2, "511010", "国债ETF", 100.1, day),
+            ],
+        )
+        conn.execute(
+            "UPDATE allweather_state_daily SET rule_version=?",
+            (ALLWEATHER_RULE_VERSION,),
+        )
+    return day
+
+
+def test_rankings_and_market_from_settled_facts() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+
+    rankings = settled.rankings(conn, day)
+    attack = rankings["attack"]
+    defense = rankings["defense"]
+    assert attack is not None and defense is not None
+    assert [row["code"] for row in attack["payload"]["rows"]] == ["510300", "511010"]
+    assert abs(attack["payload"]["rows"][0]["last_pct"] - 0.02) < 1e-9
+    assert attack["payload"]["prev_rank_available"] is False
+    assert defense["payload"]["rows"][0]["selected"] is True
+    assert defense["payload"]["rows"][0]["status"] == "selected"
+
+    market = settled.market(conn, day)
+    assert market["trade_date"] == day
+    assert market["above"] == 2 and market["valid"] == 2
+    assert market["breadth60"] == 1.0
+    assert market["hs300"]["pct"] is not None
+    assert len(market["points"]) == 1
+    assert market["live"] is False
+
+
+def test_today_api_falls_back_to_settled_facts_without_snapshot() -> None:
+    ensure_schemas()
+    day = _seed(get_conn())
+
+    payload = today_router.today_snapshot()
+
+    assert payload["trade_date"] == day
+    assert payload["day_slot"] is None
+    assert payload["allweather"] is None
+    assert payload["market"]["live"] is False
+    assert payload["market"]["breadth60"] == 1.0
+    assert payload["rankings"]["attack"]["payload"]["rows"][0]["code"] == "510300"
+
+
+def test_allweather_preview_uses_engine_without_writing() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    # 固定网格从 2015-01-05 起算；补足节点前的交易日，让 2026-01-05 落在节点上。
+    with conn:
+        conn.executemany(
+            "INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)",
+            [("2025-12-26",), ("2025-12-29",), ("2025-12-30",), ("2025-12-31",)],
+        )
+    rankings = settled.rankings(conn, day)
+    tables = (
+        "allweather_state_daily",
+        "allweather_position_daily",
+        "allweather_pnl_daily",
+        "allweather_trade_ledger",
+    )
+    before = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in tables}
+
+    preview = get_allweather_api().preview(
+        day,
+        market=settled.market(conn, day),
+        attack_payload=rankings["attack"],
+        defense_payload=rankings["defense"],
+    )
+
+    assert preview["status"] == "ok"
+    assert preview["facts_mode"] == "preview"
+    assert preview["date"] == day
+    assert preview["state"] == "attack"
+    assert preview["positions"]
+    assert preview["macro_source"] == "settled"
+    after = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in tables}
+    assert after == before
+
+
+def test_preview_pnl_uses_start_of_day_holdings() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    preview_day = "2026-01-06"
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)", (preview_day,))
+    rankings = settled.rankings(conn, day)
+    market = settled.market(conn, preview_day)
+    before = conn.execute("SELECT COUNT(*) FROM allweather_position_daily").fetchone()[0]
+
+    preview = get_allweather_api().preview(
+        preview_day,
+        market=market,
+        attack_payload=rankings["attack"],
+        defense_payload=rankings["defense"],
+    )
+
+    assert preview["pnl"]
+    assert {row["code"] for row in preview["pnl"]} == {"510300", "511010"}
+    assert abs(sum(row["contribution"] for row in preview["pnl"]) - preview["contribution_sum"]) < 1e-9
+    assert preview["cash_weight_start"] == 0.0
+    assert preview["price_mode"] == "carried_close"
+    assert all(row["stale"] for row in preview["pnl"])
+    after = conn.execute("SELECT COUNT(*) FROM allweather_position_daily").fetchone()[0]
+    assert after == before
+
+
+def test_today_official_contract_uses_pnl_and_latest_date() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+
+    payload = today_router.today_snapshot()
+    official = payload["official"]
+
+    assert payload["dates"]["official_date"] == day
+    assert official["date"] == day
+    assert official["is_rebalance"] is True
+    assert official["is_due"] is True
+    assert len(official["pnl"]) == 2
+    assert len(official["positions"]) == 2
+    assert len(official["trades"]) == 2
+    assert abs(sum(row["contribution"] for row in official["pnl"]) - official["day_return"]) < 1e-9
+    assert official["reason_text"] == "进攻组合定期换仓"
+    assert official["positions"][0]["stale"] is False
+    assert official["trades"][0]["stale"] is False
+
+
+def test_today_sections_expose_sources_and_holdings() -> None:
+    ensure_schemas()
+    day = _seed(get_conn())
+    moment = datetime(2026, 1, 5, 10, 0)
+
+    status = today_query.status(now=moment)
+    assert status["mode"] == "settled"
+    assert status["official_date"] == day
+
+    macro = today_query.macro(now=moment)
+    assert macro["source"] == "settled"
+    assert macro["data"]["breadth60"] == 1.0
+    assert macro["data"]["live"] is False
+
+    rankings = today_query.rankings(now=moment)
+    assert rankings["source"] == "settled"
+    assert rankings["attack"]["payload"]["rows"][0]["code"] == "510300"
+
+    holdings = today_query.holdings(now=moment)
+    assert holdings["source"] == "official"
+    assert len(holdings["data"]["positions"]) == 2
+
+    strategy = today_query.strategy(now=moment)
+    assert strategy["mode"] == "official"
+
+
+def test_today_strategy_preview_on_next_trading_day() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    next_day = "2026-01-06"
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (next_day,))
+
+    moment = datetime(2026, 1, 6, 10, 0)
+    status = today_query.status(now=moment)
+    assert status["mode"] == "carried"
+    assert status["official_date"] == day
+
+    strategy = today_query.strategy(now=moment)
+    assert strategy["mode"] == "preview"
+    assert strategy["data"]["facts_mode"] == "preview"
+
+
+def test_today_macro_uses_intraday_before_settlement() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    _seed(conn)
+    day = "2026-01-08"
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (day,))
+        conn.execute(
+            "INSERT OR REPLACE INTO fact_macro_intraday "
+            "(trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct, "
+            " hs300_price, hs300_pct) VALUES (?, ?, 1, 1, 2, 0.5, 1, 1, 0, 0.0, 4000, 0.0)",
+            (day, f"{day} 10:00:00"),
+        )
+
+    moment = datetime(2026, 1, 8, 10, 0)
+    status = today_query.status(now=moment)
+    assert status["mode"] == "intraday"
+
+    macro = today_query.macro(now=moment)
+    assert macro["source"] == "intraday"
+    assert macro["data"]["breadth60"] == 0.5
+
+
+def test_today_segment_on_rebalance_day_uses_previous_segment() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    prev = "2026-01-02"
+    with conn:
+        conn.execute(
+            "UPDATE allweather_state_daily SET is_rebalance=1, nav=1.0 WHERE date=?",
+            (prev,),
+        )
+        conn.execute(
+            "UPDATE allweather_state_daily SET is_rebalance=1, nav=1.0105, "
+            "closed_segment_return=0.0105, segment_return=0 WHERE date=?",
+            (day,),
+        )
+
+    segment = today_query.segment(now=datetime(2026, 1, 5, 20, 0))
+
+    assert segment["mode"] == "closed"
+    assert segment["start_date"] == prev
+    assert segment["end_date"] == day
+    assert segment["trading_days"] == 1
+    assert abs(segment["portfolio_return"] - 0.0105) < 1e-9
+    assert abs(segment["portfolio_nav_start"] - 1.0) < 1e-9
+    assert abs(segment["by_code"]["510300"]["return"] - 0.02) < 1e-9
+    assert abs(segment["by_code"]["511010"]["return"] - 0.001) < 1e-9
+
+
+def test_today_segment_current_mode_uses_last_rebalance() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    prev = "2026-01-02"
+    next_day = "2026-01-06"
+    with conn:
+        conn.execute(
+            "UPDATE allweather_state_daily SET is_rebalance=1, nav=1.0 WHERE date=?",
+            (prev,),
+        )
+        conn.execute(
+            "UPDATE allweather_state_daily SET is_rebalance=0, nav=1.02, "
+            "segment_start_date=?, segment_start_nav=1.0, segment_return=0.02 WHERE date=?",
+            (prev, day),
+        )
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (next_day,))
+        conn.executemany(
+            "INSERT OR REPLACE INTO etf_daily (date, code, close, raw_close) VALUES (?, ?, ?, ?)",
+            [
+                (next_day, "510300", 4.12, 4.12),
+                (next_day, "511010", 100.2, 100.2),
+            ],
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO allweather_state_daily "
+            "(date, state_before, state, regime, is_due, is_rebalance, reason, nav, cash_weight, "
+            " segment_start_date, segment_start_nav, segment_return, rule_version, created_at) "
+            "VALUES (?, 'attack', 'attack', 'bull', 0, 0, 'seed', 1.02, 0.0, ?, 1.0, 0.02, "
+            " 'test', '2026-01-06 18:30:00')",
+            (next_day, prev),
+        )
+
+    segment = today_query.segment(now=datetime(2026, 1, 6, 20, 0))
+
+    assert segment["mode"] == "current"
+    assert segment["start_date"] == prev
+    assert segment["end_date"] == next_day
+    assert segment["trading_days"] == 2
+    assert abs(segment["portfolio_return"] - 0.02) < 1e-9
+    assert abs(segment["by_code"]["510300"]["return"] - 0.03) < 1e-9
+    assert abs(segment["by_code"]["511010"]["return"] - 0.002) < 1e-9
+
+
+def test_records_overview_returns_nav_and_hs300_series() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    _seed(conn)
+    with conn:
+        conn.execute(
+            "UPDATE allweather_state_daily SET macro_date='2026-01-02', breadth60=1.0, "
+            " breadth_threshold=0.3, hs300_close=4000, hs300_ma250=3900, "
+            " hs300_below_ma250=0, risk_condition=0 WHERE date='2026-01-02'"
+        )
+        conn.execute(
+            "UPDATE allweather_state_daily SET macro_date='2026-01-05', breadth60=1.0, "
+            " breadth_threshold=0.3, hs300_close=4080, hs300_ma250=3900, "
+            " hs300_below_ma250=0, risk_condition=0 WHERE date='2026-01-05'"
+        )
+
+    data = records_query.overview("2026-01-02", "2026-01-05")
+
+    assert data["count"] == 2
+    assert data["start"] == "2026-01-02"
+    assert data["end"] == "2026-01-05"
+    assert abs(data["start_nav"] - 1.0) < 1e-9
+    assert data["rows"][1]["is_rebalance"] is True
+    assert data["rows"][1]["reason_text"] == "进攻组合定期换仓"
+    assert abs(data["rows"][1]["hs300_nav"] - 1.02) < 1e-9
+    assert data["rows"][1]["drawdown"] is not None
+    assert {row["code"] for row in data["rows"][1]["pnl"]} == {"510300", "511010"}
+    assert abs(sum(row["contribution"] for row in data["rows"][1]["pnl"]) - 0.0105) < 1e-9

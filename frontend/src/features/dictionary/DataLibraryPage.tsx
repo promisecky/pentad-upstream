@@ -1,0 +1,175 @@
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Checkbox,
+  DatePicker,
+  Modal,
+  Space,
+  Tabs,
+  Tag,
+  Typography,
+} from 'antd';
+import type { Dayjs } from 'dayjs';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { dataLibraryPath, type DataDataset } from '@/app/routes';
+import AllWeatherData from '@/features/allweather/AllWeatherPage';
+import EtfList from '@/features/etfs/EtfListPage';
+import MacroData from '@/features/macro/MacroPage';
+import { runRebuild as runRebuildApi } from '@/features/ops/api';
+import { useOpsStatus, useRunOpsTask } from '@/features/ops/useOps';
+import Rankings from '@/features/rankings/RankingsPage';
+
+const WATERMARK_META = [
+  { key: 'etf_daily', label: 'ETF 日线' },
+  { key: 'shares', label: '份额' },
+  { key: 'macro', label: '宏观' },
+  { key: 'ranking_attack', label: '进攻排名' },
+  { key: 'ranking_defense', label: '防御排名' },
+  { key: 'allweather', label: '全天候' },
+] as const;
+
+const DATASET_ITEMS = [
+  { key: 'etfs', label: 'ETF 原始数据', children: <EtfList /> },
+  { key: 'macro', label: '宏观事实', children: <MacroData /> },
+  { key: 'rankings', label: '每日排名', children: <Rankings /> },
+  { key: 'allweather', label: '全天候日度', children: <AllWeatherData /> },
+] as const;
+
+/**
+ * 数据字典 · 冷库：四个历史事实集合的只读浏览入口。
+ * 唯一重建入口在这里；份额回补是 ETF 子页里的独立 T+1 维护动作。
+ */
+export default function DataLibraryPage({ dataset }: { dataset: DataDataset }) {
+  const navigate = useNavigate();
+  const { message } = AntdApp.useApp();
+  const { data: ops } = useOpsStatus();
+  const [rebuildOpen, setRebuildOpen] = useState(false);
+  const [rebuildStart, setRebuildStart] = useState<Dayjs | null>(null);
+  const [rebuildEnd, setRebuildEnd] = useState<Dayjs | null>(null);
+  const [resetAllweather, setResetAllweather] = useState(false);
+
+  const runRebuild = useRunOpsTask<{ start?: string; end?: string; reset_allweather?: boolean }>(
+    runRebuildApi,
+  );
+
+  const active = ops?.tasks.active;
+  const watermarks = ops?.watermarks ?? {};
+  const busy = Boolean(active) || runRebuild.isPending;
+
+  const submitRebuild = () => {
+    runRebuild.mutate(
+      {
+        start: rebuildStart?.format('YYYY-MM-DD'),
+        end: rebuildEnd?.format('YYYY-MM-DD'),
+        reset_allweather: resetAllweather,
+      },
+      {
+        onSuccess: (res) => {
+          message.success(`重建任务已提交：${res.task_id}，完成前继续显示已有数据；完成后刷新页面查看。`);
+          setRebuildOpen(false);
+        },
+        onError: (error) => message.error(`重建提交失败：${String(error)}`),
+      },
+    );
+  };
+
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Card
+        size="small"
+        title="冷库状态 · 重建入口"
+        extra={
+          <Space wrap size={6}>
+            <Tag color="cyan">优先读取已有数据</Tag>
+            <Button danger size="small" disabled={busy} onClick={() => setRebuildOpen(true)}>
+              全量重建
+            </Button>
+          </Space>
+        }
+      >
+        <Typography.Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 10, fontSize: 12 }}>
+          ETF / 宏观 / 排名 / 全天候日度是可重建的冷库事实。页面优先展示当前 SQLite 中已有的
+          预热/历史数据；全量重建在后台执行，完成前部分日期可能尚未更新，但不影响继续浏览。
+        </Typography.Paragraph>
+        <Space wrap size={[8, 8]}>
+          {WATERMARK_META.map((item) => (
+            <Tag key={item.key} color={watermarks[item.key] ? 'blue' : 'default'}>
+              {item.label} {watermarks[item.key] ?? '—'}
+            </Tag>
+          ))}
+        </Space>
+        {active && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginTop: 10 }}
+            message={`当前任务：${active.task}（${active.status}）`}
+            description={active.detail ?? active.task_key}
+          />
+        )}
+        {ops?.scheduler?.last_error && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginTop: 10 }}
+            message={`调度最近错误：${ops.scheduler.last_error}`}
+          />
+        )}
+      </Card>
+
+      <Tabs
+        size="small"
+        activeKey={dataset}
+        onChange={(key) => {
+          if (key !== dataset) navigate(dataLibraryPath(key as DataDataset));
+        }}
+        items={[...DATASET_ITEMS]}
+      />
+
+      <Modal
+        title="全量重建冷库"
+        open={rebuildOpen}
+        onCancel={() => setRebuildOpen(false)}
+        onOk={submitRebuild}
+        okText="确认重建"
+        okButtonProps={{ danger: true, loading: runRebuild.isPending }}
+        cancelButtonProps={{ disabled: runRebuild.isPending }}
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Alert
+            type="warning"
+            showIcon
+            message="长任务，后台执行"
+            description="会按 日历 → ETF → 宏观/排名 → 全天候 的顺序重算；建议非交易时段执行，重建期间会占用单任务队列。"
+          />
+          <Space wrap>
+            <DatePicker
+              allowClear
+              placeholder="开始日（默认锚点）"
+              value={rebuildStart}
+              onChange={setRebuildStart}
+            />
+            <DatePicker
+              allowClear
+              placeholder="结束日（默认最近交易日）"
+              value={rebuildEnd}
+              onChange={setRebuildEnd}
+            />
+          </Space>
+          <Checkbox
+            checked={resetAllweather}
+            onChange={(event) => setResetAllweather(event.target.checked)}
+          >
+            重置全天候区间
+          </Checkbox>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            不填日期表示按后端默认锚点到最近交易日；区间重建可用于修复。
+          </Typography.Text>
+        </Space>
+      </Modal>
+    </Space>
+  );
+}

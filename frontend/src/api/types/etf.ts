@@ -19,11 +19,30 @@ export interface DailyBar {
   high: number | null;
   low: number | null;
   volume: number | null;
+  /** 未复权收盘；成交额/AUM 优先用它。 */
+  raw_close?: number | null;
+  /** 成交额（亿元），volume × 价格 × 100。 */
+  amount_yi?: number | null;
+  /** raw=未复权价；qfq_fallback=缺 raw 时用前复权价；mixed=周/月聚合内混合。 */
+  amount_basis?: 'raw' | 'qfq_fallback' | 'mixed' | null;
+  /** 当日发布份额（亿份，按发布日对齐；折算日会整倍跳变）。 */
+  shares_yi?: number | null;
+  /** 严格早于当日的最近一期份额（T-1 口径，策略 AUM 使用）。 */
+  shares_t1_yi?: number | null;
+  /** 份额跳变甄别结论：split=折算/合并（口径变化），flow=真实申赎。 */
+  share_event?: 'split' | 'flow' | null;
+  /** 折算倍率（仅 share_event=split）。 */
+  share_ratio?: number | null;
+  /** T-1 份额 × 当日价格（亿元），与策略口径一致。 */
+  aum_yi?: number | null;
 }
 
 export interface SharesPoint {
   date: string;
   shares_yi: number;
+  /** 该日份额跳变甄别结论；split 会在份额曲线打标。 */
+  event?: 'split' | 'flow' | null;
+  ratio?: number | null;
 }
 
 export interface SharesResponse {

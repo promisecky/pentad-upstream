@@ -1,9 +1,8 @@
-target-version = "py39"
 line-length = 120
+target-version = "py39"
 
 [lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "DTZ", "BLE"]
-ignore = ["DTZ005", "DTZ007", "BLE001"]
+select = ["E", "F", "I", "UP", "B"]
 
 [lint.isort]
-known-first-party = ["data", "domains", "ops"]
+known-first-party = ["app"]

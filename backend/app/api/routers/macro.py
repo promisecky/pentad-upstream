@@ -1,0 +1,159 @@
+"""宏观总览：只读关键因子，不输出持仓/交易决策。
+
+- 沪深300 OHLC + MA250 + breadth60 历史：来自 fact_macro_daily / index_daily；
+- 当前 MA60 水位清单：复用 fact_macro_daily 同一权益 ETF 口径，计算每只 ETF 的
+  close/MA60、偏离、1/5/20 日收益和主题；只作为热力图与观察清单。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException
+
+from app.core.config import DB_PATH
+from app.core.db import get_conn
+from app.finance.macro import regime as macro_regime
+from app.finance.macro import snapshot as macro_snapshot
+from app.finance.macro.history import macro_history
+
+router = APIRouter(prefix="/api/macro", tags=["macro"])
+
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_TTL_SEC = 60.0
+
+def _latest_macro(conn: Any) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM fact_macro_daily ORDER BY signal_date DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
+
+
+
+
+
+
+
+def _snapshot(conn: Any, macro: dict[str, Any]) -> dict[str, Any]:
+    """只读物化快照；缺失时返回空结果，由盘后确认/重建负责物化。"""
+    as_of = str(macro["signal_date"])[:10]
+    snapshot = macro_snapshot.load_snapshot(conn, as_of, macro)
+    if snapshot is not None:
+        return snapshot
+    return {
+        "date": as_of,
+        "value": macro.get("breadth60"),
+        "computed_value": None,
+        "threshold": macro.get("breadth_threshold"),
+        "valid": 0,
+        "above": 0,
+        "below": 0,
+        "ret1_valid": 0,
+        "ret1_up": 0,
+        "ret1_down": 0,
+        "ret1_flat": 0,
+        "ret1_up_ratio": None,
+        "ret1_down_ratio": None,
+        "ret1_flat_ratio": None,
+        "median_ret1": None,
+        "ret5_up_ratio": None,
+        "ret20_up_ratio": None,
+        "median_ret5": None,
+        "median_ret20": None,
+        "etfs": [],
+        "themes": [],
+        "available": False,
+    }
+
+
+def _day(value: Optional[str]) -> Optional[str]:  # noqa: UP045
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"invalid date: {value}") from exc
+
+
+@router.get("/daily")
+def macro_daily(
+    page: int = 1,
+    page_size: int = 50,
+    start: Optional[str] = None,  # noqa: UP045
+    end: Optional[str] = None,  # noqa: UP045
+) -> dict[str, Any]:
+    """数据字典 · 宏观事实表分页：只读 fact_macro_daily，不重算。"""
+    conn = get_conn()
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    start_day, end_day = _day(start), _day(end)
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start_day:
+        clauses.append("signal_date >= ?")
+        params.append(start_day)
+    if end_day:
+        clauses.append("signal_date <= ?")
+        params.append(end_day)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    total = int(conn.execute(f"SELECT COUNT(*) FROM fact_macro_daily {where}", params).fetchone()[0])
+    rows = conn.execute(
+        "SELECT signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
+        "breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat, "
+        "ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, generated_at "
+        f"FROM fact_macro_daily {where} ORDER BY signal_date DESC LIMIT ? OFFSET ?",
+        [*params, page_size, (page - 1) * page_size],
+    ).fetchall()
+    coverage = conn.execute(
+        "SELECT COUNT(*), MIN(signal_date), MAX(signal_date), MAX(generated_at) FROM fact_macro_daily"
+    ).fetchone()
+    latest_daily = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
+    last = str(coverage[2])[:10] if coverage[2] else None
+    latest = str(latest_daily)[:10] if latest_daily else None
+    data_rows = []
+    for row in rows:
+        item = dict(row)
+        item["regime"] = macro_regime.macro_regime(
+            item["hs300_below_ma250"], item["breadth60"], item["breadth_threshold"]
+        )
+        data_rows.append(item)
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "rows": data_rows,
+        "coverage": {
+            "rows": int(coverage[0]),
+            "first_date": str(coverage[1])[:10] if coverage[1] else None,
+            "last_date": last,
+            "latest_generated_at": coverage[3],
+            "latest_daily_date": latest,
+            "stale": bool(last and latest and last < latest),
+        },
+    }
+
+
+@router.get("/overview")
+def overview() -> dict[str, Any]:
+    """宏观总览：K线/MA250、breadth60、MA60 上方清单；不包含任何持仓或交易决策。"""
+    conn = get_conn()
+    macro = _latest_macro(conn)
+    if macro is None:
+        raise HTTPException(status_code=404, detail="尚无宏观快照，请先运行分析层回填")
+    as_of = str(macro["signal_date"])[:10]
+    key = f"{DB_PATH}:{as_of}"
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit is not None and time.time() - hit[0] < _CACHE_TTL_SEC:
+            return hit[1]
+    data = {
+        "as_of": as_of,
+        "macro": macro,
+        "history": macro_history(conn),
+        "breadth": _snapshot(conn, macro),
+    }
+    with _CACHE_LOCK:
+        _CACHE[key] = (time.time(), data)
+    return data

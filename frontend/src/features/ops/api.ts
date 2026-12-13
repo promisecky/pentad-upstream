@@ -1,0 +1,23 @@
+import { getJson, postJson } from '@/api/client';
+import type { OpsStatus, OpsTask, OpsTasks, OpsTriggerResponse } from './types';
+
+export const fetchOpsStatus = () => getJson<OpsStatus>('/api/ops/status');
+export const fetchOpsTasks = () => getJson<OpsTasks>('/api/ops/tasks');
+export const fetchOpsTask = (id: string) => getJson<OpsTask>(`/api/ops/tasks/${encodeURIComponent(id)}`);
+
+export const refreshCalendar = () =>
+  postJson<OpsTriggerResponse>('/api/ops/calendar/refresh');
+
+export const backfillShares = (body: { date?: string; start?: string; end?: string }) =>
+  postJson<OpsTriggerResponse>('/api/ops/shares/backfill', body);
+
+export const runRebuild = (body: {
+  start?: string;
+  end?: string;
+  reset_allweather?: boolean;
+}) => postJson<OpsTriggerResponse>('/api/ops/rebuild', body);
+
+export const settleDay = (body: { date?: string }) =>
+  postJson<OpsTriggerResponse>('/api/ops/settle', body);
+
+export const captureSnapshot = () => postJson<OpsTriggerResponse>('/api/ops/snapshot');

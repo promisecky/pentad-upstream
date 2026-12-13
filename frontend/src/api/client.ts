@@ -1,42 +1,19 @@
 import type {
-  ArchitecturePayload,
-  BootstrapStatus,
-  DailyAttribution,
-  DefenseBasket,
-  DefenseHistory,
-  DailyCoreNode,
-  DailyDetail,
-  DailyHoldingSpell,
-  DailyLive,
-  DailyLiveRanking,
-  DailyLiveRefresh,
-  DailyNodeDetail,
-  DailyNodeRow,
-  DailyRow,
-  DailyScreen,
-  DatasetSummary,
+  AllWeatherDayDetail,
+  AllWeatherDaysPayload,
+  CalendarMeta,
+  CalendarMonth,
+  CalendarYear,
   EtfCoverage,
-  IndexCoverage,
-  JobsResponse,
   KlinePeriod,
-  MacroIntraday,
-  MacroLiveSummary,
-  MacroOverview,
   KlineResponse,
   MacdStatesResponse,
-  RealtimeQuotesResponse,
-  RebuildStatus,
-  SchedulerStatus,
-  SchedulesResponse,
-  StrategyEntityNav,
-  StrategyEntityNodes,
-  StrategyEntityEvent,
-  StrategyEntityToday,
-  StrategyEntityTrade,
-  StrategyCompare,
-  StrategyLedger,
-  StrategyLedgerSummary,
-  StrategyOverview,
+  MacroDailyPage,
+  RankingFactors,
+  RankingMeta,
+  RankingPage,
+  RankingRunPage,
+  RankingStrategy,
   SharesResponse,
 } from './types';
 
@@ -64,11 +41,40 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
   }
 }
 
-function getJson<T>(path: string, timeoutMs?: number): Promise<T> {
+export function getJson<T>(path: string, timeoutMs?: number): Promise<T> {
   return request<T>(path, undefined, timeoutMs);
 }
 
+/** Ops 手动触发：长任务提交后立即返回 task_id。 */
+export function postJson<T>(path: string, body?: unknown, timeoutMs = HEAVY_TIMEOUT_MS): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    timeoutMs,
+  );
+}
+
 export const fetchEtfs = () => getJson<EtfCoverage[]>('/api/etfs');
+
+export const fetchAllWeatherDays = (params: {
+  page: number;
+  pageSize: number;
+  status?: string | null;
+}) => {
+  const search = new URLSearchParams({
+    page: String(params.page),
+    page_size: String(params.pageSize),
+  });
+  if (params.status) search.set('status', params.status);
+  return getJson<AllWeatherDaysPayload>(`/api/allweather/days?${search.toString()}`);
+};
+
+export const fetchAllWeatherDay = (date: string) =>
+  getJson<AllWeatherDayDetail>(`/api/allweather/days/${encodeURIComponent(date)}`);
 
 export const fetchShares = (code: string, limit: number) =>
   getJson<SharesResponse>(`/api/etfs/${code}/shares?limit=${limit}`);
@@ -81,152 +87,66 @@ export const fetchKline = (code: string, period: KlinePeriod, limit: number, liv
 export const fetchMacdStates = (code: string) =>
   getJson<MacdStatesResponse>(`/api/etfs/${code}/macd-states`);
 
-export const fetchQuotes = (codes: string[]) =>
-  getJson<RealtimeQuotesResponse>(`/api/etfs/quotes?codes=${encodeURIComponent(codes.join(','))}`);
+export const fetchRankingMeta = (strategy: RankingStrategy) =>
+  getJson<RankingMeta>(`/api/rankings/meta?strategy=${strategy}`);
 
-export const fetchJobs = () => getJson<JobsResponse>('/api/data/jobs');
-
-export const fetchScheduler = () => getJson<SchedulerStatus>('/api/data/scheduler');
-
-export const fetchSchedules = () => getJson<SchedulesResponse>('/api/data/schedules');
-
-export const fetchMacroOverview = () => getJson<MacroOverview>("/api/macro/overview", HEAVY_TIMEOUT_MS);
-export const fetchMacroIntraday = () => getJson<MacroIntraday>("/api/macro/live", 20000);
-export const fetchMacroLiveSummary = () => getJson<MacroLiveSummary>("/api/macro/live/summary", 10000);
-
-export const fetchArchitecture = () => getJson<ArchitecturePayload>('/api/architecture', HEAVY_TIMEOUT_MS);
-
-export const clearReadModel = (prefix?: string) =>
-  request<{ ok: boolean; prefix: string | null }>(
-    `/api/architecture/read-model/clear${prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''}`,
-    { method: 'POST' },
+export const fetchRankingFactors = (strategy: RankingStrategy, date: string) =>
+  getJson<RankingFactors>(
+    `/api/rankings/factors?strategy=${strategy}&date=${encodeURIComponent(date)}`,
+    HEAVY_TIMEOUT_MS,
   );
 
-export const fetchDatasetSummary = () => getJson<DatasetSummary>('/api/dataset/summary', HEAVY_TIMEOUT_MS);
-
-export const fetchIndices = () => getJson<IndexCoverage[]>('/api/dataset/indices', HEAVY_TIMEOUT_MS);
-
-export const startJob = (job: string) =>
-  request<{ job: string; state: string }>('/api/data/jobs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ job }),
+export const fetchRankingRuns = (params: {
+  strategy: RankingStrategy;
+  page: number;
+  pageSize: number;
+  status?: string | null;
+}) => {
+  const search = new URLSearchParams({
+    strategy: params.strategy,
+    page: String(params.page),
+    page_size: String(params.pageSize),
   });
-
-/** 一键准备: 空库按依赖顺序拉齐日度复盘所需的全部数据, 幂等可重跑。 */
-export const startBootstrap = () =>
-  request<BootstrapStatus>('/api/data/bootstrap', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{}',
-  });
-
-export const fetchBootstrap = () => getJson<BootstrapStatus>('/api/data/bootstrap');
-
-function rangeQuery(start?: string, end?: string): string {
-  const params = new URLSearchParams();
-  if (start) params.set('start', start);
-  if (end) params.set('end', end);
-  const query = params.toString();
-  return query ? `?${query}` : '';
-}
-
-export const fetchDailyDays = (start?: string, end?: string) =>
-  getJson<DailyRow[]>(`/api/dailypick/days${rangeQuery(start, end)}`);
-
-export const fetchDailyDay = (signalDate: string) => getJson<DailyDetail>(`/api/dailypick/days/${signalDate}`);
-
-export const fetchDailyLive = () => getJson<DailyLive>('/api/dailypick/live');
-
-/** 全量实时排名(约 3MB): 10 分钟一批, 前端配大超时。 */
-export const fetchDailyLiveRanking = () => getJson<DailyLiveRanking>('/api/dailypick/live/ranking', HEAVY_TIMEOUT_MS);
-
-/** 手动全量拉取: 服务端清缓存立即重建, 返回实测耗时。 */
-export const refreshDailyLive = () =>
-  request<DailyLiveRefresh>('/api/dailypick/live/refresh', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{}',
-  });
-
-export const fetchLiveRefreshStatus = () =>
-  getJson<DailyLiveRefresh>('/api/dailypick/live/refresh/status');
-
-export const fetchDailyScreen = (signalDate: string) =>
-  getJson<DailyScreen>(`/api/dailypick/days/${signalDate}/screen`, HEAVY_TIMEOUT_MS);
-
-export const fetchDailyNodes = (start?: string, end?: string) =>
-  getJson<DailyNodeRow[]>(`/api/dailypick/nodes${rangeQuery(start, end)}`);
-
-export const fetchDailyNode = (signalDate: string) =>
-  getJson<DailyNodeDetail>(`/api/dailypick/nodes/${signalDate}`, HEAVY_TIMEOUT_MS);
-
-export const fetchDailyTimeline = (start?: string, end?: string) =>
-  getJson<DailyHoldingSpell[]>(`/api/dailypick/timeline${rangeQuery(start, end)}`);
-
-export const fetchDefenseBasket = (date?: string) =>
-  getJson<DefenseBasket>(`/api/dailypick/defense${date ? `?date=${encodeURIComponent(date)}` : ''}`);
-
-export const fetchDefenseHistory = () => getJson<DefenseHistory>('/api/dailypick/defense/history', HEAVY_TIMEOUT_MS);
-
-export const fetchStrategyNodes = (strategy: string, start?: string, end?: string) =>
-  getJson<StrategyEntityNodes>(`/api/strategies/${strategy}/nodes${rangeQuery(start, end)}`);
-
-export const fetchStrategyTrades = (strategy: string, start?: string, end?: string) =>
-  getJson<{ strategy_id: string; trades: StrategyEntityTrade[] }>(`/api/strategies/${strategy}/trades${rangeQuery(start, end)}`);
-
-export const fetchStrategyToday = (strategy: string) =>
-  getJson<StrategyEntityToday>(`/api/strategies/${strategy}/today`);
-
-export const fetchStrategyOverview = () => getJson<StrategyOverview>('/api/strategies/overview', HEAVY_TIMEOUT_MS);
-
-export const fetchStrategyCompare = (start?: string, end?: string) =>
-  getJson<StrategyCompare>(`/api/strategies/compare${rangeQuery(start, end)}`, HEAVY_TIMEOUT_MS);
-
-export const fetchStrategyEvents = (strategy: string, start?: string, end?: string) =>
-  getJson<{ strategy_id: string; events: StrategyEntityEvent[] }>(`/api/strategies/${strategy}/events${rangeQuery(start, end)}`);
-
-export const fetchStrategyNav = (strategy: string, start?: string, end?: string) =>
-  getJson<StrategyEntityNav>(`/api/strategies/${strategy}/nav${rangeQuery(start, end)}`);
-
-export const fetchStrategyLedger = (strategy: string, start?: string, end?: string) =>
-  getJson<StrategyLedger>(`/api/strategies/${strategy}/ledger${rangeQuery(start, end)}`);
-
-export const fetchStrategyLedgerSummary = (
-  group: 'week' | 'month',
-  start?: string,
-  end?: string,
-  page?: number,
-  pageSize?: number,
-) => {
-  const params = new URLSearchParams({ group });
-  if (start) params.set('start', start);
-  if (end) params.set('end', end);
-  if (page) params.set('page', String(page));
-  if (pageSize) params.set('page_size', String(pageSize));
-  return getJson<StrategyLedgerSummary>(`/api/strategies/ledger?${params.toString()}`);
+  if (params.status) search.set('status', params.status);
+  return getJson<RankingRunPage>(`/api/rankings/runs?${search.toString()}`);
 };
 
-export const fetchDailyAttribution = (start?: string, end?: string) =>
-  getJson<DailyAttribution>(`/api/dailypick/attribution${rangeQuery(start, end)}`);
-
-export const fetchDailyStatus = () => getJson<RebuildStatus>('/api/dailypick/status');
-
-export const startDailyRebuild = (startDate?: string, endDate?: string) =>
-  request<{ state: string }>('/api/dailypick/rebuild', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ start_date: startDate, end_date: endDate }),
+export const fetchRankingPage = (params: {
+  strategy: RankingStrategy;
+  date?: string | null;
+  page: number;
+  pageSize: number;
+  q?: string;
+}) => {
+  const search = new URLSearchParams({
+    strategy: params.strategy,
+    page: String(params.page),
+    page_size: String(params.pageSize),
   });
+  if (params.date) search.set('date', params.date);
+  if (params.q?.trim()) search.set('q', params.q.trim());
+  return getJson<RankingPage>(`/api/rankings?${search.toString()}`);
+};
 
-export const fetchDailyCore = (date?: string) =>
-  getJson<DailyCoreNode>(`/api/dailypick/core${date ? `?date=${encodeURIComponent(date)}` : ''}`);
-
-export const fetchDailyCoreStatus = () => getJson<RebuildStatus>('/api/dailypick/core/status');
-
-export const startDailyCoreRebuild = (startDate?: string, endDate?: string) =>
-  request<{ state: string }>('/api/dailypick/core/rebuild', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ start_date: startDate, end_date: endDate }),
+export const fetchMacroDaily = (params: {
+  page: number;
+  pageSize: number;
+  start?: string | null;
+  end?: string | null;
+}) => {
+  const search = new URLSearchParams({
+    page: String(params.page),
+    page_size: String(params.pageSize),
   });
+  if (params.start) search.set('start', params.start);
+  if (params.end) search.set('end', params.end);
+  return getJson<MacroDailyPage>(`/api/macro/daily?${search.toString()}`);
+};
+
+export const fetchCalendarMeta = () => getJson<CalendarMeta>('/api/calendar/meta');
+
+export const fetchCalendarMonth = (month: string) =>
+  getJson<CalendarMonth>(`/api/calendar/month?month=${encodeURIComponent(month)}`);
+
+export const fetchCalendarYear = (year: string) =>
+  getJson<CalendarYear>(`/api/calendar/year?year=${encodeURIComponent(year)}`);

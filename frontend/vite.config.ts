@@ -9,6 +9,11 @@ const appBase = process.env?.VITE_APP_BASE || '/';
 export default defineConfig({
   base: appBase,
   plugins: [react()],
+  resolve: {
+    alias: {
+      '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
+    },
+  },
   server: {
     port: 5177,
     proxy: {

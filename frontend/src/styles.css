@@ -24,6 +24,9 @@
   --pentad-success-border: #b7eb8f;
   --pentad-warning-bg: #fff7e6;
   --pentad-held-bg: #f0f7ff;
+  --pentad-tooltip-bg: #ffffff;
+  --pentad-tooltip-border: #e8e8e8;
+  --pentad-tooltip-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
 }
 
 [data-theme='dark'] {
@@ -48,6 +51,9 @@
   --pentad-success-border: #274916;
   --pentad-warning-bg: #2b1d11;
   --pentad-held-bg: #111d2c;
+  --pentad-tooltip-bg: #1b1b1b;
+  --pentad-tooltip-border: #303030;
+  --pentad-tooltip-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
 }
 
 html,
@@ -181,6 +187,239 @@ a {
   }
   100% {
     transform: translateX(320%);
+  }
+}
+
+/* 记录页 hover 卡：先看结论，再看这条收益由哪些 ETF 贡献。 */
+.records-tooltip {
+  width: min(400px, 88vw);
+  padding: 12px 14px;
+  border: 1px solid var(--pentad-tooltip-border);
+  border-radius: 10px;
+  background: var(--pentad-tooltip-bg);
+  box-shadow: var(--pentad-tooltip-shadow);
+  color: var(--pentad-text);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.records-tooltip__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.records-tooltip__date {
+  color: var(--pentad-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.records-tooltip__state {
+  margin-left: 7px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.records-tooltip__regime {
+  color: var(--pentad-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.records-tooltip__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 16px;
+  margin-top: 9px;
+}
+
+.records-tooltip__metric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.records-tooltip__label {
+  color: var(--pentad-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.records-tooltip__value {
+  overflow: hidden;
+  color: var(--pentad-text);
+  font-weight: 500;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.records-tooltip__section {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pentad-border);
+  color: var(--pentad-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.records-tooltip__section-total {
+  color: var(--pentad-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.records-tooltip__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 54px 58px;
+  gap: 8px;
+  margin-top: 5px;
+  color: var(--pentad-muted);
+  font-size: 10px;
+}
+
+.records-tooltip__columns > span:not(:first-child) {
+  text-align: right;
+}
+
+.records-tooltip__contrib {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 54px 58px;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+  border-top: 1px solid color-mix(in srgb, var(--pentad-border) 55%, transparent);
+}
+
+.records-tooltip__identity {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.records-tooltip__name {
+  overflow: hidden;
+  color: var(--pentad-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.records-tooltip__code {
+  flex: none;
+  color: var(--pentad-faint);
+  font-size: 10px;
+}
+
+.records-tooltip__num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.records-tooltip__up {
+  color: var(--pentad-up);
+}
+
+.records-tooltip__down {
+  color: var(--pentad-down);
+}
+
+.records-tooltip__muted {
+  color: var(--pentad-muted);
+}
+
+.records-tooltip__empty {
+  padding: 6px 0 2px;
+  color: var(--pentad-muted);
+  font-size: 11px;
+}
+
+.records-tooltip__footer {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--pentad-border);
+  color: var(--pentad-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.records-tooltip__hint {
+  margin-top: 2px;
+  color: var(--pentad-faint);
+  font-size: 10px;
+}
+
+.records-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.records-toolbar__start {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.records-toolbar__start .ant-picker {
+  flex: 0 1 142px;
+  width: 142px;
+  min-width: 120px;
+}
+
+.record-day-modal .ant-modal {
+  max-width: calc(100vw - 24px);
+}
+
+.record-empty-line {
+  padding: 9px 12px;
+  border: 1px solid var(--pentad-border);
+  border-radius: 8px;
+  color: var(--pentad-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .records-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .records-toolbar .ant-segmented {
+    width: 100%;
+  }
+
+  .records-toolbar .ant-segmented-group {
+    display: flex;
+    width: 100%;
+  }
+
+  .records-toolbar .ant-segmented-item {
+    flex: 1;
+    text-align: center;
+  }
+
+  .records-toolbar__start {
+    width: 100%;
+  }
+
+  .records-toolbar__start .ant-picker {
+    flex: 1;
+    width: auto;
   }
 }
 

@@ -1,9 +1,7 @@
 fastapi
 uvicorn[standard]
-apscheduler
 requests
 akshare
 pyyaml
 pytest
 ruff
-mypy

@@ -1,0 +1,50 @@
+/** 记录页：全天候区间净值、回撤与宏观四象限输入（只读）。 */
+
+export interface RecordsPnlRow {
+  code: string;
+  name: string | null;
+  sleeve: string;
+  weight_start: number;
+  close_start: number | null;
+  close_end: number | null;
+  day_return: number | null;
+  contribution: number;
+  stale: boolean;
+}
+
+export interface RecordsOverviewRow {
+  date: string;
+  state: string;
+  state_before: string;
+  regime: string | null;
+  is_rebalance: boolean;
+  reason: string | null;
+  reason_text: string | null;
+  nav: number;
+  day_return: number | null;
+  segment_return: number | null;
+  closed_segment_return: number | null;
+  drawdown: number | null;
+  cash_weight: number | null;
+  positions_count: number;
+  macro_date: string | null;
+  breadth60: number | null;
+  breadth_threshold: number | null;
+  hs300_close: number | null;
+  hs300_ma250: number | null;
+  hs300_below_ma250: boolean | null;
+  risk_condition: boolean | null;
+  hs300_nav: number | null;
+  hs300_drawdown: number | null;
+  data_status: string | null;
+  pnl: RecordsPnlRow[];
+}
+
+export interface RecordsOverview {
+  start: string | null;
+  end: string | null;
+  start_nav: number | null;
+  start_hs300: number | null;
+  count: number;
+  rows: RecordsOverviewRow[];
+}

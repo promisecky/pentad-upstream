@@ -1,0 +1,396 @@
+import { Alert, Card, Col, Empty, Row, Space, Tag, Tooltip, Typography } from 'antd';
+import { useMemo } from 'react';
+import type { CoreFactor, DefenseCandidate } from '@/api/types';
+import type {
+  TodayRankingPayload,
+  TodayRankingRow,
+  TodayRankingsSection,
+  TodaySegment,
+  TodaySnapshot,
+} from '@/api/types/today';
+import ExpandedKline from '@/features/etfs/kline/ExpandedKline';
+import FactorDetailTable from '@/shared/ranking/FactorDetailTable';
+import StrategyRankingCard, { type RankingRowBase } from '@/shared/ranking/StrategyRankingCard';
+import { defenseFactors } from '@/shared/ranking/defenseFactors';
+import { fmtNum } from '@/shared/format';
+
+interface AttackFactRow extends RankingRowBase {
+  stage?: string | null;
+  reasonText?: string | null;
+  factors?: CoreFactor[] | null;
+}
+
+interface DefenseFactRow extends RankingRowBase {
+  candidate: DefenseCandidate;
+  down_capture: number | null;
+  down_excess: number | null;
+}
+
+const ATTACK_FORMULA =
+  '策略分 = Σ(截面分 × 权重) + 惩罚项；截面分是当日候选池内的相对位置，不是收益预测。';
+const DEFENSE_FORMULA = '防御分 = 五项截面分均值；截面分越高越好，和进攻策略分不是同一口径。';
+/** 旧快照没有 corr_cap 时的展示兜底；防御规则上限当前为 0.80。 */
+const CORR_CAP_FALLBACK = 0.8;
+
+const SOURCE_META: Record<string, { text: string; color: string }> = {
+  intraday: { text: '盘中排名', color: 'processing' },
+  settled: { text: '正式排名', color: 'green' },
+  mixed: { text: '部分盘中', color: 'gold' },
+  missing: { text: '排名缺失', color: 'red' },
+};
+
+function toDefenseCandidate(row: TodayRankingRow): DefenseCandidate {
+  return {
+    rank: row.rank ?? 0,
+    code: row.code,
+    name: row.name ?? null,
+    theme: row.theme ?? '',
+    score: row.score ?? 0,
+    prev_rank: row.prev_rank ?? null,
+    corr_with: row.corr_with ?? null,
+    score_parts: row.score_parts ?? undefined,
+    last_pct: row.last_pct ?? null,
+    down_capture: row.down_capture ?? 0,
+    down_excess: row.down_excess ?? 0,
+    beta: row.beta ?? 0,
+    vol: row.vol ?? 0,
+    dd120: row.dd120 ?? 0,
+    amount_yi: row.amount_yi ?? 0,
+    corr_max: row.corr_max ?? 0,
+    selected: Boolean(row.selected),
+    status: row.status ?? '',
+    status_kind: row.status_kind ?? undefined,
+  };
+}
+
+function snapshotMeta(
+  snapshot: TodaySnapshot<TodayRankingPayload> | null,
+  label: string,
+  count: number,
+): string {
+  if (!snapshot) return '暂无排名快照';
+  return `数据日 ${snapshot.trade_date} · 采集于 ${snapshot.snapshot_at} · ${label} ${count} 只`;
+}
+
+/** 兼容旧 payload：没有 status_kind 时按后端状态文案归类。 */
+function defenseStatusKind(candidate: DefenseCandidate): string {
+  if (candidate.status_kind) return candidate.status_kind;
+  if (candidate.status === 'MA60 水下') return 'ma60_below';
+  if (candidate.status === 'top3 已满') return 'top3_full';
+  if (candidate.status?.startsWith('相关性')) return 'corr';
+  if (candidate.selected) return 'selected';
+  return 'candidate';
+}
+
+function correlatedText(
+  candidate: DefenseCandidate,
+  cap: number,
+  names: Map<string, string | null>,
+): string {
+  if (!candidate.corr_with) {
+    return candidate.selected
+      ? '首个入选标的没有已选比较对象，记 0。'
+      : '暂无已选比较对象。';
+  }
+  const name = names.get(candidate.corr_with);
+  return `与已选 ${candidate.corr_with}${name ? ` ${name}` : ''} 的 120 日最大正相关 ${fmtNum(
+    candidate.corr_max,
+    3,
+  )}；上限 ${fmtNum(cap, 2)}。`;
+}
+
+function defenseStatusMeta(
+  candidate: DefenseCandidate,
+  cap: number,
+  names: Map<string, string | null>,
+): { text: string; color: string; title: string } {
+  const kind = defenseStatusKind(candidate);
+  if (kind === 'selected') {
+    return {
+      text: '入选',
+      color: 'green',
+      title: `进入防御篮子 top3；${correlatedText(candidate, cap, names)}`,
+    };
+  }
+  if (kind === 'corr') {
+    return {
+      text: '相关',
+      color: 'orange',
+      title: `${correlatedText(candidate, cap, names)} 按相关性去重跳过。`,
+    };
+  }
+  if (kind === 'ma60_below') {
+    return {
+      text: '水下',
+      color: 'blue',
+      title: 'MA60 水下：收盘价低于自身 MA60，选 top3 时跳过；不影响防御分排名。',
+    };
+  }
+  if (kind === 'top3_full') {
+    return {
+      text: '满额',
+      color: 'default',
+      title: 'top3 已满；后续候选不再入选。',
+    };
+  }
+  return {
+    text: '候选',
+    color: 'default',
+    title: '通过硬底线，但未进入 top3。',
+  };
+}
+
+function AttackDetail({
+  row,
+  rebalanceDate,
+}: {
+  row: AttackFactRow;
+  rebalanceDate?: string | null;
+}) {
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        阶段：{row.stage ?? '—'} · {row.reasonText ?? '暂无因子拆解（未进入评分池）'}
+      </Typography.Text>
+      <FactorDetailTable factors={row.factors ?? []} formula={ATTACK_FORMULA} />
+      <ExpandedKline code={row.code} nodeDate={rebalanceDate} showHolding={false} />
+    </Space>
+  );
+}
+
+function DefenseDetail({
+  row,
+  cap,
+  names,
+  rebalanceDate,
+}: {
+  row: DefenseFactRow;
+  cap: number;
+  names: Map<string, string | null>;
+  rebalanceDate?: string | null;
+}) {
+  const candidate = row.candidate;
+  const status = defenseStatusMeta(candidate, cap, names);
+  const correlatedName = candidate.corr_with ? names.get(candidate.corr_with) : null;
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Space size={20} wrap style={{ fontSize: 12 }}>
+        <span>主题：{row.theme ?? '—'}</span>
+        <span>
+          最大相关：
+          {candidate.corr_with
+            ? `${candidate.corr_with}${correlatedName ? ` ${correlatedName}` : ''} · ${fmtNum(
+                candidate.corr_max,
+                3,
+              )} / 上限 ${fmtNum(cap, 2)}`
+            : '—'}
+        </span>
+        <span>
+          状态：
+          <Tooltip title={status.title}>
+            <Tag color={status.color}>{status.text}</Tag>
+          </Tooltip>
+        </span>
+        <span>最新成交额：{fmtNum(candidate.amount_yi, 2)} 亿</span>
+      </Space>
+      <FactorDetailTable factors={defenseFactors(candidate)} formula={DEFENSE_FORMULA} />
+      <ExpandedKline code={row.code} nodeDate={rebalanceDate} showHolding={false} />
+    </Space>
+  );
+}
+
+/** 当前排名：优先展示当日盘中快照，缺失时回退到最近正式排名。 */
+export default function RankingsSection({
+  section,
+  segment,
+  loading,
+  error,
+}: {
+  section?: TodayRankingsSection;
+  segment?: TodaySegment;
+  loading?: boolean;
+  error?: unknown;
+}) {
+  const attackSnapshot = section?.attack ?? null;
+  const defenseSnapshot = section?.defense ?? null;
+  const attackPayload = attackSnapshot?.payload;
+  const defensePayload = defenseSnapshot?.payload;
+
+  const attackRows = useMemo<AttackFactRow[]>(() => {
+    return (attackPayload?.rows ?? [])
+      .map((row) => ({
+        rank: row.attack_rank ?? null,
+        code: row.code,
+        name: row.name ?? null,
+        score: row.attack_score ?? null,
+        pct: row.quote?.pct ?? row.last_pct ?? null,
+        segmentPct: segment?.by_code[row.code]?.return ?? null,
+        status: 'none',
+        prevRank: row.prev_rank ?? null,
+        currentRank: row.attack_rank ?? null,
+        theme: row.theme ?? null,
+        stage: row.stage ?? null,
+        reasonText: row.reason_text ?? null,
+        factors: row.core_factors ?? null,
+      }))
+      .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
+  }, [attackPayload, segment]);
+
+  const defenseRows = useMemo<DefenseFactRow[]>(() => {
+    return (defensePayload?.rows ?? [])
+      .map((row) => ({
+        rank: row.rank ?? null,
+        code: row.code,
+        name: row.name ?? null,
+        score: row.score ?? null,
+        pct: row.quote?.pct ?? row.last_pct ?? null,
+        segmentPct: segment?.by_code[row.code]?.return ?? null,
+        status: row.selected ? 'selected' : 'candidate',
+        prevRank: row.prev_rank ?? null,
+        currentRank: row.rank ?? null,
+        theme: row.theme ?? null,
+        candidate: toDefenseCandidate(row),
+        down_capture: row.down_capture ?? null,
+        down_excess: row.down_excess ?? null,
+      }))
+      .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
+  }, [defensePayload, segment]);
+
+  const corrCap = defensePayload?.corr_cap ?? CORR_CAP_FALLBACK;
+  const defenseNameByCode = useMemo(
+    () => new Map(defenseRows.map((row) => [row.code, row.name])),
+    [defenseRows],
+  );
+  const defenseSelectedCount = defenseRows.filter((row) => row.candidate.selected).length;
+  const defenseCorrSkipped = defenseRows.filter(
+    (row) => defenseStatusKind(row.candidate) === 'corr',
+  ).length;
+
+  const renderDefenseStatus = (row: DefenseFactRow) => {
+    const meta = defenseStatusMeta(row.candidate, corrCap, defenseNameByCode);
+    return (
+      <Tooltip title={meta.title}>
+        <Tag color={meta.color}>{meta.text}</Tag>
+      </Tooltip>
+    );
+  };
+
+  const defenseRankTone = (row: DefenseFactRow) => {
+    const kind = defenseStatusKind(row.candidate);
+    if (kind === 'selected') return 'green';
+    if (kind === 'corr') return 'orange';
+    if (kind === 'ma60_below') return 'blue';
+    return 'blue';
+  };
+
+  const defenseProgress = defensePayload ? (
+    <Space wrap size={6}>
+      <Tag color="green">入选 {defenseSelectedCount} 只</Tag>
+      <Tag>候选 {defensePayload.scored ?? defenseRows.length} 只</Tag>
+      {defenseCorrSkipped > 0 && <Tag color="orange">相关性跳过 {defenseCorrSkipped} 只</Tag>}
+      <Tag>相关性上限 {fmtNum(corrCap, 2)}</Tag>
+      {defensePayload.liquidity_cutoff_yi != null && (
+        <Tag>流动性 ≥ {fmtNum(defensePayload.liquidity_cutoff_yi, 3)} 亿</Tag>
+      )}
+    </Space>
+  ) : null;
+
+  const defenseFooter = `防御分降序 → MA60 水下跳过 → 与已选标的的 120 日最大正相关 > ${fmtNum(
+    corrCap,
+    2,
+  )} 跳过 → 最多 top3；状态：入选=进入 top3，相关=与已选高相关跳过，水下=MA60 下方，满额=top3 已满。相关性是分散约束，不是收益预测，因此入选 top3 不一定是防御分前三${
+    defensePayload?.liquidity_cutoff_yi != null
+      ? `。流动性门槛 ${fmtNum(defensePayload.liquidity_cutoff_yi, 3)} 亿`
+      : ''
+  }；排名变化 = 前一交易日 → 本次快照，展开行看五项因子、相关标的与近 120 根 K 线。只展示排名事实，不判断防御触发/换仓。`;
+
+  const segmentLabel = segment?.start_date ? '本段涨跌' : undefined;
+  const segmentMeta = segment?.start_date
+    ? ` · 区间 ${segment.start_date}→${segment.end_date}`
+    : '';
+  /** 换仓竖线和区间起点一致：最近交易日是换仓日时取上一次换仓日。 */
+  const segmentStartDate = segment?.start_date ?? null;
+
+  if (error) {
+    return <Alert type="error" showIcon message="当前排名加载失败" description={String(error)} />;
+  }
+  if (!section) {
+    return (
+      <Card size="small" title="当前排名" loading={loading}>
+        <Empty description="暂无排名快照" />
+      </Card>
+    );
+  }
+
+  const fallbackSource = SOURCE_META[section.source] ?? SOURCE_META.missing;
+  const attackSource = attackSnapshot
+    ? (attackPayload?.live ? SOURCE_META.intraday : SOURCE_META.settled)
+    : fallbackSource;
+  const defenseSource = defenseSnapshot
+    ? (defensePayload?.live ? SOURCE_META.intraday : SOURCE_META.settled)
+    : fallbackSource;
+
+  return (
+    <Row gutter={[16, 16]}>
+      <Col xs={24} xl={12} style={{ minWidth: 0 }}>
+        <StrategyRankingCard<AttackFactRow>
+          title="进攻策略排名"
+          tags={<Tag color={attackSource.color}>{attackSource.text}</Tag>}
+          meta={
+            attackSnapshot
+              ? `数据日 ${attackSnapshot.trade_date} · 采集于 ${attackSnapshot.snapshot_at} · 评分池 ${
+                  attackPayload?.scored ?? 0
+                } / 全量 ${attackRows.length}${segmentMeta}`
+              : '暂无排名快照'
+          }
+          rows={attackRows}
+          totalLabel="全量"
+          scoreLabel="策略分"
+          rankTone={(row) => (row.rank == null ? 'default' : row.rank <= 5 ? 'gold' : 'blue')}
+          segmentLabel={segmentLabel}
+          prevRankAvailable={Boolean(attackPayload?.prev_rank_available)}
+          loading={loading}
+          errorTitle="进攻策略排名加载失败"
+          emptyText="暂无进攻排名快照"
+          expandedRowRender={(row) => (
+            <AttackDetail row={row} rebalanceDate={segmentStartDate} />
+          )}
+          footer="排名为快照（正式或盘中）；排名变化 = 前一交易日收盘 → 本次快照（不是买入节点）；展开行看六因子与近 120 根 K 线。只展示排名事实，不生成换仓计划。"
+        />
+      </Col>
+      <Col xs={24} xl={12} style={{ minWidth: 0 }}>
+        <StrategyRankingCard<DefenseFactRow>
+          title="防御策略排名"
+          tags={
+            <Space size={4}>
+              <Tag color={defenseSource.color}>{defenseSource.text}</Tag>
+              <Tag color="blue">候选池</Tag>
+            </Space>
+          }
+          meta={`${snapshotMeta(defenseSnapshot, '候选池', defenseRows.length)}${segmentMeta}`}
+          rows={defenseRows}
+          totalLabel="候选池"
+          scoreLabel="防御分"
+          rankTone={defenseRankTone}
+          segmentLabel={segmentLabel}
+          renderStatus={renderDefenseStatus}
+          progress={defenseProgress}
+          prevRankAvailable={Boolean(defensePayload?.prev_rank_available)}
+          loading={loading}
+          errorTitle="防御策略排名加载失败"
+          emptyText="暂无防御排名快照"
+          rowClassName={(row) => (row.candidate.selected ? 'daily-row-active' : '')}
+          expandedRowRender={(row) => (
+            <DefenseDetail
+              row={row}
+              cap={corrCap}
+              names={defenseNameByCode}
+              rebalanceDate={segmentStartDate}
+            />
+          )}
+          footer={defenseFooter}
+        />
+      </Col>
+    </Row>
+  );
+}

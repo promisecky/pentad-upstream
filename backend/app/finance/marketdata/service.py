@@ -1,0 +1,77 @@
+"""L1 原始行情服务：清单、K线、份额、指数、复权、实时行情。"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from app.core.db import get_conn
+from app.finance.marketdata import jobs
+from app.finance.marketdata.repositories import adjustments as adjust_repo
+from app.finance.marketdata.repositories import etfs as etf_repo
+from app.finance.marketdata.sources import realtime
+
+
+class MarketDataService:
+    """只读写 facts 拥有的 L1 表；不依赖其他业务模块。"""
+
+    def active_codes(self) -> list[str]:
+        return etf_repo.active_codes()
+
+    def all_codes(self) -> list[str]:
+        return etf_repo.all_codes()
+
+    def refresh_universe(self) -> dict[str, Any]:
+        return jobs.refresh_etf_list()
+
+    def missing_codes(self, day: str) -> list[str]:
+        return etf_repo.active_missing_bar(day)
+
+    def ensure_daily(
+        self, day: str, codes: Sequence[str] | None = None
+    ) -> dict[str, Any]:
+        selected = list(codes) if codes is not None else self.missing_codes(day)
+        if not selected:
+            return {"etfs": 0, "rows": 0, "blocked": False}
+        return jobs.backfill_daily(codes=selected)
+
+    def backfill_daily_full(self) -> dict[str, Any]:
+        return jobs.backfill_daily(full=True)
+
+    def ensure_index(self, day: str) -> dict[str, Any]:
+        return jobs.backfill_index()
+
+    def backfill_index(self) -> dict[str, Any]:
+        return jobs.backfill_index()
+
+    def backfill_shares_range(self, end: str, recent_days: int = 0) -> dict[str, Any]:
+        return jobs.backfill_shares(recent_days=recent_days, end_date=end)
+
+    def detect_share_conversions(self) -> dict[str, Any]:
+        return jobs.detect_share_conversions()
+
+    def final_bar_ready(self, now: Any = None) -> bool:
+        return jobs.final_bar_ready(now)
+
+    def daily_latest(self) -> str | None:
+        row = get_conn().execute("SELECT MAX(date) FROM etf_daily").fetchone()
+        return str(row[0])[:10] if row and row[0] else None
+
+    def ensure_shares(self, day: str, recent_days: int = 4) -> dict[str, Any]:
+        return jobs.backfill_shares(recent_days=recent_days, end_date=day)
+
+    def audit_adjustments(self) -> dict[str, Any]:
+        return jobs.audit_adjustments()
+
+    def quotes(
+        self, codes: Sequence[str], timeout: float | None = None
+    ) -> dict[str, dict[str, Any]]:
+        if timeout is None:
+            return realtime.fetch_quotes(list(codes))
+        return realtime.fetch_quotes(list(codes), timeout=timeout)
+
+    def is_trading_time(self, now: Any = None) -> bool:
+        return realtime.is_trading_time() if now is None else realtime.is_trading_time(now)
+
+    def qfq_revision(self) -> str:
+        return adjust_repo.qfq_revision(get_conn()) or ""

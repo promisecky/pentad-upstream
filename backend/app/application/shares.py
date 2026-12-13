@@ -1,0 +1,50 @@
+"""份额补全：独立任务，T+1 发布，不参与盘后 official 链。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any, Callable, Optional
+
+from app.application.watermarks import set_watermark
+from app.core.db import get_conn
+from app.finance.api import MarketDataAPI
+from app.finance.calendar.api import CalendarAPI
+
+Report = Optional[Callable[[str], None]]
+
+
+def _latest_share_date(day: str) -> str | None:
+    row = get_conn().execute("SELECT MAX(date) FROM etf_shares WHERE date <= ?", (day,)).fetchone()
+    return str(row[0])[:10] if row and row[0] else None
+
+
+class BackfillShares:
+    def __init__(self, calendar: CalendarAPI, market: MarketDataAPI) -> None:
+        self.calendar = calendar
+        self.market = market
+
+    def run_for_previous(self, now: datetime | None = None, report: Report = None) -> dict[str, Any]:
+        """夜间任务：补上一个交易日的份额（周五份额在周六 00:10 拉）。"""
+        today = (now or datetime.now()).date()
+        target = self.calendar.last_trading_day((today - timedelta(days=1)).isoformat())
+        if target is None:
+            return {"skipped": True, "reason": "没有上一个交易日"}
+        return self.run(target, recent_days=2, report=report)
+
+    def run(self, day: str, recent_days: int = 2, report: Report = None) -> dict[str, Any]:
+        if report:
+            report(f"补全份额 {day}")
+        result = self.market.ensure_shares(day, recent_days=recent_days)
+        latest = _latest_share_date(day)
+        if latest != day:
+            raise RuntimeError(f"份额尚未发布: {day} (latest={latest})")
+        set_watermark(get_conn(), "shares", latest)
+        return {**result, "latest": latest}
+
+    def run_range(self, start: str, end: str, report: Report = None) -> dict[str, Any]:
+        if report:
+            report(f"补全份额 {start} ~ {end}")
+        result = self.market.ensure_shares(end, recent_days=0)
+        latest = _latest_share_date(end)
+        set_watermark(get_conn(), "shares", latest)
+        return {**result, "start": start, "end": end, "latest": latest}

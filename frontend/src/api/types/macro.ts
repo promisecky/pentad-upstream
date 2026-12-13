@@ -1,4 +1,4 @@
-import type { StrategyOverviewMacro } from './daily';
+export type MacroRegime = 'danger' | 'sentiment' | 'recovery' | 'normal';
 
 /** 宏观总览：沪深300 K线 + MA250 + breadth60，不包含持仓/交易。 */
 export interface MacroHistoryPoint {
@@ -19,6 +19,8 @@ export interface MacroHistoryPoint {
   ret1_down_ratio: number | null;
   ret1_flat_ratio: number | null;
   median_ret1: number | null;
+  /** 后端唯一判定的四象限状态；旧 payload 可能没有。 */
+  regime?: MacroRegime | null;
   /** 盘中临时日线：仅用于把今日最新值画进历史图，不是收盘事实。 */
   intraday?: boolean;
 }
@@ -76,13 +78,6 @@ export interface MacroBreadthSnapshot {
   themes: MacroBreadthTheme[];
 }
 
-export interface MacroOverview {
-  as_of: string;
-  macro: StrategyOverviewMacro;
-  history: MacroHistoryPoint[];
-  breadth: MacroBreadthSnapshot;
-}
-
 export interface MacroIntradayPoint {
   ts: string;
   /** HH:MM，给今日走势图用。 */
@@ -133,4 +128,42 @@ export interface MacroIntraday {
   /** 今日盘中合成的临时日线；非交易/无采样时为 null。 */
   provisional?: MacroHistoryPoint | null;
   points: MacroIntradayPoint[];
+}
+
+/** 数据字典 · 宏观事实分页（只读 fact_macro_daily）。 */
+export interface MacroDailyRow {
+  signal_date: string;
+  hs300_close: number | null;
+  hs300_ma250: number | null;
+  hs300_below_ma250: number | null;
+  breadth60: number | null;
+  breadth_threshold: number;
+  risk_condition: number | null;
+  ret1_valid: number | null;
+  ret1_up: number | null;
+  ret1_down: number | null;
+  ret1_flat: number | null;
+  ret1_up_ratio: number | null;
+  ret1_down_ratio: number | null;
+  ret1_flat_ratio: number | null;
+  median_ret1: number | null;
+  generated_at: string | null;
+  regime: MacroRegime | null;
+}
+
+export interface MacroDailyCoverage {
+  rows: number;
+  first_date: string | null;
+  last_date: string | null;
+  latest_generated_at: string | null;
+  latest_daily_date: string | null;
+  stale: boolean;
+}
+
+export interface MacroDailyPage {
+  page: number;
+  page_size: number;
+  total: number;
+  rows: MacroDailyRow[];
+  coverage: MacroDailyCoverage;
 }
