@@ -213,6 +213,23 @@ export default function HomePage() {
             </Card>
           </Col>
         </Row>
+        <Divider style={{ margin: '14px 0 10px' }} />
+        <Space direction="vertical" size={6} style={{ width: '100%' }}>
+          <Space wrap size={8}>
+            <Tag color="blue">执行节奏</Tag>
+            <Text strong style={{ fontSize: 15 }}>
+              5 个交易日一个轮回，不是每天调仓
+            </Text>
+          </Space>
+          <Paragraph type="secondary" style={{ marginBottom: 0 }}>
+            调仓日按固定网格排列：每隔 5 个交易日到一个节点，节点日重新排名、集中换一次仓，
+            节点之间持仓不变。日频换仓的换手和摩擦太高，20 个交易日又太慢；5 天是信号衰减、
+            交易成本与调仓频率的折中，再配合「已持有跌出前 15 名才卖」的缓冲带，避免每天追涨杀跌。
+          </Paragraph>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            例外：由牛转熊当天立即切防御；由熊转牛则等下一个节点再切回进攻。
+          </Text>
+        </Space>
         <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
           先定状态，再选策略；不预测单日涨跌，只跟随市场状态。
         </Paragraph>
