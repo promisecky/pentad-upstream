@@ -38,13 +38,12 @@ export function useTodayStrategy() {
   });
 }
 
-/** 排名快照每 60 秒生成一次；折叠区展开后才请求。 */
-export function useTodayRankings(enabled = true) {
+/** 排名快照每 60 秒生成一次；排名依据常驻展示，因此始终请求。 */
+export function useTodayRankings() {
   return useQuery({
     queryKey: ['today', 'rankings'],
     queryFn: fetchTodayRankings,
-    enabled,
-    refetchInterval: enabled ? 60_000 : false,
+    refetchInterval: 60_000,
     staleTime: 30_000,
   });
 }

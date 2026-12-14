@@ -1,5 +1,4 @@
-import { Collapse, Space, Typography } from 'antd';
-import { useState } from 'react';
+import { Space } from 'antd';
 import type { TodayOfficial } from '@/api/types/today';
 import HoldingsCard from '@/features/today/components/HoldingsCard';
 import MacroSnapshotCard from '@/features/today/components/MacroSnapshotCard';
@@ -21,17 +20,16 @@ import {
  * 2. 今天该做什么、组合怎样、盈亏从哪来、下次何时调仓；
  * 3. 盘中时，下一交易日策略使用的正式持仓（默认折叠）；
  * 4. 宏观环境；
- * 5. 排名依据（展开才加载）。
+ * 5. 排名依据（常驻展示，与策略结论同屏对照）。
  */
 export default function TodayData() {
-  const [rankingsOpen, setRankingsOpen] = useState(false);
   const status = useTodayStatus();
   const macro = useTodayMacro();
   const strategy = useTodayStrategy();
   const segment = useTodaySegment();
   const isPreview = strategy.data?.mode === 'preview';
   const official = useTodayOfficial(Boolean(isPreview));
-  const rankings = useTodayRankings(rankingsOpen);
+  const rankings = useTodayRankings();
 
   const heldPositions = isPreview
     ? official.data?.data?.positions
@@ -61,31 +59,12 @@ export default function TodayData() {
         />
       )}
       <MacroSnapshotCard section={macro.data} loading={macro.isLoading} error={macro.error} />
-      <Collapse
-        activeKey={rankingsOpen ? ['rankings'] : []}
-        onChange={(keys) => setRankingsOpen(keys.length > 0)}
-        items={[
-          {
-            key: 'rankings',
-            label: (
-              <Space wrap size={8}>
-                <Typography.Text strong>排名依据 · 进攻 / 防御</Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  展开后查看排名、持仓位置与区间涨跌
-                </Typography.Text>
-              </Space>
-            ),
-            children: (
-              <RankingsSection
-                section={rankings.data}
-                segment={segment.data}
-                held={held}
-                loading={rankings.isLoading}
-                error={rankings.error}
-              />
-            ),
-          },
-        ]}
+      <RankingsSection
+        section={rankings.data}
+        segment={segment.data}
+        held={held}
+        loading={rankings.isLoading}
+        error={rankings.error}
       />
     </Space>
   );
