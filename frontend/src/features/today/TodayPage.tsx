@@ -17,9 +17,9 @@ import {
 /**
  * 今日页按用户问题组织，而不是按接口组织：
  * 1. 现在是什么时段、看到的是哪类数据；
- * 2. 今天该做什么、组合怎样、盈亏从哪来、下次何时调仓；
- * 3. 盘中时，下一交易日策略使用的正式持仓（默认折叠）；
- * 4. 宏观环境；
+ * 2. 宏观环境（今天市场在什么温度、breadth 是否触发阈值）；
+ * 3. 今天该做什么、组合怎样、盈亏从哪来、下次何时调仓；
+ * 4. 盘中时，下一交易日策略使用的正式持仓（默认折叠）；
  * 5. 排名依据（常驻展示，与策略结论同屏对照）。
  */
 export default function TodayData() {
@@ -43,6 +43,7 @@ export default function TodayData() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <TodayStatusBar status={status.data} loading={status.isLoading} error={status.error} />
+      <MacroSnapshotCard section={macro.data} loading={macro.isLoading} error={macro.error} />
       <StrategyDecisionCard
         section={strategy.data}
         segment={segment.data}
@@ -58,7 +59,6 @@ export default function TodayData() {
           error={official.error}
         />
       )}
-      <MacroSnapshotCard section={macro.data} loading={macro.isLoading} error={macro.error} />
       <RankingsSection
         section={rankings.data}
         segment={segment.data}
