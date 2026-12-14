@@ -8,7 +8,7 @@ import type {
   TodayStrategySection,
 } from '@/api/types/today';
 import { DOCS_PATH } from '@/app/routes';
-import { fmtSignedPct } from '@/shared/format';
+import { fmtNum, fmtSignedPct } from '@/shared/format';
 import { AllweatherSummary, Warnings } from './AllweatherParts';
 import MergedTable from './MergedTable';
 import { buildMergedRows } from './mergedRows';
@@ -34,11 +34,15 @@ function cardTitle(section: TodayStrategySection, status?: TodayStatus): string 
 function segmentLine(segment?: TodaySegment, isRebalance?: boolean | null): string | null {
   if (!segment?.start_date) return null;
   const total = segment.portfolio_return == null ? '' : ` · ${fmtSignedPct(segment.portfolio_return)}`;
+  const nav =
+    segment.portfolio_nav_start != null && segment.portfolio_nav_end != null
+      ? ` · 净值 ${fmtNum(segment.portfolio_nav_start, 4)} → ${fmtNum(segment.portfolio_nav_end, 4)}`
+      : '';
   if (segment.mode === 'closed') {
-    return `上一段 ${segment.start_date}→${segment.end_date} · ${segment.trading_days} 个交易日${total} · 已结束`;
+    return `上一段 ${segment.start_date}→${segment.end_date} · ${segment.trading_days} 个交易日${total}${nav} · 已结束`;
   }
   if (isRebalance || segment.trading_days <= 1) return null;
-  return `本段 ${segment.start_date}→${segment.end_date} · ${segment.trading_days} 个交易日${total}`;
+  return `本段 ${segment.start_date}→${segment.end_date} · ${segment.trading_days} 个交易日${total}${nav}`;
 }
 
 /**
@@ -148,6 +152,9 @@ export default function StrategyDecisionCard({
         <span>
           {isRebalance ? '本次调仓' : '上次调仓'} {isRebalance ? (payload.date ?? '—') : (lastRebalance ?? '—')}
         </span>
+        {payload.days_since_rebalance != null && (
+          <span>距上次调仓 {payload.days_since_rebalance} 个交易日</span>
+        )}
         {next ? (
           <span>
             下次调仓 {next}
@@ -155,6 +162,9 @@ export default function StrategyDecisionCard({
           </span>
         ) : (
           <span>调仓网格：每 5 个交易日</span>
+        )}
+        {preview?.previous_state_date && (
+          <span>开盘前基准 {preview.previous_state_date} 收盘</span>
         )}
         {preview && (
           <span>

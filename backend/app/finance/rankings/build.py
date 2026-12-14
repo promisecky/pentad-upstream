@@ -237,6 +237,27 @@ def _quote_bar(signal: str, quote: dict[str, Any] | None) -> dict[str, Any] | No
     }
 
 
+def _previous_ranking_day(conn: sqlite3.Connection, day: str) -> str | None:
+    """day 之前最近一期已落库排名（盘中排名变化的比较基准）。"""
+    row = conn.execute(
+        "SELECT MAX(signal_date) FROM ranking_run WHERE status IN (?, ?) AND signal_date < ?",
+        (RUN_OK, RUN_EMPTY, day),
+    ).fetchone()
+    return str(row[0])[:10] if row and row[0] else None
+
+
+def _rank_map(conn: sqlite3.Connection, strategy: str, day: str | None) -> dict[str, int]:
+    if not day:
+        return {}
+    return {
+        str(row["code"]): int(row["rank"])
+        for row in conn.execute(
+            "SELECT code, rank FROM ranking_daily WHERE strategy=? AND signal_date=? AND rank IS NOT NULL",
+            (strategy, day),
+        )
+    }
+
+
 def build_intraday_rankings(
     conn: sqlite3.Connection,
     signal: str,
@@ -244,6 +265,9 @@ def build_intraday_rankings(
     macro: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """用实时行情合成今日 bar，生成盘中进攻/防御排名快照（不写正式 ranking_* 表）。"""
+    prev_day = _previous_ranking_day(conn, signal)
+    prev_attack = _rank_map(conn, "attack", prev_day)
+    prev_defense = _rank_map(conn, "defense", prev_day)
     today_bars = {
         code: bar
         for code, quote in quotes.items()
@@ -278,7 +302,7 @@ def build_intraday_rankings(
                     "attack_rank": row["rank"],
                     "attack_score": row["score"],
                     "score": row["score"],
-                    "prev_rank": None,
+                    "prev_rank": prev_attack.get(code),
                     "core_factors": item.get("core_factors"),
                     "selected": False,
                 }
@@ -288,7 +312,7 @@ def build_intraday_rankings(
             "as_of": signal,
             "live": True,
             "scored": len(rows),
-            "prev_rank_available": False,
+            "prev_rank_available": prev_day is not None,
             "rows": rows,
         }
 
@@ -303,13 +327,14 @@ def build_intraday_rankings(
             row.setdefault("last_close", quote.get("price"))
             row.setdefault("last_pct", quote.get("pct"))
             row.setdefault("selected", False)
+            row["prev_rank"] = prev_defense.get(str(code))
             rows.append(row)
         return {
             "trade_date": signal,
             "as_of": signal,
             "live": True,
             "scored": len(rows),
-            "prev_rank_available": False,
+            "prev_rank_available": prev_day is not None,
             "rows": rows,
         }
 

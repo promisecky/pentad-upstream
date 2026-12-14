@@ -11,6 +11,7 @@ from app.composition import ensure_schemas
 from app.core.db import get_conn
 from app.finance.allweather import ALLWEATHER_RULE_VERSION
 from app.finance.allweather.api import get_api as get_allweather_api
+from app.finance.rankings import build
 from app.finance.today.data.store import save_snapshot
 from app.finance.today.view import settled
 
@@ -127,6 +128,35 @@ def _seed(conn) -> str:
             (ALLWEATHER_RULE_VERSION,),
         )
     return day
+
+
+def test_intraday_rankings_carry_previous_ranks(monkeypatch) -> None:
+    ensure_schemas()
+    conn = get_conn()
+    _seed(conn)
+    monkeypatch.setattr(
+        build,
+        "build_attack_day",
+        lambda *args, **kwargs: (
+            [{"code": "511010", "rank": 1, "score": 0.5}],
+            {"details": {"511010": {"core_factors": []}}},
+        ),
+    )
+    monkeypatch.setattr(
+        build,
+        "build_defense_day",
+        lambda *args, **kwargs: (
+            [{"code": "511010", "rank": 1, "score": 0.8, "status": "selected"}],
+            {"details": {"511010": {"code": "511010", "rank": 1, "score": 0.8, "selected": False}}},
+        ),
+    )
+
+    # 上一交易日 2026-01-05 的正式排名：进攻 511010 第 2、防御第 1。
+    attack, defense = build.build_intraday_rankings(conn, "2026-01-06", {})
+    assert attack["prev_rank_available"] is True
+    assert attack["rows"][0]["prev_rank"] == 2
+    assert defense["prev_rank_available"] is True
+    assert defense["rows"][0]["prev_rank"] == 1
 
 
 def test_rankings_and_market_from_settled_facts() -> None:
