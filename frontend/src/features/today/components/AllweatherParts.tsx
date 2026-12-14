@@ -448,6 +448,7 @@ export function HoldingsTable({
   blocked,
   segmentReturns,
   segmentLabel = '本段涨跌',
+  priceLabel = '收盘',
 }: {
   title: string;
   positions?: TodayPreviewPosition[];
@@ -455,6 +456,7 @@ export function HoldingsTable({
   blocked?: boolean;
   segmentReturns?: Record<string, number>;
   segmentLabel?: string;
+  priceLabel?: string;
 }) {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
@@ -472,6 +474,21 @@ export function HoldingsTable({
       width: 86,
       align: 'right',
       render: (value: number) => fmtPct(value, 2),
+    },
+    {
+      title: (
+        <Tooltip title="该 ETF 当日涨跌；盘中预估为今日最新行情，正式记录为记录日收盘涨跌。">
+          <span>当日涨跌</span>
+        </Tooltip>
+      ),
+      dataIndex: 'day_return',
+      width: 92,
+      align: 'right',
+      render: (value: number | null | undefined) => (
+        <span style={{ color: returnColor(value) }}>
+          {value == null ? '—' : fmtSignedPct(value, 2)}
+        </span>
+      ),
     },
     ...(segmentReturns
       ? [
@@ -496,7 +513,7 @@ export function HoldingsTable({
         ]
       : []),
     {
-      title: '收盘',
+      title: priceLabel,
       dataIndex: 'close',
       width: 86,
       align: 'right',
@@ -542,6 +559,17 @@ export function HoldingsTable({
       align: 'right',
       render: (value: number) => fmtPct(value, 2),
     },
+    {
+      title: '当日',
+      dataIndex: 'day_return',
+      width: 54,
+      align: 'right',
+      render: (value: number | null | undefined) => (
+        <span style={{ color: returnColor(value) }}>
+          {value == null ? '—' : fmtSignedPct(value, 2)}
+        </span>
+      ),
+    },
     segmentReturns
       ? {
           title: segmentLabel,
@@ -558,7 +586,7 @@ export function HoldingsTable({
           },
         }
       : {
-          title: '收盘',
+          title: priceLabel,
           dataIndex: 'close',
           width: 70,
           align: 'right',
@@ -576,7 +604,7 @@ export function HoldingsTable({
         pagination={false}
         dataSource={data}
         tableLayout={isMobile ? 'fixed' : undefined}
-        scroll={isMobile ? undefined : { x: segmentReturns ? 660 : 560 }}
+        scroll={isMobile ? undefined : { x: segmentReturns ? 752 : 652 }}
         columns={isMobile ? mobileColumns : columns}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} /> }}
       />

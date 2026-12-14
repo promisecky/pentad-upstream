@@ -71,7 +71,7 @@ export default function HoldingsCard({
       }
     >
       <Typography.Paragraph type="secondary" style={{ marginTop: 0, fontSize: 12 }}>
-        本卡同时展示最近正式日的收益归因（开盘前持仓）和收盘后的当前持仓。
+        本卡展示最近正式记录日（{official.date}）的收益归因（开盘前持仓）和收盘后持仓，不是今日盘中数据；今日盘中持仓与涨跌见上方策略卡。
         当前持仓是全天候策略的输入，盘中不随行情变化；收益归因使用的 ETF 可能与当前持仓不同。
       </Typography.Paragraph>
       <Space wrap size={16} style={{ marginBottom: 8, fontSize: 12 }}>
@@ -119,18 +119,24 @@ export default function HoldingsCard({
         </Col>
         <Col xs={24} xl={12}>
           <HoldingsTable
-            title={isRebalance ? '当前持仓（换仓后）' : '当前持仓（收盘后）'}
+            title={
+              isRebalance
+                ? `当前持仓（${official.date} 换仓后）`
+                : `当前持仓（${official.date} 收盘）`
+            }
             positions={official.positions}
             cashWeight={official.cash_weight}
             blocked={blocked}
             segmentReturns={segment?.mode === 'current' ? segmentReturns : undefined}
             segmentLabel={segmentLabel}
           />
-          {closedSegment && (
-            <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
-              当前持仓为新仓，尚无区间收益；刚结束区间的涨跌见左侧归因表。
-            </Typography.Text>
-          )}
+          <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+            {closedSegment
+              ? '当前持仓为新仓，尚无区间收益；刚结束区间的涨跌见左侧归因表。'
+              : segmentWindow
+                ? `本段涨跌区间 ${segmentWindow}，非今日盘中；今日盘中收益见上方策略卡。`
+                : `本表为最近正式记录日（${official.date}）收盘数据，非今日盘中。`}
+          </Typography.Text>
         </Col>
       </Row>
     </Card>

@@ -8,7 +8,7 @@ import type {
 } from '@/api/types/today';
 import { DOCS_PATH } from '@/app/routes';
 import { fmtNum, fmtSignedPct, returnColor } from '@/shared/format';
-import { AllweatherSummary, HoldingsTable, TradesTable, Warnings } from './AllweatherParts';
+import { AllweatherSummary, HoldingsTable, PnlTable, TradesTable, Warnings } from './AllweatherParts';
 import {
   dataSourceText,
   officialVerdict,
@@ -91,6 +91,16 @@ export default function StrategyDecisionCard({
   const isRebalance = preview ? preview.is_rebalance : official?.is_rebalance;
   const trades = preview ? preview.trades : official?.trades;
   const targetPositions = preview?.positions ?? [];
+  const previewPriceMode = preview?.price_mode ?? null;
+  const previewPriceLabel =
+    previewPriceMode === 'intraday'
+      ? '现价'
+      : previewPriceMode === 'mixed'
+        ? '现价/收盘'
+        : previewPriceMode === 'carried_close'
+          ? '最近收盘'
+          : '收盘';
+  const previewPriceIsFresh = previewPriceMode === 'intraday' || previewPriceMode === 'mixed';
 
   return (
     <Card
@@ -203,14 +213,39 @@ export default function StrategyDecisionCard({
       {isPreview && (
         <div style={{ marginTop: 16 }}>
           <HoldingsTable
-            title={blocked ? '当前持仓（未能确认操作）' : isRebalance ? '操作后持仓（目标）' : '收盘后持仓（继续持有）'}
+            title={
+              blocked
+                ? '当前持仓（未能确认操作）'
+                : isRebalance
+                  ? '操作后持仓（目标）'
+                  : previewPriceIsFresh
+                    ? '当前持仓（盘中预估）'
+                    : '收盘后持仓（继续持有）'
+            }
             positions={targetPositions}
             cashWeight={preview?.cash_weight}
             blocked={blocked}
+            priceLabel={previewPriceLabel}
           />
           <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
-            目标持仓在今日收盘执行后才会成为正式持仓；当前实际持仓见下方「当前持仓与最近收益」卡。
+            {previewPriceIsFresh
+              ? `${previewPriceLabel}为盘中最新行情；今日收盘执行后才会成为正式持仓，最近正式记录见下方「当前持仓与最近收益」卡。`
+              : '目标持仓在今日收盘执行后才会成为正式持仓；当前实际持仓见下方「当前持仓与最近收益」卡。'}
           </Typography.Text>
+          {preview && !unavailable && (preview.pnl?.length ?? 0) > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <PnlTable
+                title="今日收益归因"
+                subtitle={`${preview.date ?? '今日'} 开盘前持仓${isRebalance ? '（换仓前）' : ''}；盘中实时涨跌，不落库`}
+                rows={preview.pnl}
+                contributionSum={preview.contribution_sum}
+                dayReturn={preview.day_return}
+                cashWeightStart={preview.cash_weight_start}
+                blocked={blocked}
+                priceMode={preview.price_mode}
+              />
+            </div>
+          )}
         </div>
       )}
       {!isPreview && (
