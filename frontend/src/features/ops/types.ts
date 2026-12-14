@@ -38,3 +38,44 @@ export interface OpsTriggerResponse {
   task_id: string;
   status: string;
 }
+
+/** 定时任务页：调度计划、下一次执行、运行状态与代码落点。 */
+export interface OpsScheduleTask {
+  id: string | null;
+  task_key: string | null;
+  task: string | null;
+  status: OpsTaskStatus | string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  detail: string | null;
+  error: string | null;
+}
+
+export interface OpsScheduleJob {
+  key: string;
+  name: string;
+  task_name: string;
+  schedule: string;
+  schedule_detail: string;
+  action: string;
+  tables: string[];
+  python_method: string;
+  python_impl: string[];
+  next_run_at: string | null;
+  seconds_until_next: number | null;
+  cycle_seconds: number | null;
+  status: string;
+  active: OpsScheduleTask | null;
+  active_elapsed_sec: number | null;
+  last: OpsScheduleTask | null;
+}
+
+export interface OpsSchedule {
+  server_now: string;
+  scheduler: OpsScheduler;
+  active_task: OpsScheduleTask | null;
+  jobs: OpsScheduleJob[];
+  task_log: string;
+  scheduler_entry: string;
+  retry_cooldown_sec: number;
+}

@@ -4,6 +4,7 @@ import type { DataDataset, DictionaryTab } from '@/app/routes';
 import { DEFAULT_DATA_DATASET, OPS_PATH, dataLibraryPath } from '@/app/routes';
 import CalendarData from '@/features/calendar/CalendarPage';
 import DataLibraryPage from '@/features/dictionary/DataLibraryPage';
+import ScheduledTasksTab from '@/features/ops/ScheduledTasksTab';
 
 const PAGE_META: Record<DictionaryTab, { description: string }> = {
   calendar: {
@@ -13,9 +14,19 @@ const PAGE_META: Record<DictionaryTab, { description: string }> = {
     description:
       '数据字典是冷库事实集合：ETF / 宏观 / 排名 / 全天候日度只读浏览；唯一重建入口在本页。',
   },
+  schedule: {
+    description:
+      '五条定时任务的计划时间、下一次执行倒计时、运行进度、动作、写入表和 Python 执行方法。',
+  },
 };
 
-/** 运维：交易日历与数据字典两个入口。 */
+const PAGE_TITLE: Record<DictionaryTab, string> = {
+  calendar: '交易日历',
+  data: '数据字典',
+  schedule: '定时任务',
+};
+
+/** 运维：交易日历、数据字典与定时任务三个入口。 */
 export default function DataDictionary({
   tab,
   dataset,
@@ -33,6 +44,11 @@ export default function DataDictionary({
       label: '数据字典',
       children: <DataLibraryPage dataset={dataDataset} />,
     },
+    {
+      key: 'schedule',
+      label: '定时任务',
+      children: <ScheduledTasksTab />,
+    },
   ];
 
   return (
@@ -40,7 +56,7 @@ export default function DataDictionary({
       <Card size="small" extra={<Link to={OPS_PATH}>数据链路</Link>}>
         <Typography.Text type="secondary">运维</Typography.Text>
         <Typography.Title level={4} style={{ margin: '2px 0 0' }}>
-          {tab === 'calendar' ? '交易日历' : '数据字典'}
+          {PAGE_TITLE[tab]}
         </Typography.Title>
         <Typography.Text type="secondary">{PAGE_META[tab].description}</Typography.Text>
       </Card>

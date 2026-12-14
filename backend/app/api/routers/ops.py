@@ -16,6 +16,7 @@ from app.application.rebuild import RebuildRequest
 from app.application.tasks import TaskBusyError, TaskFn
 from app.composition import get_application
 from app.scheduler import loop as scheduler_loop
+from app.scheduler.schedule import schedule_payload
 
 router = APIRouter(prefix="/api/ops", tags=["ops"])
 
@@ -59,6 +60,27 @@ def status() -> dict[str, Any]:
     data = get_application().status.snapshot()
     data["scheduler"] = scheduler_loop.status()
     return data
+
+
+@router.get("/schedule")
+def schedule() -> dict[str, Any]:
+    """定时任务页：时间表、下一次执行、运行状态与代码落点。"""
+    application = get_application()
+    now = datetime.now()
+    scheduler = scheduler_loop.status()
+    last_snapshot_at = None
+    if scheduler.get("last_snapshot_at"):
+        try:
+            last_snapshot_at = datetime.strptime(
+                str(scheduler["last_snapshot_at"]), "%Y-%m-%d %H:%M:%S"
+            )
+        except ValueError:
+            last_snapshot_at = None
+    return {
+        "server_now": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "scheduler": scheduler,
+        **schedule_payload(application, now, last_snapshot_at),
+    }
 
 
 @router.get("/tasks")

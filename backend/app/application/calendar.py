@@ -21,6 +21,9 @@ class RefreshCalendar:
     def is_trading_day(self, day: str) -> bool:
         return self.calendar.is_trading_day(day)
 
+    def next_trading_day(self, day: str) -> str | None:
+        return self.calendar.next_trading_day(day)
+
     def trading_days(self, start: str | None = None, end: str | None = None) -> list[str]:
         return self.calendar.trading_days(start, end)
 

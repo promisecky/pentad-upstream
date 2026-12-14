@@ -1,6 +1,7 @@
 import type { EChartsOption } from 'echarts';
 import type { RecordsOverview, RecordsOverviewRow, RecordsPnlRow } from '@/api/types';
 import { MACRO_REGIMES, MACRO_REGIME_ORDER, type MacroRegime } from '@/features/macro/regime';
+import type { DangerEpisode } from './recordsDanger';
 
 const STRATEGY_COLOR = '#fa8c16';
 const BENCHMARK_COLOR = '#722ed1';
@@ -142,7 +143,11 @@ function tooltipHtml(rows: RecordsOverviewRow[], index: number): string {
 }
 
 /** 记录页走势：宏观四象限背景 + 全天候/沪深300 净值 + 回撤。 */
-export function buildRecordsChartOption(data: RecordsOverview, isMobile = false): EChartsOption | null {
+export function buildRecordsChartOption(
+  data: RecordsOverview,
+  isMobile = false,
+  dangerEpisodes: DangerEpisode[] = [],
+): EChartsOption | null {
   const rows = data.rows;
   if (rows.length < 2) return null;
   const axisFont = isMobile ? 9 : 10;
@@ -184,6 +189,58 @@ export function buildRecordsChartOption(data: RecordsOverview, isMobile = false)
     );
   }
   const backgroundAreas = MACRO_REGIME_ORDER.flatMap((key) => areaByRegime[key]);
+
+  const dangerLabelPool = dangerEpisodes.filter((episode) => episode.days >= 10);
+  const dangerLabelLimit = isMobile ? 2 : 3;
+  const dangerLabelGap = Math.max(
+    10,
+    Math.round(rows.length * (isMobile ? 0.10 : 0.05)),
+  );
+  const pickedDangerLabels: DangerEpisode[] = [];
+  for (const episode of [...dangerLabelPool].sort((left, right) => right.days - left.days)) {
+    if (pickedDangerLabels.length >= dangerLabelLimit) break;
+    const tooClose = pickedDangerLabels.some(
+      (other) =>
+        episode.endIndex + dangerLabelGap >= other.startIndex &&
+        other.endIndex + dangerLabelGap >= episode.startIndex,
+    );
+    if (!tooClose) pickedDangerLabels.push(episode);
+  }
+  const dangerLabels = new Set(
+    pickedDangerLabels.map((episode) => `${episode.startDate}-${episode.endDate}`),
+  );
+  const dangerAreas = dangerEpisodes.map((episode) => {
+    const areaEnd = dates[Math.min(episode.endIndex + 1, dates.length - 1)] ?? episode.endDate;
+    const drop =
+      episode.hs300Drawdown == null
+        ? '—'
+        : `${Math.abs(episode.hs300Drawdown) < 0.0005 ? '0.0' : (episode.hs300Drawdown * 100).toFixed(1)}%`;
+    const text = `${episode.partialStart ? '≥' : ''}${episode.days}日${episode.ongoing ? '+' : ''} · ${drop}`;
+    return [
+      {
+        xAxis: episode.startDate,
+        itemStyle: {
+          color: 'transparent',
+          borderColor: MACRO_REGIMES.danger.color,
+          borderWidth: 1,
+          borderType: 'dashed' as const,
+        },
+        label: {
+          show: dangerLabels.has(`${episode.startDate}-${episode.endDate}`),
+          formatter: text,
+          position: 'insideTop' as const,
+          color: '#fff',
+          backgroundColor: 'rgba(207,19,34,0.88)',
+          padding: [2, 4],
+          borderRadius: 3,
+          fontSize: isMobile ? 8 : 10,
+          fontWeight: 600 as const,
+          distance: 2,
+        },
+      },
+      { xAxis: areaEnd },
+    ];
+  });
 
   const stateChanges: Array<Record<string, unknown>> = [];
   for (let i = 1; i < rows.length; i += 1) {
@@ -422,6 +479,17 @@ export function buildRecordsChartOption(data: RecordsOverview, isMobile = false)
         z: 2,
       },
       ...backgroundSeries,
+      {
+        name: '危险区间标注',
+        type: 'line',
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+        data: [],
+        silent: true,
+        symbol: 'none',
+        z: 5,
+        markArea: { silent: true, data: dangerAreas },
+      },
     ],
   } as EChartsOption;
 }

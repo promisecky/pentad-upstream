@@ -23,6 +23,7 @@ RETRY_COOLDOWN_SEC = 600
 
 class SchedulerApp(Protocol):
     calendar: Any
+    etf_list: Any
     shares: Any
     settlement: Any
     snapshot: Any
@@ -51,6 +52,16 @@ def due_jobs(
     """返回当前时刻所有到期、且今天对应槽位还没成功/未在跑的任务。"""
     today = now.date().isoformat()
     jobs: list[DueJob] = []
+
+    # 0) ETF 清单：每天 00:05，先于 00:10 的日历/份额刷新
+    if _at_or_after(now, (0, 5)):
+        key = f"etf_list:{today}"
+        if (
+            not app.tasks.was_successful(key)
+            and not app.tasks.is_active(key)
+            and app.tasks.can_retry(key, RETRY_COOLDOWN_SEC)
+        ):
+            jobs.append(DueJob(key, "刷新 ETF 清单", lambda report: app.etf_list.run(report)))
 
     # 1) 交易日历：每天 00:10（含周末）
     if _at_or_after(now, (0, 10)):

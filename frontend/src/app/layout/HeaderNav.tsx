@@ -1,7 +1,7 @@
 import { DownOutlined } from '@ant-design/icons';
 import { Dropdown, Space } from 'antd';
 import { Link, useLocation } from 'react-router-dom';
-import { DOCS_PATH, RECORDS_PATH, TODAY_PATH, dataLibraryPath } from '@/app/routes';
+import { DOCS_PATH, RECORDS_PATH, SCHEDULE_PATH, TODAY_PATH, dataLibraryPath } from '@/app/routes';
 
 function navStyle(active: boolean) {
   return {
@@ -44,6 +44,10 @@ export default function HeaderNav() {
             {
               key: 'data',
               label: <Link to={dataLibraryPath('etfs')}>数据字典</Link>,
+            },
+            {
+              key: 'schedule',
+              label: <Link to={SCHEDULE_PATH}>定时任务</Link>,
             },
           ],
         }}

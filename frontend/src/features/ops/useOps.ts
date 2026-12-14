@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchOpsStatus, fetchOpsTasks } from './api';
+import { fetchOpsSchedule, fetchOpsStatus, fetchOpsTasks } from './api';
 
 export function useOpsStatus() {
   return useQuery({
@@ -25,5 +25,13 @@ export function useRunOpsTask<TBody>(fn: (body: TBody) => Promise<{ task_id: str
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['ops'] });
     },
+  });
+}
+
+export function useOpsSchedule() {
+  return useQuery({
+    queryKey: ['ops', 'schedule'],
+    queryFn: fetchOpsSchedule,
+    refetchInterval: 5000,
   });
 }

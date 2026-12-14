@@ -54,6 +54,7 @@ class _App:
             {"2026-12-14"},
             {"2026-12-13": "2026-12-11", "2026-12-12": "2026-12-11"},
         )
+        self.etf_list = _Action()
         self.shares = _Action()
         self.settlement = _Action()
         self.snapshot = _Action()
@@ -64,11 +65,13 @@ def test_calendar_and_shares_are_independent_midnight_jobs():
     from app.scheduler.plan import due_jobs
 
     app = _App()
-    assert due_jobs(app, datetime(2026, 12, 14, 0, 9), None) == []
+    assert {job.key for job in due_jobs(app, datetime(2026, 12, 14, 0, 9), None)} == {
+        "etf_list:2026-12-14"
+    }
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 0, 10), None)}
-    assert keys == {"calendar:2026-12-14", "shares:2026-12-11"}
+    assert keys == {"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"}
 
-    app = _App(success={"calendar:2026-12-14"})
+    app = _App(success={"etf_list:2026-12-14", "calendar:2026-12-14"})
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 0, 10), None)}
     assert keys == {"shares:2026-12-11"}
 
@@ -78,13 +81,13 @@ def test_failed_job_waits_for_cooldown():
 
     app = _App(retry_blocked={"calendar:2026-12-14"})
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 0, 10), None)}
-    assert keys == {"shares:2026-12-11"}
+    assert keys == {"etf_list:2026-12-14", "shares:2026-12-11"}
 
 
 def test_settlement_only_runs_latest_due_checkpoint():
     from app.scheduler.plan import due_jobs
 
-    app = _App(success={"calendar:2026-12-14", "shares:2026-12-11"})
+    app = _App(success={"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"})
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 18, 30), None)}
     assert keys == {"settlement:2026-12-14:18:30"}
 
@@ -95,7 +98,7 @@ def test_settlement_only_runs_latest_due_checkpoint():
 def test_snapshot_runs_every_15_seconds_in_session():
     from app.scheduler.plan import due_jobs
 
-    app = _App(success={"calendar:2026-12-14", "shares:2026-12-11"})
+    app = _App(success={"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"})
     assert due_jobs(app, datetime(2026, 12, 14, 9, 14), None) == []
 
     first = due_jobs(app, datetime(2026, 12, 14, 9, 15), None)

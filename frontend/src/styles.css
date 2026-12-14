@@ -417,6 +417,58 @@ a {
   white-space: nowrap;
 }
 
+.records-danger-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pentad-border);
+}
+
+.records-danger-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.records-danger-panel__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 74px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.records-danger-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--pentad-danger-border);
+  border-radius: 6px;
+  background: var(--pentad-danger-bg);
+  color: var(--pentad-muted);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.records-danger-chip__range {
+  color: var(--pentad-text-secondary);
+}
+
+.records-danger-chip__days {
+  color: var(--pentad-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.records-danger-chip__drop {
+  font-variant-numeric: tabular-nums;
+}
+
 .record-day-modal .ant-modal {
   max-width: calc(100vw - 24px);
 }
@@ -467,6 +519,23 @@ a {
   .records-toolbar__start .ant-picker {
     flex: 1;
     width: auto;
+  }
+
+  .records-danger-panel__list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .records-danger-panel__list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .records-danger-chip {
+    flex: 0 0 auto;
   }
 }
 
@@ -581,4 +650,61 @@ a {
     animation: none;
     opacity: 0.5;
   }
+}
+
+.ops-schedule-card {
+  height: 100%;
+}
+
+.ops-schedule-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ops-schedule-section {
+  margin-top: 10px;
+}
+
+.ops-schedule-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--pentad-border);
+  border-radius: 6px;
+  background: var(--pentad-table-head);
+}
+
+.ops-schedule-running {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--pentad-border);
+  border-radius: 6px;
+}
+
+.ops-schedule-table {
+  margin-inline-end: 0 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.ops-schedule-code {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-all;
+  font-size: 11px;
+}
+
+.ops-schedule-impl {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
 }

@@ -21,9 +21,11 @@ import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { fmtSignedPct, returnColor } from '@/shared/format';
 import { MACRO_REGIMES, MACRO_REGIME_ORDER } from '@/features/macro/regime';
 import RecordDayModal from './RecordDayModal';
+import RecordsDangerPanel from './RecordsDangerPanel';
 import RecordsSegmentsCard from './RecordsSegmentsCard';
 import { buildRecordsChartOption } from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
+import { findDangerEpisodes } from './recordsDanger';
 import { useRecordsOverview } from './useRecords';
 
 type Range = '1y' | '3y' | 'all' | 'custom' | `saved:${string}`;
@@ -164,13 +166,14 @@ export default function RecordsPage() {
   const overview = useRecordsOverview(start);
   const data = overview.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
+  const dangerEpisodes = useMemo(() => findDangerEpisodes(rows), [rows]);
   const rowsRef = useRef(rows);
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
   const option = useMemo(
-    () => (data ? buildRecordsChartOption(data, isMobile) : null),
-    [data, isMobile],
+    () => (data ? buildRecordsChartOption(data, isMobile, dangerEpisodes) : null),
+    [data, isMobile, dangerEpisodes],
   );
 
   const first = rows[0];
@@ -407,8 +410,11 @@ export default function RecordsPage() {
             ) : (
               <Empty description="该区间暂无足够的净值数据" />
             )}
+            <RecordsDangerPanel episodes={dangerEpisodes} />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               上格：沪深300 / MA250 偏离与 breadth60；中格：全天候与沪深300累计净值；下格：回撤。
+              红框 = 危险区间；图内优先标出最长区间，跌幅为区间内沪深300最大回撤；
+              全部区间见上方明细。
               悬停查看当日 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
             </Typography.Text>
           </Space>

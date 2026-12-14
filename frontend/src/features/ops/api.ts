@@ -1,5 +1,5 @@
 import { getJson, postJson } from '@/api/client';
-import type { OpsStatus, OpsTask, OpsTasks, OpsTriggerResponse } from './types';
+import type { OpsSchedule, OpsStatus, OpsTask, OpsTasks, OpsTriggerResponse } from './types';
 
 export const fetchOpsStatus = () => getJson<OpsStatus>('/api/ops/status');
 export const fetchOpsTasks = () => getJson<OpsTasks>('/api/ops/tasks');
@@ -22,3 +22,4 @@ export const settleDay = (body: { date?: string }) =>
   postJson<OpsTriggerResponse>('/api/ops/settle', body);
 
 export const captureSnapshot = () => postJson<OpsTriggerResponse>('/api/ops/snapshot');
+export const fetchOpsSchedule = () => getJson<OpsSchedule>('/api/ops/schedule');
