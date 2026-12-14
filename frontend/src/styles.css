@@ -84,6 +84,28 @@ a {
   padding: 24px;
 }
 
+/* 顶栏常驻主题切换：窄屏下品牌与导航保持单行，压缩间距让出右侧按钮。 */
+.app-header {
+  flex-wrap: nowrap;
+}
+
+.app-header a,
+.app-header .ant-space-item {
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .app-header {
+    gap: 14px !important;
+    padding-inline: 12px !important;
+  }
+
+  .app-header .ant-space {
+    gap: 12px !important;
+  }
+}
+
 @media (max-width: 768px) {
   .app-content {
     padding: 12px;

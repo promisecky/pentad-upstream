@@ -1,7 +1,9 @@
-import { Layout, Typography } from 'antd';
+import { MoonOutlined, SunOutlined } from '@ant-design/icons';
+import { Button, Layout, Tooltip, Typography } from 'antd';
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import HeaderNav from '@/app/layout/HeaderNav';
+import { useTheme } from '@/theme/themeContext';
 import {
   DATA_LIBRARY_PATH,
   DEFAULT_DICTIONARY_PATH,
@@ -27,14 +29,35 @@ const PipelinePage = lazy(() => import('@/features/ops/PipelinePage'));
 const { Header, Content } = Layout;
 const { Text } = Typography;
 
+/** 顶栏常驻明暗切换；偏好写入 localStorage，未选择时跟随系统。 */
+function ThemeToggle() {
+  const { mode, toggle } = useTheme();
+  const label = mode === 'dark' ? '切换到浅色模式' : '切换到暗黑模式';
+  return (
+    <Tooltip title={label}>
+      <Button
+        type="text"
+        aria-label={label}
+        onClick={toggle}
+        icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+        style={{ color: 'rgba(255, 255, 255, 0.75)', marginLeft: 'auto', flex: 'none' }}
+      />
+    </Tooltip>
+  );
+}
+
 export default function App() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ display: 'flex', alignItems: 'center', gap: 28, paddingInline: 20 }}>
+      <Header
+        className="app-header"
+        style={{ display: 'flex', alignItems: 'center', gap: 28, paddingInline: 20 }}
+      >
         <Link to={HOME_PATH} style={{ color: 'inherit' }} aria-label="返回首页" title="返回首页">
           <Text strong style={{ fontSize: 18 }}>Pentad</Text>
         </Link>
         <HeaderNav />
+        <ThemeToggle />
       </Header>
       <Content style={{ padding: 16 }}>
         <Suspense fallback={null}>
