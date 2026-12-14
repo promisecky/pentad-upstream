@@ -77,6 +77,8 @@ export interface TodayRankingRow {
   corr_max?: number | null;
   corr_with?: string | null;
   selected?: boolean;
+  held?: boolean;
+  held_weight?: number | null;
   status?: string | null;
   status_kind?: string | null;
 }
@@ -258,6 +260,9 @@ export interface TodayRankingsSection {
   source: 'intraday' | 'settled' | 'mixed' | 'missing' | string;
   as_of: string | null;
   official_date: string | null;
+  is_rebalance_day?: boolean;
+  next_rebalance_date?: string | null;
+  trading_days_to_rebalance?: number | null;
   attack: TodaySnapshot<TodayRankingPayload> | null;
   defense: TodaySnapshot<TodayRankingPayload> | null;
 }
@@ -266,6 +271,7 @@ export interface TodayStrategySection {
   mode: 'preview' | 'official';
   source: string;
   as_of: string | null;
+  is_rebalance_day?: boolean;
   next_rebalance_date?: string | null;
   trading_days_to_rebalance?: number | null;
   data: TodayAllweatherPreview | TodayOfficial | null;
@@ -274,6 +280,7 @@ export interface TodayStrategySection {
 export interface TodayOfficialSection {
   source: 'official';
   as_of: string | null;
+  is_rebalance_day?: boolean;
   next_rebalance_date?: string | null;
   trading_days_to_rebalance?: number | null;
   data: TodayOfficial | null;

@@ -80,6 +80,11 @@ a {
   background: var(--pentad-row-active) !important;
 }
 
+/* 排名区：只高亮当前正式持仓行；「入选」用绿色标签表达，避免被误读为已买入。 */
+.ranking-row-held > td {
+  background: var(--pentad-held-bg) !important;
+}
+
 .app-content {
   padding: 24px;
 }

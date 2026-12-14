@@ -15,8 +15,13 @@ from typing import Any, Callable
 
 from app.core.db import get_conn
 from app.finance.allweather.api import get_api as get_allweather_api
-from app.finance.allweather.engine.calendar import next_rebalance_node, trading_days_between
+from app.finance.allweather.engine.calendar import (
+    is_rebalance_node,
+    next_rebalance_node,
+    trading_days_between,
+)
 from app.finance.calendar.api import get_api as get_calendar_api
+from app.finance.rankings import build as ranking_build
 from app.finance.today.data import repo as today_repo
 from app.finance.today.sampling import intraday
 from app.finance.today.view import settled
@@ -47,10 +52,14 @@ def _today(moment: datetime) -> str:
 
 
 def _rebalance_fields(today: str) -> dict[str, Any]:
-    """下一个固定调仓节点；非交易日只给日期，不给剩余交易日。"""
+    """今日是否为固定调仓节点 + 下一个节点；非交易日只给日期，不给剩余交易日。"""
     calendar = get_calendar_api()
     dates = tuple(calendar.all_dates())
-    base = today if calendar.is_trading_day(today) else calendar.last_trading_day(today)
+    is_trading = calendar.is_trading_day(today)
+    is_rebalance_day = bool(
+        is_trading and today in dates and is_rebalance_node(dates, today)
+    )
+    base = today if is_trading else calendar.last_trading_day(today)
     next_date = next_rebalance_node(dates, base) if base else None
     remaining = (
         trading_days_between(dates, base, next_date)
@@ -58,9 +67,42 @@ def _rebalance_fields(today: str) -> dict[str, Any]:
         else None
     )
     return {
+        "is_rebalance_day": is_rebalance_day,
         "next_rebalance_date": next_date,
         "trading_days_to_rebalance": remaining,
     }
+
+
+def _held_weights(today: str) -> dict[str, float]:
+    """最近正式记录的持仓权重：与 /api/today/holdings 同源。"""
+    official = get_allweather_api().latest_official(today)
+    positions = (official or {}).get("positions") or []
+    return {
+        str(item["code"]): float(item.get("weight") or 0.0)
+        for item in positions
+        if item.get("code") is not None
+    }
+
+
+def _annotate_snapshot(
+    snapshot: dict[str, Any] | None,
+    strategy: str,
+    held_weights: dict[str, float],
+) -> dict[str, Any] | None:
+    """读时给排名行补持仓/入选标记；不改写已落库快照。"""
+    if snapshot is None:
+        return None
+    payload = snapshot.get("payload")
+    if not isinstance(payload, dict):
+        return snapshot
+    rows = payload.get("rows")
+    if not isinstance(rows, list):
+        return snapshot
+    annotated_payload = {
+        **payload,
+        "rows": ranking_build.annotate_rows(strategy, rows, held_weights),
+    }
+    return {**snapshot, "payload": annotated_payload}
 
 
 def _session(moment: datetime, trading_day: bool) -> str:
@@ -195,12 +237,16 @@ def rankings(now: datetime | None = None) -> dict[str, Any]:
         for item in (attack, defense)
         if item is not None
     ]
+    held_weights = _held_weights(today)
+    attack = _annotate_snapshot(attack, "attack", held_weights)
+    defense = _annotate_snapshot(defense, "defense", held_weights)
     return {
         "source": source,
         "as_of": max(timestamps) if timestamps else None,
         "official_date": settled_day,
         "attack": attack,
         "defense": defense,
+        **_rebalance_fields(today),
     }
 
 

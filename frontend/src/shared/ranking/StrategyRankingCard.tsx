@@ -275,8 +275,12 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
     ...(renderStatus
       ? [
           {
-            title: '状态',
-            width: 76,
+            title: (
+              <Tooltip title="持仓 = 当前正式持仓；入选 = 按今日排名若调仓的目标名单（仅调仓日或规则切换时执行）。">
+                <span>状态</span>
+              </Tooltip>
+            ),
+            width: 112,
             render: (_: unknown, row: T) => renderStatus(row),
           } as ColumnsType<T>[number],
         ]
@@ -442,7 +446,10 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
             marginBottom: 8,
           }}
         >
-          <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: '22px' }}>{heldLabel}</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: '22px' }}>
+            {heldLabel}
+            {held.length > 0 ? `（${held.length} 只）` : ''}
+          </Typography.Text>
           <HeldChips items={held} empty={heldEmpty} onSearch={handleSearch} />
         </div>
       )}

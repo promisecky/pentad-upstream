@@ -1,4 +1,5 @@
 import { Alert, Card, Col, Empty, Row, Space, Tag, Tooltip, Typography } from 'antd';
+import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import type { CoreFactor, DefenseCandidate } from '@/api/types';
@@ -23,12 +24,15 @@ interface AttackFactRow extends RankingRowBase {
   stage?: string | null;
   reasonText?: string | null;
   factors?: CoreFactor[] | null;
+  selected?: boolean;
+  heldWeight?: number | null;
 }
 
 interface DefenseFactRow extends RankingRowBase {
   candidate: DefenseCandidate;
   down_capture: number | null;
   down_excess: number | null;
+  heldWeight?: number | null;
 }
 
 const ATTACK_FORMULA =
@@ -223,6 +227,14 @@ export default function RankingsSection({
   const attackPayload = attackSnapshot?.payload;
   const defensePayload = defenseSnapshot?.payload;
   const showSegment = Boolean(segment?.start_date && (segment.trading_days ?? 0) > 1);
+  const isRebalanceDay = Boolean(section?.is_rebalance_day);
+  const nextRebalanceDate = section?.next_rebalance_date ?? null;
+
+  const heldWeights = useMemo(() => {
+    const map = new Map<string, number | null>();
+    for (const item of held ?? []) map.set(item.code, item.weight ?? null);
+    return map;
+  }, [held]);
 
   const attackRows = useMemo<AttackFactRow[]>(() => {
     return (attackPayload?.rows ?? [])
@@ -233,16 +245,19 @@ export default function RankingsSection({
         score: row.attack_score ?? null,
         pct: row.quote?.pct ?? row.last_pct ?? null,
         segmentPct: showSegment ? (segment?.by_code[row.code]?.return ?? null) : null,
-        status: 'none',
+        status: row.selected ? 'selected' : 'candidate',
         prevRank: row.prev_rank ?? null,
         currentRank: row.attack_rank ?? null,
         theme: row.theme ?? null,
+        isHeld: row.held ?? heldWeights.has(row.code),
+        heldWeight: row.held_weight ?? heldWeights.get(row.code) ?? null,
+        selected: Boolean(row.selected),
         stage: row.stage ?? null,
         reasonText: row.reason_text ?? null,
         factors: row.core_factors ?? null,
       }))
       .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [attackPayload, segment, showSegment]);
+  }, [attackPayload, segment, showSegment, heldWeights]);
 
   const defenseRows = useMemo<DefenseFactRow[]>(() => {
     return (defensePayload?.rows ?? [])
@@ -257,12 +272,14 @@ export default function RankingsSection({
         prevRank: row.prev_rank ?? null,
         currentRank: row.rank ?? null,
         theme: row.theme ?? null,
+        isHeld: row.held ?? heldWeights.has(row.code),
+        heldWeight: row.held_weight ?? heldWeights.get(row.code) ?? null,
         candidate: toDefenseCandidate(row),
         down_capture: row.down_capture ?? null,
         down_excess: row.down_excess ?? null,
       }))
       .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [defensePayload, segment, showSegment]);
+  }, [defensePayload, segment, showSegment, heldWeights]);
 
   const corrCap = defensePayload?.corr_cap ?? CORR_CAP_FALLBACK;
   const defenseNameByCode = useMemo(
@@ -270,18 +287,73 @@ export default function RankingsSection({
     [defenseRows],
   );
   const defenseSelectedCount = defenseRows.filter((row) => row.candidate.selected).length;
+  const defenseHeldCount = defenseRows.filter((row) => row.isHeld).length;
   const defenseCorrSkipped = defenseRows.filter(
     (row) => defenseStatusKind(row.candidate) === 'corr',
   ).length;
+  const attackSelectedCount = attackRows.filter((row) => row.selected).length;
+  const attackHeldCount = attackRows.filter((row) => row.isHeld).length;
+  const attackOverlap = attackRows.filter((row) => row.isHeld && row.selected).length;
+
+  const heldTagTitle = (weight?: number | null): string =>
+    weight == null
+      ? '当前正式持仓；来自最近一次正式记录。'
+      : `当前正式持仓 · 权重 ${fmtNum(weight * 100, 2)}%；来自最近一次正式记录。`;
+
+  const selectedTargetTitle = (target: string): string => {
+    if (isRebalanceDay) {
+      return `按今日排名的${target}；今日为调仓日，收盘结算后按名单换仓。`;
+    }
+    const next = nextRebalanceDate ? `下次调仓 ${nextRebalanceDate}；` : '';
+    return `按今日排名的${target}；${next}今日非调仓日，仅作提前观察，不会按名单换仓（触发防御切换等规则时以策略卡结论为准）。`;
+  };
+
+  const renderAttackStatus = (row: AttackFactRow): ReactNode => {
+    if (!row.isHeld && !row.selected) {
+      return <Typography.Text type="secondary">—</Typography.Text>;
+    }
+    return (
+      <Space size={4} wrap>
+        {row.isHeld && (
+          <Tooltip title={heldTagTitle(row.heldWeight)}>
+            <Tag color="blue" style={{ marginInlineEnd: 0 }}>持仓</Tag>
+          </Tooltip>
+        )}
+        {row.selected && (
+          <Tooltip title={selectedTargetTitle('进攻目标名单（持有前 15 名保留，空位按排名补足至 top5）')}>
+            <Tag color="green" style={{ marginInlineEnd: 0 }}>入选</Tag>
+          </Tooltip>
+        )}
+      </Space>
+    );
+  };
 
   const renderDefenseStatus = (row: DefenseFactRow) => {
     const meta = defenseStatusMeta(row.candidate, corrCap, defenseNameByCode);
+    const title = row.candidate.selected
+      ? `${meta.title} ${selectedTargetTitle('防御篮子 top3')}`
+      : meta.title;
     return (
-      <Tooltip title={meta.title}>
-        <Tag color={meta.color}>{meta.text}</Tag>
-      </Tooltip>
+      <Space size={4} wrap>
+        {row.isHeld && (
+          <Tooltip title={heldTagTitle(row.heldWeight)}>
+            <Tag color="blue" style={{ marginInlineEnd: 0 }}>持仓</Tag>
+          </Tooltip>
+        )}
+        <Tooltip title={title}>
+          <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>{meta.text}</Tag>
+        </Tooltip>
+      </Space>
     );
   };
+
+  const attackProgress = attackPayload ? (
+    <Space wrap size={6}>
+      <Tag color="green">入选 {attackSelectedCount} 只</Tag>
+      <Tag color="blue">榜内持仓 {attackHeldCount} 只</Tag>
+      <Tag>入选重合 {attackOverlap} 只</Tag>
+    </Space>
+  ) : null;
 
   const defenseRankTone = (row: DefenseFactRow) => {
     const kind = defenseStatusKind(row.candidate);
@@ -294,6 +366,7 @@ export default function RankingsSection({
   const defenseProgress = defensePayload ? (
     <Space wrap size={6}>
       <Tag color="green">入选 {defenseSelectedCount} 只</Tag>
+      <Tag color="blue">榜内持仓 {defenseHeldCount} 只</Tag>
       <Tag>候选 {defensePayload.scored ?? defenseRows.length} 只</Tag>
       {defenseCorrSkipped > 0 && <Tag color="orange">相关性跳过 {defenseCorrSkipped} 只</Tag>}
       <Tag>相关性上限 {fmtNum(corrCap, 2)}</Tag>
@@ -351,8 +424,23 @@ export default function RankingsSection({
     ? (defensePayload?.live ? SOURCE_META.intraday : SOURCE_META.settled)
     : fallbackSource;
 
+  const nextHint = nextRebalanceDate
+    ? `下次调仓 ${nextRebalanceDate}${
+        section.trading_days_to_rebalance != null
+          ? `（还剩 ${section.trading_days_to_rebalance} 个交易日）`
+          : ''
+      }`
+    : '';
+  const rebalanceNotice = isRebalanceDay
+    ? '今日为调仓日（每 5 个交易日一轮回）：「入选」即本次调仓的目标名单，收盘结算后生效；「持仓」为当前正式持仓。'
+    : `今日非调仓日（每 5 个交易日一轮回），固定网格今天不换仓${
+        nextHint ? `；${nextHint}` : ''
+      }。「入选」是按今日排名的预备名单，仅作观察，不是今天要交易；牛转熊等防御切换例外以策略卡结论为准。`;
+
   return (
-    <Row gutter={[16, 16]}>
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Alert type="info" showIcon message={rebalanceNotice} />
+      <Row gutter={[16, 16]}>
       <Col xs={24} xl={12} style={{ minWidth: 0 }}>
         <StrategyRankingCard<AttackFactRow>
           title={
@@ -379,12 +467,15 @@ export default function RankingsSection({
           scoreLabel="策略分"
           rankTone={(row) => (row.rank == null ? 'default' : row.rank <= 5 ? 'gold' : 'blue')}
           segmentLabel={segmentLabel}
+          renderStatus={renderAttackStatus}
+          progress={attackProgress}
           held={attackHeld}
           heldEmpty="当前为空仓"
           prevRankAvailable={Boolean(attackPayload?.prev_rank_available)}
           loading={loading}
           errorTitle="进攻策略排名加载失败"
           emptyText="暂无进攻排名快照"
+          rowClassName={(row) => (row.isHeld ? 'ranking-row-held' : '')}
           expandedRowRender={(row) => (
             <AttackDetail row={row} rebalanceDate={segmentStartDate} />
           )}
@@ -424,7 +515,7 @@ export default function RankingsSection({
           loading={loading}
           errorTitle="防御策略排名加载失败"
           emptyText="暂无防御排名快照"
-          rowClassName={(row) => (row.candidate.selected ? 'daily-row-active' : '')}
+          rowClassName={(row) => (row.isHeld ? 'ranking-row-held' : '')}
           expandedRowRender={(row) => (
             <DefenseDetail
               row={row}
@@ -436,6 +527,7 @@ export default function RankingsSection({
           footer={defenseFooter}
         />
       </Col>
-    </Row>
+      </Row>
+    </Space>
   );
 }

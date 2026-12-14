@@ -13,6 +13,7 @@ import json
 import sqlite3
 import time
 import zlib
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -21,6 +22,7 @@ from app.finance.rankings import defense
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION
 from app.finance.rankings.scoring import features
 from app.finance.rankings.scoring.core import data as core_data
+from app.finance.rankings.scoring.core.rebalance import rebalance
 
 RUN_OK = "ok"
 RUN_EMPTY = "empty"
@@ -256,6 +258,37 @@ def _rank_map(conn: sqlite3.Connection, strategy: str, day: str | None) -> dict[
             (strategy, day),
         )
     }
+
+
+def annotate_rows(
+    strategy: str,
+    rows: list[dict[str, Any]],
+    held_weights: Mapping[str, float] | None = None,
+) -> list[dict[str, Any]]:
+    """读时装饰排名行：补当前持仓 held/held_weight，进攻按 canonical rebalance 补 selected。"""
+    weights = {str(code): float(weight) for code, weight in (held_weights or {}).items()}
+    selected_codes: set[str] = set()
+    if strategy == "attack" and rows:
+        ranked: list[tuple[int, str]] = []
+        for row in rows:
+            code = row.get("code")
+            rank = row.get("attack_rank")
+            if rank is None:
+                rank = row.get("rank")
+            if code is not None and rank is not None:
+                ranked.append((int(rank), str(code)))
+        ranked_codes = [code for _, code in sorted(ranked)]
+        selected_codes = set(rebalance(list(weights), ranked_codes))
+    annotated: list[dict[str, Any]] = []
+    for row in rows:
+        code = str(row.get("code"))
+        item = dict(row)
+        item["held"] = code in weights
+        item["held_weight"] = weights.get(code)
+        if strategy == "attack":
+            item["selected"] = code in selected_codes
+        annotated.append(item)
+    return annotated
 
 
 def build_intraday_rankings(

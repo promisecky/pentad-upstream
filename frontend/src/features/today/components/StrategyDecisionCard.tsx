@@ -112,6 +112,17 @@ export default function StrategyDecisionCard({
     })),
   ];
   const period = segmentLine(segment, isRebalance);
+  const todayIsRebalance = Boolean(section.is_rebalance_day);
+  const isLiveToday =
+    status?.mode === 'intraday' ||
+    status?.mode === 'pending_settlement' ||
+    status?.mode === 'settled';
+  const hasTradesToday = isLiveToday && (payload.trades?.length ?? 0) > 0;
+  const rhythmNote = todayIsRebalance
+    ? '今日为调仓日，结算后按目标换仓'
+    : hasTradesToday
+      ? '今日非固定调仓日，但触发策略切换，按下方结论执行'
+      : '今日非调仓日，持仓不变';
 
   return (
     <Card
@@ -178,6 +189,25 @@ export default function StrategyDecisionCard({
           </span>
         )}
         {!isPreview && <span>生成于 {official?.created_at ?? '—'}</span>}
+      </Space>
+
+      <Space wrap size={6} style={{ marginTop: 8, fontSize: 12 }}>
+        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+          调仓节奏
+        </Tag>
+        <Typography.Text strong style={{ fontSize: 12 }}>
+          每 5 个交易日一轮回，不是每天调仓
+        </Typography.Text>
+        <Typography.Text
+          type={todayIsRebalance ? undefined : 'secondary'}
+          strong={todayIsRebalance}
+          style={{
+            fontSize: 12,
+            color: todayIsRebalance ? 'var(--pentad-amber)' : undefined,
+          }}
+        >
+          · {rhythmNote}
+        </Typography.Text>
       </Space>
 
       {period && (

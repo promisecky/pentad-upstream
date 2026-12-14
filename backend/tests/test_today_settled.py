@@ -159,6 +159,29 @@ def test_intraday_rankings_carry_previous_ranks(monkeypatch) -> None:
     assert defense["rows"][0]["prev_rank"] == 1
 
 
+def test_annotate_rows_marks_held_and_attack_selection() -> None:
+    ranked = [f"c{i:02d}" for i in range(1, 18)]
+    rows = [{"code": code, "rank": idx} for idx, code in enumerate(ranked, start=1)]
+    held = {"c06": 0.5, "c16": 0.5}
+
+    attack = {row["code"]: row for row in build.annotate_rows("attack", rows, held)}
+    # 持仓在前 15 缓冲带内保留；rank16 掉出缓冲带卖出；总名额仍是 top5。
+    assert attack["c06"]["held"] is True and attack["c06"]["held_weight"] == 0.5
+    assert attack["c06"]["selected"] is True
+    assert attack["c16"]["held"] is True and attack["c16"]["selected"] is False
+    assert attack["c01"]["held"] is False and attack["c01"]["selected"] is True
+    assert attack["c05"]["selected"] is False
+
+    defense_rows = [
+        {"code": "c01", "rank": 1, "selected": True, "status": "selected"},
+        {"code": "c06", "rank": 2, "selected": False, "status": "candidate"},
+    ]
+    defense = {row["code"]: row for row in build.annotate_rows("defense", defense_rows, held)}
+    assert defense["c01"]["selected"] is True and defense["c01"]["held"] is False
+    assert defense["c06"]["held"] is True and defense["c06"]["selected"] is False
+    assert "held" not in defense_rows[0]
+
+
 def test_rankings_and_market_from_settled_facts() -> None:
     ensure_schemas()
     conn = get_conn()
@@ -299,6 +322,12 @@ def test_today_sections_expose_sources_and_holdings() -> None:
     rankings = today_query.rankings(now=moment)
     assert rankings["source"] == "settled"
     assert rankings["attack"]["payload"]["rows"][0]["code"] == "510300"
+    attack_row = rankings["attack"]["payload"]["rows"][0]
+    assert attack_row["held"] is True and attack_row["held_weight"] == 0.5
+    assert attack_row["selected"] is True
+    defense_row = rankings["defense"]["payload"]["rows"][0]
+    assert defense_row["held"] is True and defense_row["selected"] is True
+    assert rankings["is_rebalance_day"] is True
 
     holdings = today_query.holdings(now=moment)
     assert holdings["source"] == "official"
@@ -340,10 +369,15 @@ def test_today_sections_expose_next_rebalance(monkeypatch) -> None:
 
     strategy = today_query.strategy(now=datetime(2026, 1, 5, 20, 0))
     assert strategy["mode"] == "official"
+    assert strategy["is_rebalance_day"] is False
     assert strategy["next_rebalance_date"] == "2026-01-09"
     assert strategy["trading_days_to_rebalance"] == 4
 
+    node = today_query.official(now=datetime(2026, 1, 9, 10, 0))
+    assert node["is_rebalance_day"] is True
+
     sunday = today_query.official(now=datetime(2026, 1, 4, 10, 0))
+    assert sunday["is_rebalance_day"] is False
     assert sunday["next_rebalance_date"] == "2026-01-09"
     assert sunday["trading_days_to_rebalance"] is None
 
