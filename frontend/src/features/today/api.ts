@@ -1,6 +1,5 @@
 import { getJson } from '@/api/client';
 import type {
-  TodayHoldingsSection,
   TodayMacroSection,
   TodayOfficialSection,
   TodayRankingsSection,
@@ -15,8 +14,6 @@ export const fetchTodayStatus = () => getJson<TodayStatus>('/api/today/status');
 export const fetchTodayMacro = () => getJson<TodayMacroSection>('/api/today/macro');
 
 export const fetchTodayStrategy = () => getJson<TodayStrategySection>('/api/today/strategy');
-
-export const fetchTodayHoldings = () => getJson<TodayHoldingsSection>('/api/today/holdings');
 
 export const fetchTodayRankings = () => getJson<TodayRankingsSection>('/api/today/rankings');
 

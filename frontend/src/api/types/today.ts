@@ -266,18 +266,16 @@ export interface TodayStrategySection {
   mode: 'preview' | 'official';
   source: string;
   as_of: string | null;
+  next_rebalance_date?: string | null;
+  trading_days_to_rebalance?: number | null;
   data: TodayAllweatherPreview | TodayOfficial | null;
-}
-
-export interface TodayHoldingsSection {
-  source: 'official';
-  as_of: string | null;
-  data: TodayOfficial | null;
 }
 
 export interface TodayOfficialSection {
   source: 'official';
   as_of: string | null;
+  next_rebalance_date?: string | null;
+  trading_days_to_rebalance?: number | null;
   data: TodayOfficial | null;
 }
 

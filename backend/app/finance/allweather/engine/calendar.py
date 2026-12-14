@@ -35,3 +35,21 @@ def is_rebalance_node(
     与排名/core 共用同一网格；防御切换等临时交易不会移动后续节点。
     """
     return should_rebalance(calendar, day, anchor, step)
+
+
+def next_rebalance_node(
+    calendar: Sequence[str],
+    day: str,
+    anchor: str = CORE_ANCHOR,
+    step: int = REBALANCE_EVERY,
+) -> str | None:
+    """day 之后的下一个固定调仓节点（严格未来）；日历不足或输入不在日历返回 None。"""
+    idx = bisect_left(calendar, day)
+    if idx >= len(calendar) or calendar[idx] != day:
+        return None
+    start = bisect_left(calendar, anchor)
+    if start >= len(calendar) or calendar[start] != anchor:
+        return None
+    offset = (idx - start) % step
+    nxt = idx + step - offset
+    return calendar[nxt] if nxt < len(calendar) else None

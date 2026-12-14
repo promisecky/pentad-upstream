@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from app.core.db import get_conn
 from app.finance.allweather.api import get_api as get_allweather_api
+from app.finance.allweather.engine.calendar import next_rebalance_node, trading_days_between
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.today.data import repo as today_repo
 from app.finance.today.sampling import intraday
@@ -43,6 +44,23 @@ def _now(now: datetime | None = None) -> datetime:
 
 def _today(moment: datetime) -> str:
     return moment.date().isoformat()
+
+
+def _rebalance_fields(today: str) -> dict[str, Any]:
+    """下一个固定调仓节点；非交易日只给日期，不给剩余交易日。"""
+    calendar = get_calendar_api()
+    dates = tuple(calendar.all_dates())
+    base = today if calendar.is_trading_day(today) else calendar.last_trading_day(today)
+    next_date = next_rebalance_node(dates, base) if base else None
+    remaining = (
+        trading_days_between(dates, base, next_date)
+        if base and next_date and base == today
+        else None
+    )
+    return {
+        "next_rebalance_date": next_date,
+        "trading_days_to_rebalance": remaining,
+    }
 
 
 def _session(moment: datetime, trading_day: bool) -> str:
@@ -193,6 +211,7 @@ def holdings(now: datetime | None = None) -> dict[str, Any]:
         "source": "official",
         "as_of": (official or {}).get("created_at") or (official or {}).get("date"),
         "data": official,
+        **_rebalance_fields(today),
     }
 
 
@@ -203,6 +222,7 @@ def official(now: datetime | None = None) -> dict[str, Any]:
         "source": "official",
         "as_of": (official_data or {}).get("created_at") or (official_data or {}).get("date"),
         "data": official_data,
+        **_rebalance_fields(today),
     }
 
 
@@ -298,6 +318,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
     moment = _now(now)
     today = _today(moment)
     status_data = status(now=moment)
+    rebalance = _rebalance_fields(today)
 
     if status_data["mode"] == "settled":
         official_data = get_allweather_api().latest_official(today)
@@ -306,6 +327,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
             "source": "official",
             "as_of": (official_data or {}).get("created_at"),
             "data": official_data,
+            **rebalance,
         }
 
     calendar = get_calendar_api()
@@ -319,6 +341,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
                 "source": "preview",
                 "as_of": payload.get("generated_at") or snapshot["snapshot_at"],
                 "data": payload,
+                **rebalance,
             }
 
         macro_result = macro(now=moment)
@@ -341,6 +364,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
             "source": "preview",
             "as_of": preview.get("generated_at"),
             "data": preview,
+            **rebalance,
         }
 
     official_data = get_allweather_api().latest_official(today)
@@ -349,6 +373,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
         "source": "official",
         "as_of": (official_data or {}).get("created_at"),
         "data": official_data,
+        **rebalance,
     }
 
 

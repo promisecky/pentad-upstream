@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import {
-  fetchTodayHoldings,
   fetchTodayMacro,
   fetchTodayOfficial,
   fetchTodayRankings,
@@ -39,32 +38,24 @@ export function useTodayStrategy() {
   });
 }
 
-/** 排名快照每 60 秒生成一次。 */
-export function useTodayRankings() {
+/** 排名快照每 60 秒生成一次；折叠区展开后才请求。 */
+export function useTodayRankings(enabled = true) {
   return useQuery({
     queryKey: ['today', 'rankings'],
     queryFn: fetchTodayRankings,
-    refetchInterval: 60_000,
+    enabled,
+    refetchInterval: enabled ? 60_000 : false,
     staleTime: 30_000,
   });
 }
 
-/** 持仓来自最近一次正式记录，盘中不变，低频刷新即可。 */
-export function useTodayHoldings() {
-  return useQuery({
-    queryKey: ['today', 'holdings'],
-    queryFn: fetchTodayHoldings,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-  });
-}
-
-/** 最近正式记录明细，低频刷新。 */
-export function useTodayOfficial() {
+/** 最近正式记录：只在主卡是盘中预估时作为「策略输入」读取。 */
+export function useTodayOfficial(enabled = true) {
   return useQuery({
     queryKey: ['today', 'official'],
     queryFn: fetchTodayOfficial,
-    refetchInterval: 60_000,
+    enabled,
+    refetchInterval: enabled ? 60_000 : false,
     staleTime: 30_000,
   });
 }

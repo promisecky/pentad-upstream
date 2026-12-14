@@ -278,6 +278,46 @@ def test_today_sections_expose_sources_and_holdings() -> None:
     assert strategy["mode"] == "official"
 
 
+def test_today_sections_expose_next_rebalance(monkeypatch) -> None:
+    ensure_schemas()
+    _seed(get_conn())
+    dates = [
+        "2015-01-05",
+        "2025-12-26",
+        "2025-12-29",
+        "2025-12-30",
+        "2025-12-31",
+        "2026-01-02",
+        "2026-01-05",
+        "2026-01-06",
+        "2026-01-07",
+        "2026-01-08",
+        "2026-01-09",
+    ]
+
+    class _Calendar:
+        def all_dates(self) -> list[str]:
+            return dates
+
+        def is_trading_day(self, day: str) -> bool:
+            return day in dates
+
+        def last_trading_day(self, on_or_before: str) -> str | None:
+            earlier = [day for day in dates if day <= on_or_before]
+            return earlier[-1] if earlier else None
+
+    monkeypatch.setattr(today_query, "get_calendar_api", lambda: _Calendar())
+
+    strategy = today_query.strategy(now=datetime(2026, 1, 5, 20, 0))
+    assert strategy["mode"] == "official"
+    assert strategy["next_rebalance_date"] == "2026-01-09"
+    assert strategy["trading_days_to_rebalance"] == 4
+
+    sunday = today_query.official(now=datetime(2026, 1, 4, 10, 0))
+    assert sunday["next_rebalance_date"] == "2026-01-09"
+    assert sunday["trading_days_to_rebalance"] is None
+
+
 def test_today_strategy_preview_on_next_trading_day() -> None:
     ensure_schemas()
     conn = get_conn()

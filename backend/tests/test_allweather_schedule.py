@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.finance.allweather.engine.calendar import is_rebalance_node
+from app.finance.allweather.engine.calendar import is_rebalance_node, next_rebalance_node
 from app.finance.allweather.engine.models import (
     ATTACK,
     BEAR,
@@ -48,6 +48,25 @@ def test_rebalance_nodes_are_fixed_from_anchor() -> None:
     assert is_rebalance_node(calendar, "2015-01-05") is True
     assert is_rebalance_node(calendar, "2015-01-06") is False
     assert is_rebalance_node(calendar, "2015-01-12") is True
+
+
+def test_next_rebalance_node_is_strictly_future() -> None:
+    calendar = (
+        "2015-01-05",
+        "2015-01-06",
+        "2015-01-07",
+        "2015-01-08",
+        "2015-01-09",
+        "2015-01-12",
+        "2015-01-13",
+    )
+
+    assert next_rebalance_node(calendar, "2015-01-05") == "2015-01-12"
+    assert next_rebalance_node(calendar, "2015-01-06") == "2015-01-12"
+    assert next_rebalance_node(calendar, "2015-01-12") is None
+    assert next_rebalance_node(calendar, "2015-01-13") is None
+    assert next_rebalance_node(calendar, "2015-01-02") is None
+    assert next_rebalance_node(calendar, "2015-01-06", anchor="2014-01-01") is None
 
 
 def test_cash_waits_for_fixed_node_before_initial_buy() -> None:

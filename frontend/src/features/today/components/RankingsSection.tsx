@@ -9,10 +9,13 @@ import type {
   TodaySegment,
   TodaySnapshot,
 } from '@/api/types/today';
-import { DOCS_PATH } from '@/app/routes';
+import { DATA_LIBRARY_PATH, DOCS_PATH } from '@/app/routes';
 import ExpandedKline from '@/features/etfs/kline/ExpandedKline';
 import FactorDetailTable from '@/shared/ranking/FactorDetailTable';
-import StrategyRankingCard, { type RankingRowBase } from '@/shared/ranking/StrategyRankingCard';
+import StrategyRankingCard, {
+  type RankingHeldChip,
+  type RankingRowBase,
+} from '@/shared/ranking/StrategyRankingCard';
 import { defenseFactors } from '@/shared/ranking/defenseFactors';
 import { fmtNum } from '@/shared/format';
 
@@ -205,11 +208,13 @@ function DefenseDetail({
 export default function RankingsSection({
   section,
   segment,
+  held,
   loading,
   error,
 }: {
   section?: TodayRankingsSection;
   segment?: TodaySegment;
+  held?: RankingHeldChip[];
   loading?: boolean;
   error?: unknown;
 }) {
@@ -217,6 +222,7 @@ export default function RankingsSection({
   const defenseSnapshot = section?.defense ?? null;
   const attackPayload = attackSnapshot?.payload;
   const defensePayload = defenseSnapshot?.payload;
+  const showSegment = Boolean(segment?.start_date && (segment.trading_days ?? 0) > 1);
 
   const attackRows = useMemo<AttackFactRow[]>(() => {
     return (attackPayload?.rows ?? [])
@@ -226,7 +232,7 @@ export default function RankingsSection({
         name: row.name ?? null,
         score: row.attack_score ?? null,
         pct: row.quote?.pct ?? row.last_pct ?? null,
-        segmentPct: segment?.by_code[row.code]?.return ?? null,
+        segmentPct: showSegment ? (segment?.by_code[row.code]?.return ?? null) : null,
         status: 'none',
         prevRank: row.prev_rank ?? null,
         currentRank: row.attack_rank ?? null,
@@ -236,7 +242,7 @@ export default function RankingsSection({
         factors: row.core_factors ?? null,
       }))
       .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [attackPayload, segment]);
+  }, [attackPayload, segment, showSegment]);
 
   const defenseRows = useMemo<DefenseFactRow[]>(() => {
     return (defensePayload?.rows ?? [])
@@ -246,7 +252,7 @@ export default function RankingsSection({
         name: row.name ?? null,
         score: row.score ?? null,
         pct: row.quote?.pct ?? row.last_pct ?? null,
-        segmentPct: segment?.by_code[row.code]?.return ?? null,
+        segmentPct: showSegment ? (segment?.by_code[row.code]?.return ?? null) : null,
         status: row.selected ? 'selected' : 'candidate',
         prevRank: row.prev_rank ?? null,
         currentRank: row.rank ?? null,
@@ -256,7 +262,7 @@ export default function RankingsSection({
         down_excess: row.down_excess ?? null,
       }))
       .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [defensePayload, segment]);
+  }, [defensePayload, segment, showSegment]);
 
   const corrCap = defensePayload?.corr_cap ?? CORR_CAP_FALLBACK;
   const defenseNameByCode = useMemo(
@@ -297,19 +303,32 @@ export default function RankingsSection({
     </Space>
   ) : null;
 
-  const defenseFooter = `防御分降序 → MA60 水下跳过 → 与已选标的的 120 日最大正相关 > ${fmtNum(
-    corrCap,
-    2,
-  )} 跳过 → 最多 top3；状态：入选=进入 top3，相关=与已选高相关跳过，水下=MA60 下方，满额=top3 已满。相关性是分散约束，不是收益预测，因此入选 top3 不一定是防御分前三${
-    defensePayload?.liquidity_cutoff_yi != null
-      ? `。流动性门槛 ${fmtNum(defensePayload.liquidity_cutoff_yi, 3)} 亿`
-      : ''
-  }；排名变化 = 前一交易日 → 本次快照，展开行看五项因子、相关标的与近 120 根 K 线。只展示排名事实，不判断防御触发/换仓。`;
+  const defenseFooter = (
+    <>
+      防御分降序 → MA60 水下/高相关跳过 → top3；相关性是分散约束，不是收益预测。
+      <Link to={`${DATA_LIBRARY_PATH}/rankings`} style={{ marginLeft: 6, color: 'var(--pentad-blue)' }}>
+        完整排名 →
+      </Link>
+    </>
+  );
 
-  const segmentLabel = segment?.start_date ? '本段涨跌' : undefined;
-  const segmentMeta = segment?.start_date
-    ? ` · 区间 ${segment.start_date}→${segment.end_date}`
-    : '';
+  const attackFooter = (
+    <>
+      快照事实，不是买入节点；展开行看六因子与近 120 根 K 线。
+      <Link to={`${DATA_LIBRARY_PATH}/rankings`} style={{ marginLeft: 6, color: 'var(--pentad-blue)' }}>
+        完整排名 →
+      </Link>
+    </>
+  );
+
+  const attackRankByCode = new Map(attackRows.map((row) => [row.code, row.rank]));
+  const defenseRankByCode = new Map(defenseRows.map((row) => [row.code, row.rank]));
+  const attackHeld = held?.map((item) => ({ ...item, rank: attackRankByCode.get(item.code) ?? null }));
+  const defenseHeld = held?.map((item) => ({ ...item, rank: defenseRankByCode.get(item.code) ?? null }));
+
+  const segmentLabel = showSegment ? '本段涨跌' : undefined;
+  const segmentMeta =
+    showSegment && segment?.start_date ? ` · 区间 ${segment.start_date}→${segment.end_date}` : '';
   /** 换仓竖线和区间起点一致：最近交易日是换仓日时取上一次换仓日。 */
   const segmentStartDate = segment?.start_date ?? null;
 
@@ -360,6 +379,8 @@ export default function RankingsSection({
           scoreLabel="策略分"
           rankTone={(row) => (row.rank == null ? 'default' : row.rank <= 5 ? 'gold' : 'blue')}
           segmentLabel={segmentLabel}
+          held={attackHeld}
+          heldEmpty="当前为空仓"
           prevRankAvailable={Boolean(attackPayload?.prev_rank_available)}
           loading={loading}
           errorTitle="进攻策略排名加载失败"
@@ -367,7 +388,7 @@ export default function RankingsSection({
           expandedRowRender={(row) => (
             <AttackDetail row={row} rebalanceDate={segmentStartDate} />
           )}
-          footer="排名为快照（正式或盘中）；排名变化 = 前一交易日收盘 → 本次快照（不是买入节点）；展开行看六因子与近 120 根 K 线。只展示排名事实，不生成换仓计划。"
+          footer={attackFooter}
         />
       </Col>
       <Col xs={24} xl={12} style={{ minWidth: 0 }}>
@@ -397,6 +418,8 @@ export default function RankingsSection({
           segmentLabel={segmentLabel}
           renderStatus={renderDefenseStatus}
           progress={defenseProgress}
+          held={defenseHeld}
+          heldEmpty="当前为空仓"
           prevRankAvailable={Boolean(defensePayload?.prev_rank_available)}
           loading={loading}
           errorTitle="防御策略排名加载失败"

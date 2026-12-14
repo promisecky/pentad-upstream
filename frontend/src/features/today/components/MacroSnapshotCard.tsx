@@ -161,7 +161,7 @@ export default function MacroSnapshotCard({
                 valueStyle={breadthRisk ? { color: 'var(--pentad-amber)' } : undefined}
               />
             </Col>
-            <Col xs={12} md={5}>
+            <Col xs={24} sm={12} md={5}>
               <Statistic
                 title="涨 / 跌 / 平"
                 value={`${market.up} / ${market.down} / ${market.flat}`}
@@ -190,9 +190,6 @@ export default function MacroSnapshotCard({
           <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0', fontSize: 12 }}>
             breadth60 = 权益 ETF 中收盘价高于 MA59 的占比
             {market.threshold == null ? '' : `，当前阈值 ${fmtPct(market.threshold)}`}。
-            {breadthRisk && market.threshold != null
-              ? ` 当前 breadth60 低于阈值 ${fmtPct(market.threshold)}，风险条件之一已满足。`
-              : ''}
           </Typography.Paragraph>
           <div style={{ marginTop: 8 }}>
             {chartOption ? (
