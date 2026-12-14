@@ -256,6 +256,36 @@ a {
   white-space: nowrap;
 }
 
+.records-tooltip__danger {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--pentad-danger-border);
+  border-radius: 6px;
+  background: var(--pentad-danger-bg);
+  font-size: 11px;
+}
+
+.records-tooltip__danger-head,
+.records-tooltip__danger-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.records-tooltip__danger-head {
+  color: var(--pentad-up);
+  font-weight: 600;
+}
+
+.records-tooltip__danger-row > span:first-child {
+  color: var(--pentad-muted);
+  white-space: nowrap;
+}
+
 .records-tooltip__metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

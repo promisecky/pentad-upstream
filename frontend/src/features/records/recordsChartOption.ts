@@ -90,9 +90,177 @@ function rangesFromFlags(dates: string[], flags: boolean[], color: string): Area
   return ranges;
 }
 
-function tooltipHtml(rows: RecordsOverviewRow[], index: number): string {
+function dangerEpisodeKey(episode: DangerEpisode): string {
+  return `${episode.startDate}-${episode.endDate}`;
+}
+
+function dangerLabelText(episode: DangerEpisode): string {
+  const drop =
+    episode.hs300Drawdown == null
+      ? '—'
+      : `${Math.abs(episode.hs300Drawdown) < 0.0005 ? '0.0' : (episode.hs300Drawdown * 100).toFixed(1)}%`;
+  return `${episode.partialStart ? '≥' : ''}${episode.days}日${episode.ongoing ? '+' : ''} · ${drop}`;
+}
+
+function estimateLabelSpan(text: string, rowCount: number, isMobile: boolean, plotWidth: number): number {
+  const fontSize = isMobile ? 8 : 10;
+  let width = 0;
+  for (const char of text) {
+    width += /[\u4e00-\u9fff]/.test(char) ? fontSize : fontSize * 0.62;
+  }
+  width = width * 1.08 + 14;
+  return Math.max(1, Math.ceil((rowCount * width) / Math.max(120, plotWidth)));
+}
+
+interface DangerLabelPlacement {
+  text: string;
+  lane: number;
+  anchor: 'left' | 'right';
+}
+
+interface DangerLabelPlan {
+  placements: Map<string, DangerLabelPlacement>;
+  laneCount: number;
+  laneStep: number;
+}
+
+/** 给危险区间标签排布竖向车道：>10 日必须展示；较短区间有空间则尽量展示。 */
+function buildDangerLabelPlan(
+  episodes: DangerEpisode[],
+  rowCount: number,
+  isMobile: boolean,
+  plotWidth: number,
+): DangerLabelPlan {
+  const laneStep = isMobile ? 13 : 15;
+  const laneOccupied: Array<Array<{ start: number; end: number }>> = [];
+  const placements = new Map<string, DangerLabelPlacement>();
+  const place = (episode: DangerEpisode, maxLanes: number) => {
+    const text = dangerLabelText(episode);
+    const span = estimateLabelSpan(text, rowCount, isMobile, plotWidth);
+    const anchor: 'left' | 'right' = episode.startIndex + span > rowCount - 1 ? 'right' : 'left';
+    const rectStart = anchor === 'left' ? episode.startIndex : Math.max(0, episode.endIndex + 1 - span);
+    const rectEnd = anchor === 'left' ? episode.startIndex + span : episode.endIndex + 1;
+    let lane = 0;
+    for (; lane < laneOccupied.length; lane += 1) {
+      const free = laneOccupied[lane].every((item) => rectEnd <= item.start || rectStart >= item.end);
+      if (free) break;
+    }
+    if (lane === laneOccupied.length) {
+      if (laneOccupied.length >= maxLanes) return;
+      laneOccupied.push([]);
+    }
+    laneOccupied[lane].push({ start: rectStart, end: rectEnd });
+    placements.set(dangerEpisodeKey(episode), { text, lane, anchor });
+  };
+
+  const longEpisodes = episodes
+    .filter((episode) => episode.days > 10)
+    .sort((left, right) => left.startIndex - right.startIndex);
+  const shortEpisodes = episodes
+    .filter((episode) => episode.days <= 10)
+    .sort((left, right) => left.startIndex - right.startIndex);
+
+  for (const episode of longEpisodes) place(episode, Number.POSITIVE_INFINITY);
+  const maxLanes = Math.max(isMobile ? 8 : 9, laneOccupied.length);
+  for (const episode of shortEpisodes) place(episode, maxLanes);
+
+  return { placements, laneCount: laneOccupied.length, laneStep };
+}
+
+interface RecordsChartLayout {
+  topTop: number;
+  topHeight: number;
+  middleTop: number;
+  middleHeight: number;
+  drawdownTop: number;
+  drawdownBottom: number;
+  sliderTop: number;
+  sliderHeight: number;
+}
+
+function layoutRecordsChart(height: number, isMobile: boolean): RecordsChartLayout {
+  const topTop = 34;
+  const topHeight = Math.round(height * 0.2);
+  const gap = isMobile ? 12 : 16;
+  const middleTop = topTop + topHeight + gap;
+  const sliderHeight = isMobile ? 14 : 18;
+  const sliderTop = height - 4 - sliderHeight;
+  const drawdownBottom = sliderTop - (isMobile ? 22 : 26);
+  const drawdownHeight = Math.max(54, Math.round(height * 0.12));
+  const drawdownTop = drawdownBottom - drawdownHeight;
+  const middleBottom = drawdownTop - gap;
+  const middleHeight = Math.max(100, middleBottom - middleTop);
+  return {
+    topTop,
+    topHeight,
+    middleTop,
+    middleHeight,
+    drawdownTop,
+    drawdownBottom,
+    sliderTop,
+    sliderHeight,
+  };
+}
+
+/** 根据危险区间标签车道数计算记录图表高度，保证净值曲线区域仍有足够空间。 */
+export function recordsChartHeight(
+  isMobile: boolean,
+  rowCount: number,
+  dangerEpisodes: DangerEpisode[],
+  chartWidth?: number,
+): number {
+  const baseHeight = isMobile ? 540 : 680;
+  if (rowCount < 2 || dangerEpisodes.length === 0) return baseHeight;
+  const left = isMobile ? 38 : 64;
+  const right = isMobile ? 42 : 64;
+  const plotWidth = Math.max(160, (chartWidth ?? (isMobile ? 332 : 1382)) - left - right);
+  const plan = buildDangerLabelPlan(dangerEpisodes, rowCount, isMobile, plotWidth);
+  const labelHeight = isMobile ? 12 : 14;
+  const labelsBlock = plan.laneCount * plan.laneStep + labelHeight + 12;
+  const requiredNav = labelsBlock + (isMobile ? 160 : 180);
+  let height = baseHeight;
+  const currentNav = layoutRecordsChart(height, isMobile).middleHeight;
+  if (currentNav < requiredNav) {
+    height += Math.ceil((requiredNav - currentNav) / 0.65) + 8;
+    while (layoutRecordsChart(height, isMobile).middleHeight < requiredNav) height += 4;
+  }
+  return height;
+}
+
+function dangerTooltipHtml(
+  episode: DangerEpisode | undefined,
+  index: number,
+): string {
+  if (!episode) return '';
+  const duration = `${episode.partialStart ? '≥' : ''}${episode.days} 个交易日${episode.ongoing ? '+' : ''}`;
+  return [
+    `<div class="records-tooltip__danger">`,
+    `<div class="records-tooltip__danger-head">`,
+    `<span>危险区间</span>`,
+    `<span>${escapeHtml(episode.startDate)} → ${escapeHtml(episode.endDate)}</span>`,
+    `</div>`,
+    `<div class="records-tooltip__danger-row">`,
+    `<span>本段熊市</span>`,
+    `<span>${duration} · 当前第 ${index - episode.startIndex + 1} 天</span>`,
+    `</div>`,
+    `<div class="records-tooltip__danger-row">`,
+    `<span>沪深300最大回撤</span>`,
+    `<span>${signedPctText(episode.hs300Drawdown)}</span>`,
+    `</div>`,
+    `</div>`,
+  ].join('');
+}
+
+function tooltipHtml(
+  rows: RecordsOverviewRow[],
+  index: number,
+  dangerEpisodes: DangerEpisode[],
+): string {
   const row = rows[index];
   if (!row) return '';
+  const dangerEpisode = dangerEpisodes.find(
+    (episode) => index >= episode.startIndex && index <= episode.endIndex,
+  );
   const regime = regimeOf(row);
   const regimeMeta = regime ? MACRO_REGIMES[regime] : null;
   const stateColor =
@@ -104,8 +272,19 @@ function tooltipHtml(rows: RecordsOverviewRow[], index: number): string {
   const pnl = [...(row.pnl ?? [])].sort(
     (left, right) => Math.abs(right.contribution) - Math.abs(left.contribution),
   );
+  const firstNav = rows.find((item) => item.nav != null)?.nav ?? null;
+  const cumulative = firstNav != null && firstNav > 0 ? row.nav / firstNav - 1 : null;
+  const firstHs300Close = rows.find((item) => item.hs300_close != null)?.hs300_close ?? null;
+  const hs300Cumulative =
+    row.hs300_nav != null
+      ? row.hs300_nav - 1
+      : firstHs300Close != null && firstHs300Close > 0 && row.hs300_close != null
+        ? row.hs300_close / firstHs300Close - 1
+        : null;
   const metrics = [
     metricHtml('净值', row.nav.toFixed(4)),
+    metricHtml('区间累计', signedPctText(cumulative), toneClass(cumulative)),
+    metricHtml('沪深300累计', signedPctText(hs300Cumulative), toneClass(hs300Cumulative)),
     metricHtml('当日收益', signedPctText(row.day_return), toneClass(row.day_return)),
     metricHtml('本段收益', signedPctText(row.segment_return), toneClass(row.segment_return)),
     metricHtml('回撤', signedPctText(row.drawdown), toneClass(row.drawdown)),
@@ -113,7 +292,7 @@ function tooltipHtml(rows: RecordsOverviewRow[], index: number): string {
     metricHtml('现金', pctText(row.cash_weight, 2)),
   ];
   if (row.is_rebalance && row.closed_segment_return != null) {
-    metrics.splice(3, 0, metricHtml('上段收益', signedPctText(row.closed_segment_return), toneClass(row.closed_segment_return)));
+    metrics.splice(5, 0, metricHtml('上段收益', signedPctText(row.closed_segment_return), toneClass(row.closed_segment_return)));
   }
   return [
     `<div class="records-tooltip">`,
@@ -124,6 +303,7 @@ function tooltipHtml(rows: RecordsOverviewRow[], index: number): string {
       ? `<span class="records-tooltip__regime" style="color:${regimeMeta.color}">${regimeMeta.label}</span>`
       : '',
     `</div>`,
+    dangerTooltipHtml(dangerEpisode, index),
     `<div class="records-tooltip__metrics">${metrics.join('')}</div>`,
     `<div class="records-tooltip__section">`,
     `<span>盘前持仓 · 当日贡献</span>`,
@@ -147,10 +327,26 @@ export function buildRecordsChartOption(
   data: RecordsOverview,
   isMobile = false,
   dangerEpisodes: DangerEpisode[] = [],
+  chartHeight?: number,
+  chartWidth?: number,
 ): EChartsOption | null {
   const rows = data.rows;
   if (rows.length < 2) return null;
   const axisFont = isMobile ? 9 : 10;
+  const height = chartHeight ?? (isMobile ? 540 : 680);
+  const left = isMobile ? 38 : 64;
+  const right = isMobile ? 42 : 64;
+  const plotWidth = Math.max(160, (chartWidth ?? (isMobile ? 332 : 1382)) - left - right);
+  const dangerPlan = buildDangerLabelPlan(dangerEpisodes, rows.length, isMobile, plotWidth);
+  const {
+    topTop,
+    topHeight,
+    middleTop,
+    middleHeight,
+    drawdownTop,
+    drawdownBottom,
+    sliderHeight,
+  } = layoutRecordsChart(height, isMobile);
   const dates = rows.map((row) => row.date);
   const regimes = rows.map(regimeOf);
   const firstNav = data.start_nav ?? rows[0].nav;
@@ -190,57 +386,47 @@ export function buildRecordsChartOption(
   }
   const backgroundAreas = MACRO_REGIME_ORDER.flatMap((key) => areaByRegime[key]);
 
-  const dangerLabelPool = dangerEpisodes.filter((episode) => episode.days >= 10);
-  const dangerLabelLimit = isMobile ? 2 : 3;
-  const dangerLabelGap = Math.max(
-    10,
-    Math.round(rows.length * (isMobile ? 0.10 : 0.05)),
-  );
-  const pickedDangerLabels: DangerEpisode[] = [];
-  for (const episode of [...dangerLabelPool].sort((left, right) => right.days - left.days)) {
-    if (pickedDangerLabels.length >= dangerLabelLimit) break;
-    const tooClose = pickedDangerLabels.some(
-      (other) =>
-        episode.endIndex + dangerLabelGap >= other.startIndex &&
-        other.endIndex + dangerLabelGap >= episode.startIndex,
-    );
-    if (!tooClose) pickedDangerLabels.push(episode);
-  }
-  const dangerLabels = new Set(
-    pickedDangerLabels.map((episode) => `${episode.startDate}-${episode.endDate}`),
-  );
   const dangerAreas = dangerEpisodes.map((episode) => {
     const areaEnd = dates[Math.min(episode.endIndex + 1, dates.length - 1)] ?? episode.endDate;
-    const drop =
-      episode.hs300Drawdown == null
-        ? '—'
-        : `${Math.abs(episode.hs300Drawdown) < 0.0005 ? '0.0' : (episode.hs300Drawdown * 100).toFixed(1)}%`;
-    const text = `${episode.partialStart ? '≥' : ''}${episode.days}日${episode.ongoing ? '+' : ''} · ${drop}`;
     return [
       {
         xAxis: episode.startDate,
         itemStyle: {
-          color: 'transparent',
+          color: 'rgba(207,19,34,0.07)',
           borderColor: MACRO_REGIMES.danger.color,
           borderWidth: 1,
           borderType: 'dashed' as const,
-        },
-        label: {
-          show: dangerLabels.has(`${episode.startDate}-${episode.endDate}`),
-          formatter: text,
-          position: 'insideTop' as const,
-          color: '#fff',
-          backgroundColor: 'rgba(207,19,34,0.88)',
-          padding: [2, 4],
-          borderRadius: 3,
-          fontSize: isMobile ? 8 : 10,
-          fontWeight: 600 as const,
-          distance: 2,
         },
       },
       { xAxis: areaEnd },
     ];
   });
+
+  const dangerLabelHeight = isMobile ? 12 : 14;
+  const dangerLabelPoints: Array<Record<string, unknown>> = [];
+  for (const episode of dangerEpisodes) {
+    const placement = dangerPlan.placements.get(dangerEpisodeKey(episode));
+    if (!placement) continue;
+    const areaEnd = dates[Math.min(episode.endIndex + 1, dates.length - 1)] ?? episode.endDate;
+    const x = placement.anchor === 'left' ? episode.startDate : areaEnd;
+    const y =
+      (2 + dangerLabelHeight / 2 + placement.lane * dangerPlan.laneStep) / middleHeight;
+    dangerLabelPoints.push({
+      value: [x, y],
+      label: {
+        show: true,
+        formatter: placement.text,
+        position: placement.anchor === 'left' ? 'right' : 'left',
+        distance: 2,
+        color: '#fff',
+        backgroundColor: 'rgba(207,19,34,0.88)',
+        padding: [2, 4],
+        borderRadius: 3,
+        fontSize: isMobile ? 8 : 10,
+        fontWeight: 600,
+      },
+    });
+  }
 
   const stateChanges: Array<Record<string, unknown>> = [];
   for (let i = 1; i < rows.length; i += 1) {
@@ -292,7 +478,7 @@ export function buildRecordsChartOption(
         const index = (params as Array<{ dataIndex?: number }>).find(
           (item) => typeof item.dataIndex === 'number',
         )?.dataIndex;
-        return index == null ? '' : tooltipHtml(rows, index);
+        return index == null ? '' : tooltipHtml(rows, index, dangerEpisodes);
       },
     },
     legend: {
@@ -306,9 +492,9 @@ export function buildRecordsChartOption(
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
     grid: [
-      { left: isMobile ? 38 : 64, right: isMobile ? 42 : 64, top: 34, height: '24%' },
-      { left: isMobile ? 38 : 64, right: isMobile ? 42 : 64, top: '40%', height: '28%' },
-      { left: isMobile ? 38 : 64, right: isMobile ? 42 : 64, top: '75%', height: '12%' },
+      { left, right, top: topTop, height: topHeight },
+      { left, right, top: middleTop, height: middleHeight },
+      { left, right, top: drawdownTop, height: drawdownBottom - drawdownTop },
     ],
     xAxis: [
       {
@@ -371,10 +557,18 @@ export function buildRecordsChartOption(
         axisLabel: { fontSize: axisFont, color: '#8c8c8c', formatter: '{value}%' },
         splitLine: { lineStyle: { color: '#f5f5f5' } },
       },
+      {
+        gridIndex: 1,
+        type: 'value',
+        min: 0,
+        max: 1,
+        show: false,
+        splitLine: { show: false },
+      },
     ],
     dataZoom: [
       { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100 },
-      { type: 'slider', xAxisIndex: [0, 1, 2], bottom: 4, height: isMobile ? 14 : 18 },
+      { type: 'slider', xAxisIndex: [0, 1, 2], bottom: 4, height: sliderHeight },
     ],
     series: [
       {
@@ -482,13 +676,24 @@ export function buildRecordsChartOption(
       {
         name: '危险区间标注',
         type: 'line',
-        xAxisIndex: 0,
-        yAxisIndex: 0,
+        xAxisIndex: 1,
+        yAxisIndex: 2,
         data: [],
         silent: true,
         symbol: 'none',
-        z: 5,
+        z: 2,
         markArea: { silent: true, data: dangerAreas },
+      },
+      {
+        name: '危险区间标签',
+        type: 'scatter',
+        xAxisIndex: 1,
+        yAxisIndex: 4,
+        data: dangerLabelPoints,
+        silent: true,
+        symbolSize: 1,
+        itemStyle: { color: 'transparent' },
+        z: 10,
       },
     ],
   } as EChartsOption;

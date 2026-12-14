@@ -16,14 +16,14 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import type { ECharts } from 'echarts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { fmtSignedPct, returnColor } from '@/shared/format';
 import { MACRO_REGIMES, MACRO_REGIME_ORDER } from '@/features/macro/regime';
 import RecordDayModal from './RecordDayModal';
 import RecordsDangerPanel from './RecordsDangerPanel';
 import RecordsSegmentsCard from './RecordsSegmentsCard';
-import { buildRecordsChartOption } from './recordsChartOption';
+import { buildRecordsChartOption, recordsChartHeight } from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
 import { findDangerEpisodes } from './recordsDanger';
 import { useRecordsOverview } from './useRecords';
@@ -93,6 +93,21 @@ function fmtRatio(value: number | null): string {
 export default function RecordsPage() {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
+  const chartResizeObserver = useRef<ResizeObserver | null>(null);
+  const [chartWidth, setChartWidth] = useState<number | null>(null);
+  const chartContainerRef = useCallback((node: HTMLDivElement | null) => {
+    chartResizeObserver.current?.disconnect();
+    chartResizeObserver.current = null;
+    if (!node) return;
+    setChartWidth(Math.round(node.clientWidth));
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width) setChartWidth(Math.round(width));
+    });
+    observer.observe(node);
+    chartResizeObserver.current = observer;
+  }, []);
+  useEffect(() => () => chartResizeObserver.current?.disconnect(), []);
   const queryClient = useQueryClient();
   const [range, setRange] = useState<Range>('3y');
   const [customStart, setCustomStart] = useState<string | null>(null);
@@ -167,13 +182,24 @@ export default function RecordsPage() {
   const data = overview.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const dangerEpisodes = useMemo(() => findDangerEpisodes(rows), [rows]);
+  const baseChartHeight = screens.md ? 680 : 540;
+  const chartHeight = useMemo(
+    () =>
+      rows.length
+        ? recordsChartHeight(isMobile, rows.length, dangerEpisodes, chartWidth ?? undefined)
+        : baseChartHeight,
+    [isMobile, rows.length, dangerEpisodes, chartWidth, baseChartHeight],
+  );
   const rowsRef = useRef(rows);
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
   const option = useMemo(
-    () => (data ? buildRecordsChartOption(data, isMobile, dangerEpisodes) : null),
-    [data, isMobile, dangerEpisodes],
+    () =>
+      data
+        ? buildRecordsChartOption(data, isMobile, dangerEpisodes, chartHeight, chartWidth ?? undefined)
+        : null,
+    [data, isMobile, dangerEpisodes, chartHeight, chartWidth],
   );
 
   const first = rows[0];
@@ -401,20 +427,22 @@ export default function RecordsPage() {
               <Typography.Text type="secondary">背景 = 宏观四象限；竖线 = 状态切换</Typography.Text>
             </Space>
             {option ? (
-              <ThemedECharts
-                option={option}
-                style={{ height: screens.md ? 680 : 540 }}
-                notMerge
-                onChartReady={onChartReady}
-              />
+              <div ref={chartContainerRef}>
+                <ThemedECharts
+                  option={option}
+                  style={{ height: chartHeight }}
+                  notMerge
+                  onChartReady={onChartReady}
+                />
+              </div>
             ) : (
               <Empty description="该区间暂无足够的净值数据" />
             )}
             <RecordsDangerPanel episodes={dangerEpisodes} />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              上格：沪深300 / MA250 偏离与 breadth60；中格：全天候与沪深300累计净值；下格：回撤。
-              红框 = 危险区间；图内优先标出最长区间，跌幅为区间内沪深300最大回撤；
-              全部区间见上方明细。
+              上格：沪深300 / MA250 偏离与 breadth60；中格：全天候与沪深300累计净值（红框 = 危险区间）；下格：回撤。
+              超过 10 个交易日的区间必标时长与沪深300最大回撤，较短区间尽量标注；
+              悬停红色区间可看本段熊市时长，全部区间见上方明细。
               悬停查看当日 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
             </Typography.Text>
           </Space>
