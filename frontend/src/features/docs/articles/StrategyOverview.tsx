@@ -16,7 +16,7 @@ const COMPARE: CompareRow[] = [
   { key: 'when', item: '使用时机', attack: '非熊市（含危险象限恐慌出清）', defense: '熊市（危险象限且未极端恐慌出清）' },
   { key: 'universe', item: '候选池', attack: '全市场 A 股权益 ETF', defense: '通过硬底线的抗跌候选' },
   { key: 'select', item: '选股', attack: '6 因子排序，取前 5', defense: '5 因子排序，取前 3 + 相关性去重' },
-  { key: 'weight', item: '权重', attack: '等权', defense: '40% 权益逆波动 + 60% 国债' },
+  { key: 'weight', item: '权重', attack: '等权 × 沪深300波动率暴露（20%—100%）', defense: '40% 权益逆波动 + 60% 国债' },
   {
     key: 'rebalance',
     item: '调仓',

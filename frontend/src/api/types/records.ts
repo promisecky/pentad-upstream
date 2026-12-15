@@ -26,6 +26,9 @@ export interface RecordsOverviewRow {
   closed_segment_return: number | null;
   drawdown: number | null;
   cash_weight: number | null;
+  overlay_exposure_start: number | null;
+  overlay_exposure: number | null;
+  overlay_vol20: number | null;
   positions_count: number;
   macro_date: string | null;
   breadth60: number | null;

@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS allweather_state_daily (
     contribution_sum REAL,
     cash_weight_start REAL,
     cash_weight REAL,
+    overlay_exposure_start REAL,
+    overlay_exposure REAL,
+    overlay_vol20 REAL,
     positions_count INTEGER,
     turnover REAL,
     segment_start_date TEXT,
@@ -99,6 +102,9 @@ CREATE INDEX IF NOT EXISTS idx_allweather_trade_code_date
 
 _STATE_MIGRATIONS = {
     "up_ratio_ma10": "REAL",
+    "overlay_exposure_start": "REAL",
+    "overlay_exposure": "REAL",
+    "overlay_vol20": "REAL",
 }
 
 
@@ -141,6 +147,9 @@ def _state_row(result: DayResult) -> dict[str, Any]:
         "contribution_sum": _round(result.contribution_sum),
         "cash_weight_start": _round(result.cash_weight_start),
         "cash_weight": _round(result.cash_weight),
+        "overlay_exposure_start": _round(result.overlay_exposure_start),
+        "overlay_exposure": _round(result.overlay_exposure),
+        "overlay_vol20": _round(result.overlay_vol20),
         "positions_count": len(result.positions),
         "turnover": _round(result.turnover),
         "segment_start_date": result.segment_start_date,
@@ -178,14 +187,16 @@ def save_day(conn: sqlite3.Connection, result: DayResult, rule_version: str) -> 
             "INSERT OR REPLACE INTO allweather_state_daily "
             "(date, state_before, state, regime, is_due, is_rebalance, reason, "
             " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
-            " contribution_sum, cash_weight_start, cash_weight, positions_count, turnover, "
+            " contribution_sum, cash_weight_start, cash_weight, overlay_exposure_start, "
+            " overlay_exposure, overlay_vol20, positions_count, turnover, "
             " segment_start_date, segment_start_nav, segment_return, closed_segment_return, "
             " macro_date, breadth60, breadth_threshold, up_ratio_ma10, hs300_close, hs300_ma250, "
             " hs300_below_ma250, risk_condition, data_status, data_note, rule_version, "
             " qfq_revision, created_at) "
             "VALUES (:date, :state_before, :state, :regime, :is_due, :is_rebalance, :reason, "
             " :last_rebalance_date, :days_since_rebalance, :nav_start, :nav, :day_return, "
-            " :contribution_sum, :cash_weight_start, :cash_weight, :positions_count, :turnover, "
+            " :contribution_sum, :cash_weight_start, :cash_weight, :overlay_exposure_start, "
+            " :overlay_exposure, :overlay_vol20, :positions_count, :turnover, "
             " :segment_start_date, :segment_start_nav, :segment_return, :closed_segment_return, "
             " :macro_date, :breadth60, :breadth_threshold, :up_ratio_ma10, :hs300_close, :hs300_ma250, "
             " :hs300_below_ma250, :risk_condition, :data_status, :data_note, :rule_version, "
@@ -290,6 +301,11 @@ def load_checkpoint(conn: sqlite3.Connection, before_date: str) -> EngineState |
         last_rebalance_date=row["last_rebalance_date"],
         segment_start_date=row["segment_start_date"],
         segment_start_nav=float(row["segment_start_nav"] or row["nav"]),
+        overlay_exposure=(
+            float(row["overlay_exposure"])
+            if "overlay_exposure" in row.keys() and row["overlay_exposure"] is not None
+            else 1.0
+        ),
     )
 
 

@@ -138,6 +138,13 @@ def latest_official(conn: sqlite3.Connection, day: str | None = None) -> dict[st
         "contribution_sum": state["contribution_sum"],
         "cash_weight_start": state["cash_weight_start"],
         "cash_weight": state["cash_weight"],
+        "overlay_exposure_start": (
+            state["overlay_exposure_start"] if "overlay_exposure_start" in state.keys() else None
+        ),
+        "overlay_exposure": (
+            state["overlay_exposure"] if "overlay_exposure" in state.keys() else None
+        ),
+        "overlay_vol20": state["overlay_vol20"] if "overlay_vol20" in state.keys() else None,
         "positions_count": state["positions_count"],
         "turnover": state["turnover"],
         "data_status": state["data_status"],

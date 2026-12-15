@@ -19,6 +19,11 @@ from app.finance.allweather.engine.models import (
     MacroDay,
     Quote,
 )
+from app.finance.allweather.engine.overlay import (
+    build_exposure_series,
+    compute_vol20_series,
+    vol20_asof,
+)
 from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION, TREASURY_CODE
 
@@ -51,6 +56,16 @@ class FactsRepository:
         }
         self._macro_dates = sorted(self.macro_rows)
         self.up_ratio_ma10_by_date = self._build_up_ratio_ma10()
+        self._hs300_closes = self._load_hs300_closes()
+        self._overlay_vol_dates, self._overlay_vols = compute_vol20_series(
+            self._hs300_closes
+        )
+        overlay_dates = sorted(
+            set(self.calendar) | set(self._hs300_closes) | set(self.macro_rows)
+        )
+        self.overlay_exposure_by_date = build_exposure_series(
+            overlay_dates, self._overlay_vol_dates, self._overlay_vols
+        )
 
     @staticmethod
     def _average_up_ratio(window: list[Any]) -> float | None:
@@ -81,6 +96,39 @@ class FactsRepository:
         window = [self.macro_rows[item].get("ret1_up_ratio") for item in prior]
         window.append(float(current_ratio))
         return self._average_up_ratio(window)
+
+
+    def _load_hs300_closes(self) -> dict[str, float]:
+        """读取沪深300收盘价；index_daily 为主，fact_macro_daily 补缺口。"""
+        closes: dict[str, float] = {}
+        try:
+            for row in self.conn.execute(
+                "SELECT signal_date, hs300_close FROM fact_macro_daily "
+                "WHERE hs300_close IS NOT NULL AND hs300_close > 0 ORDER BY signal_date"
+            ):
+                day = str(row[0])[:10]
+                closes[day] = float(row[1])
+        except sqlite3.Error:
+            pass
+        try:
+            for row in self.conn.execute(
+                "SELECT date, close FROM index_daily "
+                "WHERE (code='000300' OR CAST(code AS TEXT)='300') "
+                "AND close IS NOT NULL AND close > 0 ORDER BY date"
+            ):
+                day = str(row[0])[:10]
+                closes[day] = float(row[1])
+        except sqlite3.Error:
+            pass
+        return closes
+
+    def overlay_vol20(self, day: str) -> float | None:
+        """截至 day 收盘后最近一个可计算的沪深300 20 日年化波动率。"""
+        return vol20_asof(str(day)[:10], self._overlay_vol_dates, self._overlay_vols)
+
+    def overlay_exposure_for_day(self, day: str) -> float:
+        """按连续历史预热得到的 day 日开盘适用暴露，用于冷启动初始状态。"""
+        return self.overlay_exposure_by_date.get(str(day)[:10], 1.0)
 
     # ------------------------------------------------------------------ range
     def trading_days(self, start: str, end: str) -> list[str]:
@@ -295,4 +343,5 @@ class FactsRepository:
             quotes=self._quotes(day, codes),
             names=self.names,
             qfq_revision=self.qfq_revision,
+            overlay_vol20=self.overlay_vol20(day),
         )

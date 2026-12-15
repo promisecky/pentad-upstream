@@ -25,3 +25,11 @@ def equal_weights(codes: Sequence[str]) -> dict[str, float]:
         return {}
     weight = round(1 / len(codes), 8)
     return {str(code): weight for code in codes}
+
+
+def scale_weights(weights: dict[str, float], exposure: float) -> dict[str, float]:
+    """按 overlay 暴露缩放目标权重；其余部分由账本自动留作现金。"""
+    value = min(1.0, max(0.0, float(exposure)))
+    if value >= 1.0:
+        return dict(weights)
+    return {code: round(weight * value, 8) for code, weight in weights.items()}

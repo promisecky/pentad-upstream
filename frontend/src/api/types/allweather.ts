@@ -19,6 +19,9 @@ export interface AllWeatherDayRow {
   segment_return: number | null;
   closed_segment_return: number | null;
   cash_weight: number | null;
+  overlay_exposure_start: number | null;
+  overlay_exposure: number | null;
+  overlay_vol20: number | null;
   positions_count: number;
   trade_count: number;
   data_status: string | null;
@@ -67,6 +70,9 @@ export interface AllWeatherState {
   contribution_sum: number | null;
   cash_weight_start: number | null;
   cash_weight: number | null;
+  overlay_exposure_start: number | null;
+  overlay_exposure: number | null;
+  overlay_vol20: number | null;
   positions_count: number | null;
   turnover: number | null;
   segment_start_date: string | null;

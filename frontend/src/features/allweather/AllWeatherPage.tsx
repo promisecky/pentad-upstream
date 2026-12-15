@@ -137,6 +137,13 @@ function AllWeatherDates({ params, update }: ViewProps) {
         render: (value: string | null) => regimeTag(value),
       },
       {
+        title: '暴露系数',
+        dataIndex: 'overlay_exposure',
+        width: 76,
+        align: 'right',
+        render: (value: number | null) => (value == null ? '—' : fmtPct(value, 0)),
+      },
+      {
         title: '调仓',
         width: 150,
         render: (_, row) => {
@@ -284,7 +291,7 @@ function AllWeatherDates({ params, update }: ViewProps) {
           loading={query.isFetching}
           columns={columns}
           dataSource={query.data?.rows ?? []}
-          scroll={{ x: 1160 }}
+          scroll={{ x: 1236 }}
           onRow={(row) => ({
             onClick: () => update({ date: row.date }),
             style: { cursor: 'pointer' },
@@ -501,6 +508,14 @@ function AllWeatherDetail({ date, onBack }: { date: string; onBack: () => void }
             </span>
           </Descriptions.Item>
           <Descriptions.Item label="现金权重">{state.cash_weight == null ? '—' : fmtPct(state.cash_weight, 2)}</Descriptions.Item>
+          <Descriptions.Item label="进攻暴露系数">
+            {state.overlay_exposure == null ? '—' : fmtPct(state.overlay_exposure, 2)}
+            {state.overlay_exposure_start != null && (
+              <Typography.Text type="secondary" style={{ marginLeft: 6 }}>
+                盘前 {fmtPct(state.overlay_exposure_start, 2)}
+              </Typography.Text>
+            )}
+          </Descriptions.Item>
           <Descriptions.Item label="换手率">{state.turnover == null ? '—' : fmtPct(state.turnover, 2)}</Descriptions.Item>
           <Descriptions.Item label="贡献合计">{fmtSignedPct(state.contribution_sum, 4)}</Descriptions.Item>
         </Descriptions>
@@ -527,6 +542,9 @@ function AllWeatherDetail({ date, onBack }: { date: string; onBack: () => void }
           <Descriptions.Item label="沪深300">{state.hs300_close == null ? '—' : fmtNum(state.hs300_close, 2)}</Descriptions.Item>
           <Descriptions.Item label="MA250">{state.hs300_ma250 == null ? '—' : fmtNum(state.hs300_ma250, 2)}</Descriptions.Item>
           <Descriptions.Item label="低于 MA250">{state.hs300_below_ma250 ? '是' : '否'}</Descriptions.Item>
+          <Descriptions.Item label="沪深300 20日波动">
+            {state.overlay_vol20 == null ? '—' : fmtPct(state.overlay_vol20, 2)}
+          </Descriptions.Item>
           <Descriptions.Item label="规则版本">{state.rule_version ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="qfq revision">
             <Typography.Text style={{ fontFamily: 'monospace' }}>{state.qfq_revision ?? '—'}</Typography.Text>

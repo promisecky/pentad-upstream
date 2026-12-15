@@ -49,6 +49,7 @@ def _prepare_state(
     first_engine_day: str,
     calendar: tuple[str, ...],
     reset: bool,
+    initial_overlay_exposure: float = 1.0,
 ) -> EngineState:
     """读取断点/决定冷启动；禁止在没有断点时从中途开始一个组合。"""
     existing_last = latest_date(conn)
@@ -60,7 +61,9 @@ def _prepare_state(
         if existing_last >= days[0]:
             days[:] = [day for day in days if day > existing_last]
             if not days:
-                return load_checkpoint(conn, "9999-12-31") or initial_state()
+                return load_checkpoint(conn, "9999-12-31") or initial_state(
+                    overlay_exposure=initial_overlay_exposure
+                )
 
     checkpoint = load_checkpoint(conn, days[0])
     if checkpoint is None and days[0] != first_engine_day:
@@ -81,7 +84,7 @@ def _prepare_state(
                 f"reset 区间结束于 {days[-1]}，但已有数据到 {existing_last}；不允许截断历史"
             )
         delete_range(conn, days[0], days[-1])
-    return checkpoint or initial_state()
+    return checkpoint or initial_state(overlay_exposure=initial_overlay_exposure)
 
 
 def run_allweather(
@@ -95,7 +98,15 @@ def run_allweather(
     facts = FactsRepository(conn)
     days, first_engine_day, latest = _resolve_days(facts, start, end)
     requested_start, requested_end = days[0], days[-1]
-    state = _prepare_state(conn, days, first_engine_day, facts.calendar, reset)
+    initial_overlay_exposure = facts.overlay_exposure_for_day(days[0])
+    state = _prepare_state(
+        conn,
+        days,
+        first_engine_day,
+        facts.calendar,
+        reset,
+        initial_overlay_exposure=initial_overlay_exposure,
+    )
     if not days:
         return {
             "start": requested_start,
@@ -165,7 +176,9 @@ def run_day_if_stale(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
         previous_day = facts.calendar[index - 1] if index > 0 else None
         if state.date != previous_day:
             raise AllWeatherDataError(f"断点不连续：{state.date} != {previous_day}")
-    state = state or initial_state()
+    state = state or initial_state(
+        overlay_exposure=facts.overlay_exposure_for_day(day)
+    )
     result = step_day(state, facts.load_day(day, state))
     save_day(conn, result, ALLWEATHER_RULE_VERSION)
     return {
@@ -194,7 +207,9 @@ def run_one_day(conn: sqlite3.Connection, date: str) -> DayResult:
             raise AllWeatherDataError(
                 f"断点不连续：{date} 的上一交易日是 {previous_day}，最后状态是 {checkpoint.date}"
             )
-    state = checkpoint or initial_state()
+    state = checkpoint or initial_state(
+        overlay_exposure=facts.overlay_exposure_for_day(date)
+    )
     result = step_day(state, facts.load_day(date, state))
     save_day(conn, result, ALLWEATHER_RULE_VERSION)
     return result

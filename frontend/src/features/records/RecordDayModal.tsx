@@ -246,6 +246,14 @@ export default function RecordDayModal({
             <Descriptions.Item label="持仓">
               {state.positions_count ?? detail.data?.positions.length ?? 0} 只 · 现金 {fmtPct(state.cash_weight, 2)}
             </Descriptions.Item>
+            <Descriptions.Item label="进攻暴露系数">
+              {fmtPct(state.overlay_exposure, 2)}
+              {state.overlay_vol20 != null && (
+                <Typography.Text type="secondary" style={{ marginLeft: 6, fontSize: 11 }}>
+                  vol20 {fmtPct(state.overlay_vol20, 2)}
+                </Typography.Text>
+              )}
+            </Descriptions.Item>
             <Descriptions.Item label="广度">{fmtPct(state.breadth60, 2)} / {fmtPct(state.breadth_threshold, 0)}</Descriptions.Item>
             <Descriptions.Item label="10日均上涨ETF">{fmtPct(state.up_ratio_ma10, 1)}</Descriptions.Item>
             <Descriptions.Item label="沪深300">

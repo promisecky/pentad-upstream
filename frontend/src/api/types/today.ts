@@ -168,6 +168,9 @@ export interface TodayAllweatherPreview {
   contribution_sum?: number | null;
   cash_weight_start?: number | null;
   cash_weight?: number | null;
+  overlay_exposure_start?: number | null;
+  overlay_exposure?: number | null;
+  overlay_vol20?: number | null;
   turnover?: number | null;
   last_rebalance_date?: string | null;
   last_rebalance_date_start?: string | null;
@@ -211,6 +214,9 @@ export interface TodayOfficial {
   contribution_sum?: number | null;
   cash_weight_start?: number | null;
   cash_weight?: number | null;
+  overlay_exposure_start?: number | null;
+  overlay_exposure?: number | null;
+  overlay_vol20?: number | null;
   positions_count?: number | null;
   turnover?: number | null;
   data_status?: string | null;

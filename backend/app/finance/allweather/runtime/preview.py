@@ -258,6 +258,9 @@ def _blocked_payload(
         "contribution_sum": 0.0,
         "cash_weight_start": None,
         "cash_weight": None,
+        "overlay_exposure_start": None,
+        "overlay_exposure": None,
+        "overlay_vol20": None,
         "turnover": 0.0,
         "trade_count": 0,
         "data_note": "",
@@ -339,7 +342,9 @@ def build_today_preview(
     if state is None:
         if day != first_day:
             return _blocked_payload("blocked_state_missing", day, previous_day=previous_day)
-        state = initial_state()
+        state = initial_state(
+            overlay_exposure=repository.overlay_exposure_for_day(day)
+        )
     elif previous_day is not None and state.date != previous_day:
         return _blocked_payload(
             "blocked_state_missing",
@@ -368,6 +373,7 @@ def build_today_preview(
         quotes=quotes,
         names=repository.names,
         qfq_revision=repository.qfq_revision,
+        overlay_vol20=repository.overlay_vol20(day),
     )
     result = step_day(state, facts)
     held_returns = {row.code: row.day_return for row in result.pnl}
@@ -422,6 +428,9 @@ def build_today_preview(
         "contribution_sum": result.contribution_sum,
         "cash_weight_start": result.cash_weight_start,
         "cash_weight": result.cash_weight,
+        "overlay_exposure_start": result.overlay_exposure_start,
+        "overlay_exposure": result.overlay_exposure,
+        "overlay_vol20": result.overlay_vol20,
         "turnover": result.turnover,
         "last_rebalance_date": result.last_rebalance_date,
         "last_rebalance_date_start": state.last_rebalance_date,

@@ -104,9 +104,10 @@ class EngineState:
     last_rebalance_date: str | None
     segment_start_date: str | None
     segment_start_nav: float
+    overlay_exposure: float = 1.0
 
 
-def initial_state() -> EngineState:
+def initial_state(overlay_exposure: float = 1.0) -> EngineState:
     return EngineState(
         date=None,
         state=CASH,
@@ -116,6 +117,7 @@ def initial_state() -> EngineState:
         last_rebalance_date=None,
         segment_start_date=None,
         segment_start_nav=1.0,
+        overlay_exposure=min(1.0, max(0.0, float(overlay_exposure))),
     )
 
 
@@ -131,6 +133,7 @@ class DayFacts:
     quotes: Mapping[str, Quote]
     names: Mapping[str, str | None]
     qfq_revision: str | None = None
+    overlay_vol20: float | None = None
 
 
 @dataclass(frozen=True)
@@ -228,3 +231,6 @@ class DayResult:
     state_after: EngineState
     skipped: tuple[str, ...] = ()
     extras: Mapping[str, float] = field(default_factory=dict)
+    overlay_exposure_start: float = 1.0
+    overlay_exposure: float = 1.0
+    overlay_vol20: float | None = None

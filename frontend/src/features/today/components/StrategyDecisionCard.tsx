@@ -8,7 +8,7 @@ import type {
   TodayStrategySection,
 } from '@/api/types/today';
 import { DOCS_PATH } from '@/app/routes';
-import { fmtNum, fmtSignedPct } from '@/shared/format';
+import { fmtNum, fmtPct, fmtSignedPct } from '@/shared/format';
 import { AllweatherSummary, Warnings } from './AllweatherParts';
 import MergedTable from './MergedTable';
 import { buildMergedRows } from './mergedRows';
@@ -163,6 +163,9 @@ export default function StrategyDecisionCard({
         <span>
           {isRebalance ? '本次调仓' : '上次调仓'} {isRebalance ? (payload.date ?? '—') : (lastRebalance ?? '—')}
         </span>
+        {payload.overlay_exposure != null && (
+          <span>进攻暴露系数 {fmtPct(payload.overlay_exposure, 1)}</span>
+        )}
         {payload.days_since_rebalance != null && (
           <span>距上次调仓 {payload.days_since_rebalance} 个交易日</span>
         )}

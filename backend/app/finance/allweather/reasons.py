@@ -17,6 +17,7 @@ REASON_TEXT: dict[str, str] = {
     "defense_hold": "防御状态，继续持有",
     "defense_hold_bull": "宏观转牛，等待下次调仓退出防御",
     "defense_exit": "宏观转牛，退出防御回到进攻",
+    "overlay_adjust": "进攻暴露风控调整",
     "blocked_macro_missing": "宏观数据不足，暂不操作",
     "blocked_unknown_state": "组合状态异常，暂不操作",
     "blocked_attack_ranking_missing": "进攻排名缺失，暂不操作",

@@ -318,6 +318,7 @@ function tooltipHtml(
     metricHtml('回撤', signedPctText(row.drawdown), toneClass(row.drawdown)),
     metricHtml('收盘持仓', `${row.positions_count} 只`),
     metricHtml('现金', pctText(row.cash_weight, 2)),
+    metricHtml('进攻暴露系数', pctText(row.overlay_exposure, 2)),
   ];
   if (row.is_rebalance && row.closed_segment_return != null) {
     metrics.splice(5, 0, metricHtml('上段收益', signedPctText(row.closed_segment_return), toneClass(row.closed_segment_return)));
