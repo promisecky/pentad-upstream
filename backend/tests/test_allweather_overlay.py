@@ -92,7 +92,7 @@ def test_step_day_scales_initial_attack_target_by_overlay() -> None:
     assert math.isclose(result.cash_weight, 0.2, abs_tol=1e-8)
 
 
-def test_step_day_adjusts_attack_exposure_on_non_rebalance_day() -> None:
+def test_step_day_holds_attack_between_nodes_while_signal_path_updates() -> None:
     calendar = ("2015-01-05", "2015-01-06")
     facts = DayFacts(
         date="2015-01-06",
@@ -105,18 +105,18 @@ def test_step_day_adjusts_attack_exposure_on_non_rebalance_day() -> None:
             "B": Quote("B", 1.1, "2015-01-06", False),
         },
         names={"A": "A", "B": "B"},
-        overlay_vol20=0.10,  # 低波动目标 1.0；从 0.8 恢复 10pp 到 0.9
+        overlay_vol20=0.10,  # 低波动目标 1.0；路径从 0.8 恢复到 0.9，但非节点不交易
     )
     result = step_day(_attack_state(0.8), facts)
     assert result.is_rebalance is False
     assert result.reason == "attack_hold"
     assert result.day_return == 0.08  # 盘前 80% 暴露参与 10% 上涨
+    assert result.trades == ()
     assert result.overlay_exposure_start == 0.8
     assert result.overlay_exposure == 0.9
-    assert math.isclose(sum(row.weight for row in result.positions), 0.9, abs_tol=1e-8)
-    assert math.isclose(result.cash_weight, 0.1, abs_tol=1e-8)
-    assert result.trades and all(trade.reason == "overlay_adjust" for trade in result.trades)
-
+    # 5 日节点之间不按路径再平衡：持仓只随价格漂移（80% × 1.1 / 1.08）
+    assert math.isclose(sum(row.weight for row in result.positions), 0.81481482, abs_tol=1e-8)
+    assert math.isclose(result.cash_weight, 0.18518518, abs_tol=1e-8)
 
 def test_store_persists_and_loads_overlay_exposure() -> None:
     import sqlite3

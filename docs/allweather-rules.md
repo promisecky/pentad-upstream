@@ -32,7 +32,7 @@
 - `nav_start` / `nav` / `day_return` / `contribution_sum`
 - `positions` / `pnl` / `trades`
 - `data_status` / `data_note` / `skipped`
-- `overlay_exposure_start` / `overlay_exposure` / `overlay_vol20`：盘前适用的进攻暴露系数、收盘后（次日）的进攻暴露系数与信号波动率
+- `overlay_exposure_start` / `overlay_exposure` / `overlay_vol20`：当日开始/收盘后的暴露路径信号与信号波动率（v4 信号每天更新，但仅在固定 5 日进攻节点执行）
 - `state_after`：给下一交易日用的状态（包含下一日适用的 `overlay_exposure`）
 
 落库时对应四张表：
@@ -94,9 +94,9 @@
 3. 决策：今天是否调仓？调到什么状态？
    → Decision(target_state, is_rebalance, reason)
 
-4. 更新 overlay 暴露并构建目标：
-   - overlay：`next_exposure = step(prev_state.overlay_exposure, overlay_vol20)`
-   - 进攻：top5 + top15 缓冲，等权 × `next_exposure`，剩余为现金
+4. 更新 overlay 信号路径并构建目标：
+   - overlay：`next_path = step(prev_state.overlay_exposure, overlay_vol20)`（每日更新，节点外不交易）
+   - 进攻（仅固定节点）：top5 + top15 缓冲，等权 × `next_path`，剩余为现金
    - 防御：selected top3 + 国债，40/60 逆波动率（不受 overlay 缩放）
    - 数据不足 → blocked_*
 
@@ -151,15 +151,15 @@
 
 - 输入：已落库的进攻排名（`ranking_daily`，`status=ok`）
 - 规则：持有排名前 5；已持有且排名在前 15 的继续保留；空位按排名补足
-- 权重：等权 × 当日生效的 overlay 进攻暴露系数；未被缩放的部分留作现金
+- 权重：等权 × 固定节点时的 overlay 暴露路径信号；未被缩放的部分留作现金
 - 阻断条件：
   - 排名缺失/为空/失败
   - 排名不连续（rank 有缺口）
   - 目标里没有任何可在 D 收盘成交的代码
 
-### 进攻暴露 overlay（allweather-v3）
+### 进攻暴露 overlay（allweather-v4：每日信号路径，5 日节点执行）
 
-> 规则来源：独立 clean-room 设计（仅使用 2020-12-31 前数据）并在 2024-09-24 之后做冻结后样本外验证。它只调整进攻权益暴露，不改变宏观状态机、选基排名或防御规则。
+> 规则来源：独立 clean-room 设计（仅使用 2020-12-31 前数据）并在 2024-09-24 后做冻结后样本外验证；后续基于资金门槛与换手约束，将执行频率改为只在固定 5 日进攻节点执行（v4）。它只调整进攻权益暴露，不改变宏观状态机、选基排名或防御规则。
 
 #### 参数
 
@@ -169,91 +169,73 @@
 | `VOL_LOW` | 20% | 年化波动率不高于此值时目标暴露 100% |
 | `VOL_HIGH` | 35% | 年化波动率不低于此值时目标暴露为底仓 |
 | `FLOOR` | 20% | 最低进攻底仓 |
-| `MAX_DECREASE` | 20 个百分点/日 | 单日最大减仓幅度 |
-| `MAX_INCREASE` | 10 个百分点/日 | 单日最大恢复幅度 |
+| 信号路径每日最大减仓 | 20 个百分点/日 | 仅约束内部暴露信号路径的演化 |
+| 信号路径每日最大恢复 | 10 个百分点/日 | 仅约束内部暴露信号路径的演化 |
 | `DEFAULT_EXPOSURE` | 100% | 初始暴露 / 波动率不足时的默认目标 |
 
-#### 信号计算与伪代码
+#### 信号路径计算
 
 ```text
-# 1) 收盘后计算年化 20 日已实现波动率（样本标准差 ddof=1）
-hs300_closes: index_daily(code='000300')，缺失日期用 fact_macro_daily.hs300_close 补缺
-returns = 相邻可用收盘价的日收益
-vol20[D] = std(最近 20 个 returns, ddof=1) * sqrt(252)
+vol20[D] = std(HS300 最近 20 个日收益, ddof=1) * sqrt(252)
+stress = clip((vol20[D] - 0.20) / (0.35 - 0.20), 0, 1)
+target_exposure[D] = 0.20 + 0.80 * (1 - stress)
 
-# 2) 目标暴露（stress 截断到 [0, 1]）
-stress = clip((vol20 - 0.20) / (0.35 - 0.20), 0, 1)
-target_exposure = 0.20 + 0.80 * (1 - stress)
-
-# 3) 每日 D 收盘后更新给下一交易日使用的暴露
-next_exposure[D] = round(prev_exposure
-    + clip(target_exposure[D] - prev_exposure, -0.20, +0.10), 8)
-# 等价于：单日最多减 0.20、最多加 0.10，且约束到 [0, 1]
+# 每日收盘后只更新信号路径，不因此产生交易
+next_path_exposure[D] = round(prev_path_exposure
+    + clip(target_exposure[D] - prev_path_exposure, -0.20, +0.10), 8)
 ```
 
-时间口径：
-
-- `D` 日实际持仓使用的暴露 `overlay_exposure_start` 是上一交易日收盘后已确定的 `E[D]`；
-- `D` 日收盘后计算的 `next_exposure` 变成 `E[D+1]`，记在 `allweather_state_daily.overlay_exposure`，供次日使用；
-- `D` 日使用的信号是 `T-1` 收盘后确定的波动率（信号日期 `D-1`），不读取 `D` 之后数据；
-- 冷启动（没有断点、从 `CORE_ANCHOR` 重建）时，`E[first_day]` 由数据库内沪深300完整历史严格因果预热得到（从 2002 年起逐日按同一公式递推，早期数据不足时默认 1.0），与增量续跑的 checkpoint 一致；
-- 数据不足或波动率不可得时目标暴露按 100% 处理，暴露仍按步长约束移动；
+- 信号路径每日照常更新（含 defensive/cash 状态），但只作为**目标暴露路径**；
+- 冷启动时从数据库内沪深300完整历史严格因果预热，数据不足默认暴露 1.0；
 - 数值固定到 8 位小数，保证全量重建与断点续跑一致。
 
-#### 账户映射与执行
+#### 账户映射与执行（只在固定 5 日节点）
 
-- **固定调仓节点进入进攻**：
-  - `target_weights[c] = round((1 / 5) * next_exposure, 8)`；
-  - 剩余 `1 - next_exposure` 自动留作现金（`cash_weight`）；
-  - 进攻 top5 的选择与缓冲带规则不变。
-- **非固定调仓日（`is_rebalance = false`）处于进攻状态**：
-  - 若 `next_exposure` 与当前持仓合计权重不同，按当前进攻持仓的相对权重等比缩放到 `next_exposure`；
-  - 使用收盘价执行，生成交易记录，`trade.reason = "overlay_adjust"`（展示为“进攻暴露风控调整”）；
-  - 不改变 `is_rebalance`、`reason`、`last_rebalance_date` 与 segment 边界；
-  - 当日 `day_return` 仍按盘前持仓（即 `overlay_exposure_start`）计算，收盘后再调到新暴露；
-  - 当日超出/不足现金部分按 0% 收益现金处理。
+- **固定调仓节点进入/换仓进攻（`initial_buy` / `attack_rotate` / `defense_exit`）**：
+  - `target_weights[c] = round((1 / 5) * next_path_exposure, 8)`；
+  - 剩余 `1 - next_path_exposure` 留作现金；
+  - 进攻 top5 的选择与 top15 缓冲带规则不变；
+  - 只在此时按路径暴露一次性调整仓位。
+- **非固定调仓日**：
+  - **不因为 overlay 产生任何交易**；持仓权重随价格自然漂移，现金权重同步漂移；
+  - 不再有 v3 的 `overlay_adjust` 日间缩放交易（旧 v3 历史数据中可能保留该原因，v4 不再产生）。
 - **防御 / 现金状态**：
-  - 持仓权重不受 overlay 缩放，继续使用防御 40/60 或现金规则；
-  - 信号暴露仍逐日更新并记录，供退出防御重新进入进攻时使用。
-- **阻断日**：若当日因宏观/排名缺失被 blocked，不执行 overlay 调仓，保持原持仓并记录 `data_status = blocked`。
+  - 持仓不受 overlay 缩放，继续使用防御 40/60 或现金规则；
+  - 信号路径仍逐日更新并记录，供退出防御重新进入进攻时在固定节点使用。
+- **阻断日**：因宏观/排名缺失 blocked 时保持原持仓；`data_status = blocked`。
 
 #### 数据与接口字段
 
-`allweather_state_daily` 新增列（旧库通过 `ensure_schema()` 自动迁移）：
+`allweather_state_daily` 列（旧库经 `ensure_schema()` 迁移）：
 
 | 字段 | 含义 |
 |---|---|
-| `overlay_exposure_start` | 当日盘前实际适用的进攻暴露系数 |
-| `overlay_exposure` | 当日收盘后 / 下一交易日适用的暴露系数（`state_after.overlay_exposure`） |
+| `overlay_exposure_start` | 当日开始时的暴露路径信号值 |
+| `overlay_exposure` | 当日收盘后更新、下一交易日适用的暴露路径信号值（`state_after.overlay_exposure`） |
 | `overlay_vol20` | 当日信号使用的沪深300 20 日年化波动率 |
 
-这些字段同时出现在：
-
-- `GET /api/allweather/days` 与 `/api/allweather/days/{date}`；
-- `GET /api/records/overview` 每日行；
-- Today 的 official / preview 响应；
-- 记录页弹窗/tooltip、全天候日度列表/详情、Today 策略卡（页面显示“进攻暴露系数”）。
+> 注意：v4 的 `overlay_exposure` 是**路径信号**，不是账户实际进攻权重。实际进攻权重只在固定 5 日节点对齐到该信号；节点之间随行情漂移。进攻状态下实际收盘权益权重可由 `1 - cash_weight` 得到；防御状态不适用。
 
 #### 代码位置
 
 | 文件 | 职责 |
 |---|---|
-| `app/finance/allweather/engine/overlay.py` | 纯函数：波动率序列、目标暴露、步长、冷启动暴露序列 |
-| `app/finance/allweather/engine/step.py` | 每日暴露更新、调仓目标缩放、非节点 `overlay_adjust` |
+| `app/finance/allweather/engine/overlay.py` | 纯函数：波动率序列、目标暴露、步长、冷启动暴露路径 |
+| `app/finance/allweather/engine/step.py` | 每日路径更新；固定节点目标按路径缩放；非节点不产生 overlay 交易 |
 | `app/finance/allweather/engine/attack.py` | 等权权重与按暴露缩放 |
-| `app/finance/allweather/data/facts.py` | 读取沪深300收盘价、计算 `vol20` 与冷启动 `overlay_exposure_for_day` |
+| `app/finance/allweather/data/facts.py` | 读取沪深300收盘价、计算 `vol20` 与冷启动路径 |
 | `app/finance/allweather/data/store.py` | 新字段建表/迁移/落库/断点读取 |
-| `app/finance/allweather/runtime/pipeline.py` | 冷启动初始化 overlay 暴露 |
-| `app/finance/allweather/runtime/preview.py` | 盘中预估沿用最近已结算波动率并输出新字段 |
-| `app/finance/allweather/runtime/official.py` | 最近正式记录输出新字段 |
-| `app/application/queries/records.py` | 记录页读模型输出新字段 |
+| `app/finance/allweather/runtime/pipeline.py` | 冷启动初始化 overlay 路径 |
+| `app/finance/allweather/runtime/preview.py` | 盘中预估沿用最近已结算波动率并输出字段 |
+| `app/finance/allweather/runtime/official.py` | 最近正式记录输出字段 |
+| `app/application/queries/records.py` | 记录页读模型输出字段 |
 
-#### 验证摘要
+#### 验证摘要（v4 路径执行口径）
 
-- 设计期（2015—2018）：overlay 毛收益 CAGR 7.70%、Sharpe 0.56、最大回撤 -21.59%，基准为 1.16% / 0.17 / -44.88%；
-- 内部验证期（2019—2020）：overlay 毛收益 CAGR 44.98%、Sharpe 1.96、最大回撤 -11.19%，基准为 51.86% / 1.86 / -14.32%；
-- 冻结后 924 样本外验证（2024-09-24 至 2026-12-15）：overlay CAGR 60.82%、Sharpe 1.90、最大回撤 -13.42%，基准为 59.66% / 1.64 / -20.59%；2018 后全区间 Sharpe 1.24 vs 1.16，最大回撤 -21.59% vs -21.61%；
-- 验证只说明历史样本内的风险收益取舍，不保证未来收益；任何参数变动必须提升 `ALLWEATHER_RULE_VERSION` 并重新回测/重建。
+- 2015—2020：overlay 毛收益 CAGR 20.68%、Sharpe 1.20、最大回撤 -20.81%，基准为 15.82% / 0.72 / -44.88%；
+- 924 后（2024-09-24 至 2026-12-15）：overlay CAGR 69.24%、Sharpe 2.00、最大回撤 -14.88%，基准为 59.66% / 1.64 / -20.59%；
+- 2018 后全区间：overlay CAGR 29.00%、Sharpe 1.30、最大回撤 -20.81%、Calmar 1.39，基准为 28.27% / 1.16 / -21.61% / 1.31；
+- 注意：5 日节点执行是看到 924 后结果、基于资金门槛与换手约束后做的执行频率调整，不是最初 clean-room 的独立样本外验证；任何参数变动仍需升级规则版本并重新回测/重建。
 
 ### 防御目标
 

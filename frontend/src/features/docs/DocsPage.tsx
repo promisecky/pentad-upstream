@@ -3,6 +3,7 @@ import { Card, Col, Grid, Menu, Row, Select, Space, Tag, Typography } from 'antd
 import type { MenuProps } from 'antd';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { DOCS_PATH } from '@/app/routes';
+import AllweatherEngine from './articles/AllweatherEngine';
 import AttackFactors from './articles/AttackFactors';
 import DefenseFactors from './articles/DefenseFactors';
 import LessonWukong from './articles/LessonWukong';
@@ -22,7 +23,8 @@ type ArticleKey =
   | 'market-lessons-overview'
   | 'lesson-zhizhi'
   | 'lesson-wukong'
-  | 'lesson-zhiqin';
+  | 'lesson-zhiqin'
+  | 'allweather-engine';
 
 type Article = {
   key: ArticleKey;
@@ -80,6 +82,12 @@ const ARTICLES: Article[] = [
     label: '智勤（智擒）',
     component: LessonZhiqin,
   },
+  {
+    key: 'allweather-engine',
+    group: '第四篇',
+    label: '全天候引擎：能力与原因',
+    component: AllweatherEngine,
+  },
 ];
 
 const MENU_ITEMS: MenuProps['items'] = [
@@ -106,6 +114,11 @@ const MENU_ITEMS: MenuProps['items'] = [
       { key: 'lesson-zhiqin', label: '子篇 3 · 智勤（智擒）' },
     ],
   },
+  {
+    key: 'engine',
+    label: '第四篇 · 全天候引擎',
+    children: [{ key: 'allweather-engine', label: '能力与设计原因' }],
+  },
 ];
 
 const SELECT_OPTIONS = [
@@ -129,6 +142,10 @@ const SELECT_OPTIONS = [
       { value: 'lesson-wukong', label: '子篇 2 · 勿空（悟空）' },
       { value: 'lesson-zhiqin', label: '子篇 3 · 智勤（智擒）' },
     ],
+  },
+  {
+    label: '第四篇 · 全天候引擎',
+    options: [{ value: 'allweather-engine', label: '能力与设计原因' }],
   },
 ];
 
@@ -157,10 +174,10 @@ export default function DocsPage() {
             文档
           </Title>
           <Tag color="blue">框架与市场课</Tag>
-          <Text type="secondary">宏观四象限 · 两套策略 · 市场课</Text>
+          <Text type="secondary">宏观四象限 · 两套策略 · 市场课 · 全天候引擎</Text>
         </Space>
         <Paragraph type="secondary" style={{ margin: '8px 0 0' }}>
-          先看市场状态，再看两套策略如何分工，最后处理执行时的心态；所有内容只做解释，不构成投资建议。
+          先看市场状态，再看两套策略如何分工，再理解计算引擎如何执行，最后处理执行时的心态；所有内容只做解释，不构成投资建议。
         </Paragraph>
       </Card>
 
@@ -181,7 +198,7 @@ export default function DocsPage() {
                 mode="inline"
                 items={MENU_ITEMS}
                 selectedKeys={[active.key]}
-                defaultOpenKeys={['strategies', 'market-lessons']}
+                defaultOpenKeys={['strategies', 'market-lessons', 'engine']}
                 onClick={({ key }) => {
                   if (ARTICLES.some((item) => item.key === key)) {
                     navigate(`${DOCS_PATH}/${key}`);

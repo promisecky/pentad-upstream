@@ -137,7 +137,7 @@ function AllWeatherDates({ params, update }: ViewProps) {
         render: (value: string | null) => regimeTag(value),
       },
       {
-        title: '暴露系数',
+        title: '暴露目标',
         dataIndex: 'overlay_exposure',
         width: 76,
         align: 'right',
@@ -508,7 +508,7 @@ function AllWeatherDetail({ date, onBack }: { date: string; onBack: () => void }
             </span>
           </Descriptions.Item>
           <Descriptions.Item label="现金权重">{state.cash_weight == null ? '—' : fmtPct(state.cash_weight, 2)}</Descriptions.Item>
-          <Descriptions.Item label="进攻暴露系数">
+          <Descriptions.Item label="暴露路径信号">
             {state.overlay_exposure == null ? '—' : fmtPct(state.overlay_exposure, 2)}
             {state.overlay_exposure_start != null && (
               <Typography.Text type="secondary" style={{ marginLeft: 6 }}>

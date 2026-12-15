@@ -164,7 +164,7 @@ export default function StrategyDecisionCard({
           {isRebalance ? '本次调仓' : '上次调仓'} {isRebalance ? (payload.date ?? '—') : (lastRebalance ?? '—')}
         </span>
         {payload.overlay_exposure != null && (
-          <span>进攻暴露系数 {fmtPct(payload.overlay_exposure, 1)}</span>
+          <span>暴露路径信号 {fmtPct(payload.overlay_exposure, 1)}</span>
         )}
         {payload.days_since_rebalance != null && (
           <span>距上次调仓 {payload.days_since_rebalance} 个交易日</span>

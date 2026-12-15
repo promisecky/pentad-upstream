@@ -2,7 +2,7 @@ import { Card, Empty, Grid, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
 import type { RecordsOverviewRow, RecordsPnlRow } from '@/api/types';
-import { fmtNum, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
+import { compareByName, fmtNum, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
 const REGIME_LABEL: Record<string, string> = { bull: '牛市', bear: '熊市' };
@@ -221,12 +221,12 @@ function buildEtfContributions(days: SegmentDay[]): SegmentEtfContribution[] {
           : null,
       contribution: row.contribution,
     }))
-    .sort((left, right) => Math.abs(right.contribution) - Math.abs(left.contribution));
+    .sort(compareByName);
 }
 
 function pnlItems(pnl: RecordsPnlRow[] | undefined): ContributionItem[] {
   return [...(pnl ?? [])]
-    .sort((left, right) => Math.abs(right.contribution) - Math.abs(left.contribution))
+    .sort(compareByName)
     .map((row) => ({ code: row.code, name: row.name, contribution: row.contribution }));
 }
 

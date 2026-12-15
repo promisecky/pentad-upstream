@@ -263,31 +263,6 @@ def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
             data_status = "blocked"
         else:
             data_status = "degraded" if any(row.stale for row in marked.pnl) else "ok"
-            if prev_state.state == ATTACK and positions:
-                current_weight = sum(holding.weight for holding in positions)
-                if abs(current_weight - next_overlay_exposure) > 1e-8 and current_weight > 1e-12:
-                    scale = next_overlay_exposure / current_weight
-                    target_weights = {
-                        holding.code: round(holding.weight * scale, 8)
-                        for holding in positions
-                    }
-                    rebalanced = execute_close_rebalance(
-                        date=facts.date,
-                        reason="overlay_adjust",
-                        drifted=marked.drifted,
-                        target_weights=target_weights,
-                        quotes=facts.quotes,
-                        names=facts.names,
-                    )
-                    positions, cash_weight = _normalise_positions(
-                        rebalanced.positions, rebalanced.cash_weight
-                    )
-                    trades = rebalanced.trades
-                    turnover = round(rebalanced.turnover, 8)
-                    skipped = rebalanced.skipped
-                    if rebalanced.status != "ok":
-                        data_status = "degraded"
-                    note_parts.append(rebalanced.note)
         last_rebalance_date = prev_state.last_rebalance_date
         closed_segment_return = None
         segment_start_date = prev_state.segment_start_date or facts.date

@@ -28,6 +28,19 @@ export function fmtSignedNum(value: number | null | undefined, digits = 2): stri
   return `${sign}${value.toFixed(digits)}`;
 }
 
+const NAME_COLLATOR = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
+/** 持仓/归因列表按名称稳定排序，避免 hover/切换日期时行位置跳来跳去。 */
+export function compareByName(
+  left: { code: string; name?: string | null },
+  right: { code: string; name?: string | null },
+): number {
+  return (
+    NAME_COLLATOR.compare(left.name ?? left.code, right.name ?? right.code) ||
+    left.code.localeCompare(right.code)
+  );
+}
+
 /** 本地时区的今天(YYYY-MM-DD), 与后端交易日口径一致。 */
 export function todayStr(): string {
   const now = new Date();

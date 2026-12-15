@@ -8,7 +8,7 @@ import type {
   RecordsOverviewRow,
 } from '@/api/types';
 import { useAllWeatherDay } from '@/features/allweather/useAllWeather';
-import { fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
+import { compareByName, fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
 import { RECORDS_REGIMES, chartRegimeOf } from './recordsChartOption';
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
@@ -74,11 +74,7 @@ function buildAttribution(
         row.startWeight > 0 && row.endWeight > 0 ? 'hold' : row.endWeight > 0 ? 'buy' : 'sell';
       return { ...row, action };
     })
-    .sort(
-      (left, right) =>
-        Math.abs(right.contribution) - Math.abs(left.contribution) ||
-        right.endWeight - left.endWeight,
-    );
+    .sort(compareByName);
 }
 
 const attributionColumns: ColumnsType<AttributionRow> = [
@@ -246,7 +242,7 @@ export default function RecordDayModal({
             <Descriptions.Item label="持仓">
               {state.positions_count ?? detail.data?.positions.length ?? 0} 只 · 现金 {fmtPct(state.cash_weight, 2)}
             </Descriptions.Item>
-            <Descriptions.Item label="进攻暴露系数">
+            <Descriptions.Item label="暴露路径信号">
               {fmtPct(state.overlay_exposure, 2)}
               {state.overlay_vol20 != null && (
                 <Typography.Text type="secondary" style={{ marginLeft: 6, fontSize: 11 }}>

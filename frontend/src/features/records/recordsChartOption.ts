@@ -1,5 +1,6 @@
 import type { EChartsOption } from 'echarts';
 import type { RecordsOverview, RecordsOverviewRow, RecordsPnlRow } from '@/api/types';
+import { compareByName } from '@/shared/format';
 import { MACRO_REGIMES, type MacroRegime } from '@/features/macro/regime';
 import type { DangerEpisode } from './recordsDanger';
 
@@ -297,9 +298,7 @@ function tooltipHtml(
       : row.state === 'attack'
         ? 'var(--pentad-up)'
         : 'var(--pentad-muted)';
-  const pnl = [...(row.pnl ?? [])].sort(
-    (left, right) => Math.abs(right.contribution) - Math.abs(left.contribution),
-  );
+  const pnl = [...(row.pnl ?? [])].sort(compareByName);
   const firstNav = rows.find((item) => item.nav != null)?.nav ?? null;
   const cumulative = firstNav != null && firstNav > 0 ? row.nav / firstNav - 1 : null;
   const firstHs300Close = rows.find((item) => item.hs300_close != null)?.hs300_close ?? null;
@@ -318,7 +317,7 @@ function tooltipHtml(
     metricHtml('回撤', signedPctText(row.drawdown), toneClass(row.drawdown)),
     metricHtml('收盘持仓', `${row.positions_count} 只`),
     metricHtml('现金', pctText(row.cash_weight, 2)),
-    metricHtml('进攻暴露系数', pctText(row.overlay_exposure, 2)),
+    metricHtml('暴露路径信号', pctText(row.overlay_exposure, 2)),
   ];
   if (row.is_rebalance && row.closed_segment_return != null) {
     metrics.splice(5, 0, metricHtml('上段收益', signedPctText(row.closed_segment_return), toneClass(row.closed_segment_return)));
