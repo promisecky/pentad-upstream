@@ -163,6 +163,7 @@ export default function MacroData() {
         </Row>
         <Typography.Text type="secondary" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>
           只读 fact_macro_daily：breadth60 仅统计当日有真实 K 线的权益 ETF；风险条件 = breadth60 &lt; 阈值且沪深300 在 MA250 下方。
+          全天候执行口径：危险象限且 10 日均上涨 ETF 占比 &gt; 35% 才新开防御，已在防御中需 ≤ 30% 或风险条件解除才退出。
         </Typography.Text>
       </Card>
 

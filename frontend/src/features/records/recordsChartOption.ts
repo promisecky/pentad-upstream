@@ -1,15 +1,35 @@
 import type { EChartsOption } from 'echarts';
 import type { RecordsOverview, RecordsOverviewRow, RecordsPnlRow } from '@/api/types';
-import { MACRO_REGIMES, MACRO_REGIME_ORDER, type MacroRegime } from '@/features/macro/regime';
+import { MACRO_REGIMES, type MacroRegime } from '@/features/macro/regime';
 import type { DangerEpisode } from './recordsDanger';
 
 const STRATEGY_COLOR = '#fa8c16';
 const BENCHMARK_COLOR = '#722ed1';
 const MA_COLOR = '#ad6800';
 const BREADTH_COLOR = '#13c2c2';
+const UP_RATIO_COLOR = '#1677ff';
 const DD_COLOR = '#cf1322';
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
+
+export type RecordsRegime = MacroRegime | 'panic';
+
+export const RECORDS_REGIME_ORDER: RecordsRegime[] = [
+  'danger',
+  'panic',
+  'sentiment',
+  'recovery',
+  'normal',
+];
+
+export const RECORDS_REGIMES: Record<
+  RecordsRegime,
+  { label: string; color: string; bg: string }
+> = {
+  ...MACRO_REGIMES,
+  danger: { ...MACRO_REGIMES.danger, label: '危险/熊市' },
+  panic: { label: '恐慌出清', color: '#6c757d', bg: 'rgba(108,117,125,0.22)' },
+};
 
 export function regimeOf(row: RecordsOverviewRow): MacroRegime | null {
   if (row.hs300_close == null || row.hs300_ma250 == null || row.breadth60 == null) return null;
@@ -18,6 +38,14 @@ export function regimeOf(row: RecordsOverviewRow): MacroRegime | null {
   const breadthOk = row.breadth60 >= threshold;
   if (above) return breadthOk ? 'normal' : 'sentiment';
   return breadthOk ? 'recovery' : 'danger';
+}
+
+/** 记录页背景/标注按执行口径展示：只有引擎判熊的 danger 才标红，危险象限中的其余日子单列为恐慌出清。 */
+export function chartRegimeOf(row: RecordsOverviewRow): RecordsRegime | null {
+  if (row.regime === 'bear') return 'danger';
+  const raw = regimeOf(row);
+  if (raw === 'danger' && row.regime === 'bull') return 'panic';
+  return raw;
 }
 
 function pctText(value: number | null | undefined, digits = 2): string {
@@ -236,7 +264,7 @@ function dangerTooltipHtml(
   return [
     `<div class="records-tooltip__danger">`,
     `<div class="records-tooltip__danger-head">`,
-    `<span>危险区间</span>`,
+    `<span>熊市区间</span>`,
     `<span>${escapeHtml(episode.startDate)} → ${escapeHtml(episode.endDate)}</span>`,
     `</div>`,
     `<div class="records-tooltip__danger-row">`,
@@ -261,8 +289,8 @@ function tooltipHtml(
   const dangerEpisode = dangerEpisodes.find(
     (episode) => index >= episode.startIndex && index <= episode.endIndex,
   );
-  const regime = regimeOf(row);
-  const regimeMeta = regime ? MACRO_REGIMES[regime] : null;
+  const regime = chartRegimeOf(row);
+  const regimeMeta = regime ? RECORDS_REGIMES[regime] : null;
   const stateColor =
     row.state === 'defense'
       ? 'var(--pentad-amber)'
@@ -315,6 +343,7 @@ function tooltipHtml(
       : `<div class="records-tooltip__empty">空仓，无 ETF 贡献</div>`,
     `<div class="records-tooltip__footer">`,
     `广度 ${pctText(row.breadth60)} / 阈值 ${pctText(row.breadth_threshold)} · ` +
+      `10日均上涨ETF ${pctText(row.up_ratio_ma10, 1)} · ` +
       `沪深300 ${row.hs300_close == null ? '—' : row.hs300_close.toFixed(2)} / MA250 ${row.hs300_ma250 == null ? '—' : row.hs300_ma250.toFixed(2)}`,
     `<div class="records-tooltip__hint">点击查看当日持仓、归因与成交</div>`,
     `</div>`,
@@ -348,7 +377,7 @@ export function buildRecordsChartOption(
     sliderHeight,
   } = layoutRecordsChart(height, isMobile);
   const dates = rows.map((row) => row.date);
-  const regimes = rows.map(regimeOf);
+  const regimes = rows.map(chartRegimeOf);
   const firstNav = data.start_nav ?? rows[0].nav;
   const thresholdPct = (rows.find((row) => row.breadth_threshold != null)?.breadth_threshold ?? 0.3) * 100;
 
@@ -364,6 +393,9 @@ export function buildRecordsChartOption(
   const breadth = rows.map((row) =>
     row.breadth60 == null ? null : Number((row.breadth60 * 100).toFixed(2)),
   );
+  const upRatioMa10 = rows.map((row) =>
+    row.up_ratio_ma10 == null ? null : Number((row.up_ratio_ma10 * 100).toFixed(2)),
+  );
   const strategyDrawdown = rows.map((row) =>
     row.drawdown == null ? null : Number((row.drawdown * 100).toFixed(2)),
   );
@@ -371,20 +403,21 @@ export function buildRecordsChartOption(
     row.hs300_drawdown == null ? null : Number((row.hs300_drawdown * 100).toFixed(2)),
   );
 
-  const areaByRegime: Record<MacroRegime, AreaRange[]> = {
+  const areaByRegime: Record<RecordsRegime, AreaRange[]> = {
     danger: [],
+    panic: [],
     sentiment: [],
     recovery: [],
     normal: [],
   };
-  for (const key of MACRO_REGIME_ORDER) {
+  for (const key of RECORDS_REGIME_ORDER) {
     areaByRegime[key] = rangesFromFlags(
       dates,
       regimes.map((regime) => regime === key),
-      MACRO_REGIMES[key].bg,
+      RECORDS_REGIMES[key].bg,
     );
   }
-  const backgroundAreas = MACRO_REGIME_ORDER.flatMap((key) => areaByRegime[key]);
+  const backgroundAreas = RECORDS_REGIME_ORDER.flatMap((key) => areaByRegime[key]);
 
   const dangerAreas = dangerEpisodes.map((episode) => {
     const areaEnd = dates[Math.min(episode.endIndex + 1, dates.length - 1)] ?? episode.endDate;
@@ -488,7 +521,7 @@ export function buildRecordsChartOption(
       itemWidth: isMobile ? 8 : 10,
       itemHeight: isMobile ? 7 : 8,
       textStyle: { fontSize: isMobile ? 9 : 10, color: '#8c8c8c' },
-      data: ['全天候策略', '沪深300', 'MA250偏离', 'breadth60'],
+      data: ['全天候策略', '沪深300', 'MA250偏离', 'breadth60', '10日均上涨'],
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
     grid: [
@@ -540,7 +573,7 @@ export function buildRecordsChartOption(
         position: 'right',
         axisLabel: {
           fontSize: axisFont,
-          color: BREADTH_COLOR,
+          color: '#8c8c8c',
           formatter: (value: number) => (value < 0 || value > 100 ? '' : `${value}%`),
         },
         splitLine: { show: false },
@@ -616,6 +649,30 @@ export function buildRecordsChartOption(
           },
           lineStyle: { color: BREADTH_COLOR, type: 'dashed', width: 1 },
           data: [{ yAxis: thresholdPct }],
+        },
+      },
+      {
+        name: '10日均上涨',
+        type: 'line',
+        xAxisIndex: 0,
+        yAxisIndex: 1,
+        showSymbol: false,
+        connectNulls: false,
+        data: upRatioMa10,
+        lineStyle: { width: 1.5, color: UP_RATIO_COLOR },
+        itemStyle: { color: UP_RATIO_COLOR },
+        z: 3,
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          label: {
+            position: 'start',
+            formatter: '35%',
+            color: UP_RATIO_COLOR,
+            fontSize: 10,
+          },
+          lineStyle: { color: UP_RATIO_COLOR, type: 'dashed', width: 1, opacity: 0.7 },
+          data: [{ yAxis: 35 }],
         },
       },
       {

@@ -17,14 +17,14 @@ const READING: Record<MacroRegime, string> = {
   normal: '趋势健康，赚钱效应广泛。市场处在正常的风险偏好区间。',
   sentiment: '指数由权重股支撑，但多数 ETF 已经跌破自己的季度均线；内部结构先走弱。',
   recovery: '指数仍在年线下方，但越来越多 ETF 回到 MA60 上方；内部先修复。',
-  danger: '趋势走弱，且赚钱效应广泛不足；这是唯一触发防御的象限。',
+  danger: '趋势走弱，且赚钱效应广泛不足；这是熊市判定的基础象限，不是所有 danger 日都立即防御。',
 };
 
 const ACTION: Record<MacroRegime, string> = {
   normal: '执行进攻策略。',
   sentiment: '按非熊市处理，进攻或持有；但广度没有确认，需要警惕风险扩散。',
   recovery: '按非熊市处理；防御状态要等到固定节点才退出。',
-  danger: '进入或保持防御策略。',
+  danger: '先看短期是否极端恐慌出清：进入防御需 10 日均上涨 ETF 占比 > 35%；已在防御中则需 ≤ 30% 或危险解除才退出。',
 };
 
 const BREADTH_READING = [
@@ -141,10 +141,55 @@ export default function MacroQuadrant() {
         </Paragraph>
       </Section>
 
-      <Section title="4. 四象限怎么用于策略">
+      <Section title="4. 熊市定义与四象限的执行">
+        <Card
+          size="small"
+          style={{
+            marginBottom: 14,
+            borderColor: 'var(--pentad-danger-border)',
+            background: 'var(--pentad-danger-bg)',
+          }}
+        >
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <Space wrap size={8}>
+              <Tag color="red">熊市定义</Tag>
+              <Text strong>危险象限 + 短期未极端恐慌出清</Text>
+            </Space>
+            <Row gutter={[12, 8]}>
+              <Col xs={24} md={11}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  基础条件 · 危险象限
+                </Text>
+                <div>
+                  沪深300 &lt; MA250 且 breadth60 &lt; 30%
+                </div>
+              </Col>
+              <Col xs={24} md={13}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  短期过滤 · 10 日均上涨 ETF 占比
+                </Text>
+                <div>
+                  <Tag color="red">进入防御</Tag>占比 &gt; 35%
+                </div>
+                <div>
+                  <Tag color="orange">已在防御</Tag>占比 &gt; 30% 继续防御；≤ 30% 或危险解除，才在固定节点退出
+                </div>
+              </Col>
+            </Row>
+            <Text strong>
+              熊市 = danger 象限 且 10 日均上涨 ETF 占比 &gt; 35%（新进防御时）
+            </Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              10 日均上涨 ETF 占比常态约 50%；35% 是新开防御的恐慌出清线，30% 是防御中的退出线。
+            </Text>
+          </Space>
+        </Card>
         <Paragraph>
-          执行口径只把<Text strong>危险</Text>象限当作熊市：沪深300 在 MA250 下方，且 breadth60 低于
-          30%，风险条件成立，进入或保持防御。其余三个象限按非熊市处理，执行进攻或在途持有。
+          执行口径以<Text strong>危险</Text>象限作为熊市的基础：沪深300 在 MA250 下方，且 breadth60 低于
+          30%，风险条件成立。在此基础上增加短期恐慌出清过滤与滞回：从进攻/现金进入防御时，要求
+          10 日均上涨 ETF 占比高于 35%，避免在恐慌底部新开防御；已在防御中时，使用更严格的 30% 退出线，
+          只有该占比降到 30% 及以下（更深恐慌）或危险解除，才允许在固定节点退出防御，
+          避免 35% 边界附近来回切换。其余状态按非熊市处理。
         </Paragraph>
         <Paragraph>
           四象限是状态地图，不是每日交易信号。策略不会因为今天从“危险”变成“尝试复苏”就立刻清仓或满仓，
@@ -152,8 +197,8 @@ export default function MacroQuadrant() {
           避免单日反弹造成来回切换。
         </Paragraph>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          所以在执行口径里：牛市 = 非危险象限，熊市 = 危险象限。四象限的价值在于解释“为什么市场看起来矛盾”，
-          而不是制造更多买卖点。
+          所以在执行口径里：危险象限且 10 日均上涨 ETF 占比 &gt; 35% 才会触发防御；已在防御中时，
+          只有占比 ≤ 30% 或危险解除才退出。四象限的价值在于解释“为什么市场看起来矛盾”，而不是制造更多买卖点。
         </Paragraph>
       </Section>
 
@@ -163,6 +208,7 @@ export default function MacroQuadrant() {
           <Text>· 两个指标都有滞后性；它们用于确认风险，不用于预测拐点。</Text>
           <Text>· 30% 是策略参数，不是自然规律；改阈值必须重新回测。</Text>
           <Text>· 低 breadth 可以持续很久；它不是“跌多了就该买”的信号。</Text>
+          <Text>· 10 日均上涨 ETF 占比的常态约 50%；35% 是新开防御的恐慌出清线，30% 是防御退出线，都不是“上涨较多”。</Text>
           <Text>· 防御触发后仍可能亏损；年线下方也可能出现快速反弹，防御会踏空一部分。</Text>
         </Space>
       </Section>

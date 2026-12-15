@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Empty, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { Alert, Card, Col, Empty, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import type { EChartsOption } from 'echarts';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
@@ -41,8 +41,8 @@ export default function MacroSnapshotCard({
     return {
       animation: false,
       tooltip: { trigger: 'axis', confine: true },
-      legend: { top: 0, data: ['breadth60', '沪深300'] },
-      grid: { left: 56, right: 64, top: 32, bottom: 36 },
+      legend: { top: 0, data: ['breadth60', '10日均上涨', '沪深300'], itemGap: 10 },
+      grid: { left: 48, right: 64, top: 36, bottom: 36 },
       xAxis: {
         type: 'category',
         data: points.map((point) => point.time),
@@ -51,7 +51,9 @@ export default function MacroSnapshotCard({
       yAxis: [
         {
           type: 'value',
-          name: 'breadth60',
+          min: 0,
+          max: 100,
+          interval: 20,
           axisLabel: { formatter: '{value}%', fontSize: 10 },
           splitLine: { lineStyle: { color: '#f0f0f0' } },
         },
@@ -72,23 +74,45 @@ export default function MacroSnapshotCard({
           data: points.map((point) =>
             point.breadth60 == null ? null : Number((point.breadth60 * 100).toFixed(2)),
           ),
-          lineStyle: { width: 1.4, color: '#fa8c16' },
-          areaStyle: { color: 'rgba(250,140,22,0.08)' },
+          lineStyle: { width: 1.4, color: '#13c2c2' },
+          itemStyle: { color: '#13c2c2' },
           markLine:
             thresholdPct == null
               ? undefined
               : {
                   silent: true,
                   symbol: 'none',
-                  lineStyle: { color: '#cf1322', type: 'dashed', width: 1 },
+                  lineStyle: { color: '#13c2c2', type: 'dashed', width: 1 },
                   label: {
                     formatter: `阈值 ${thresholdPct.toFixed(0)}%`,
                     position: 'insideEndTop',
-                    color: '#cf1322',
+                    color: '#13c2c2',
                     fontSize: 10,
                   },
                   data: [{ yAxis: thresholdPct }],
                 },
+        },
+        {
+          name: '10日均上涨',
+          type: 'line',
+          showSymbol: false,
+          data: points.map((point) =>
+            point.up_ratio_ma10 == null ? null : Number((point.up_ratio_ma10 * 100).toFixed(2)),
+          ),
+          lineStyle: { width: 1.4, color: '#1677ff' },
+          itemStyle: { color: '#1677ff' },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: '#1677ff', type: 'dashed', width: 1, opacity: 0.7 },
+            label: {
+              formatter: '35%',
+              position: 'insideStartTop',
+              color: '#1677ff',
+              fontSize: 10,
+            },
+            data: [{ yAxis: 35 }],
+          },
         },
         {
           name: '沪深300',
@@ -96,7 +120,8 @@ export default function MacroSnapshotCard({
           yAxisIndex: 1,
           showSymbol: false,
           data: points.map((point) => point.hs300_price),
-          lineStyle: { width: 1.4, color: '#1677ff' },
+          lineStyle: { width: 1.4, color: '#722ed1' },
+          itemStyle: { color: '#722ed1' },
         },
       ],
     };
@@ -140,7 +165,7 @@ export default function MacroSnapshotCard({
       ) : (
         <>
           <Row gutter={[16, 16]}>
-            <Col xs={12} md={5}>
+            <Col xs={12} md={4}>
               <Statistic
                 title="沪深300"
                 value={market.hs300?.price ?? undefined}
@@ -154,14 +179,31 @@ export default function MacroSnapshotCard({
                 }
               />
             </Col>
-            <Col xs={12} md={5}>
+            <Col xs={12} md={4}>
               <Statistic
                 title="breadth60"
                 value={market.breadth60 == null ? '—' : fmtPct(market.breadth60)}
                 valueStyle={breadthRisk ? { color: 'var(--pentad-amber)' } : undefined}
               />
             </Col>
-            <Col xs={24} sm={12} md={5}>
+            <Col xs={12} md={4}>
+              <Statistic
+                title={
+                  <Tooltip title="当日上涨 ETF 占比的 10 日均值；常态约 50%。高于 35% 才新开防御，已在防御中需 ≤ 30% 或危险解除才退出。">
+                    <span>10日均上涨ETF</span>
+                  </Tooltip>
+                }
+                value={market.up_ratio_ma10 == null ? '—' : fmtPct(market.up_ratio_ma10)}
+              />
+            </Col>
+            <Col xs={12} md={4}>
+              <Statistic
+                title="中位涨跌"
+                value={market.median_pct == null ? '—' : fmtSignedPct(market.median_pct)}
+                valueStyle={{ color: returnColor(market.median_pct) }}
+              />
+            </Col>
+            <Col xs={12} md={4}>
               <Statistic
                 title="涨 / 跌 / 平"
                 value={`${market.up} / ${market.down} / ${market.flat}`}
@@ -176,20 +218,14 @@ export default function MacroSnapshotCard({
                 )}
               />
             </Col>
-            <Col xs={12} md={5}>
-              <Statistic
-                title="中位涨跌"
-                value={market.median_pct == null ? '—' : fmtSignedPct(market.median_pct)}
-                valueStyle={{ color: returnColor(market.median_pct) }}
-              />
-            </Col>
             <Col xs={12} md={4}>
               <Statistic title="有效样本" value={`${market.valid} / ${market.valid + market.missing}`} />
             </Col>
           </Row>
           <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0', fontSize: 12 }}>
             breadth60 = 权益 ETF 中收盘价高于 MA59 的占比
-            {market.threshold == null ? '' : `，当前阈值 ${fmtPct(market.threshold)}`}。
+            {market.threshold == null ? '' : `，当前阈值 ${fmtPct(market.threshold)}`}；
+            10日均上涨ETF占比为当日上涨 ETF 占比的 10 日均值，常态约 50%。
           </Typography.Paragraph>
           <div style={{ marginTop: 8 }}>
             {chartOption ? (

@@ -33,6 +33,7 @@ class MacroDay:
     risk_condition: bool
     breadth60: float | None = None
     breadth_threshold: float | None = None
+    up_ratio_ma10: float | None = None
     hs300_close: float | None = None
     hs300_ma250: float | None = None
     hs300_below_ma250: bool | None = None

@@ -7,6 +7,7 @@ import sqlite3
 import zlib
 from typing import Any
 
+from app.core.contracts import UP_RATIO_MA_MIN_PERIODS, UP_RATIO_MA_WINDOW
 from app.finance.allweather.data.store import latest_fact_date
 from app.finance.allweather.engine.models import (
     AttackDay,
@@ -48,6 +49,38 @@ class FactsRepository:
             str(row["signal_date"])[:10]: dict(row)
             for row in conn.execute("SELECT * FROM fact_macro_daily ORDER BY signal_date")
         }
+        self._macro_dates = sorted(self.macro_rows)
+        self.up_ratio_ma10_by_date = self._build_up_ratio_ma10()
+
+    @staticmethod
+    def _average_up_ratio(window: list[Any]) -> float | None:
+        values = [float(value) for value in window if value is not None]
+        if len(values) < UP_RATIO_MA_MIN_PERIODS:
+            return None
+        return round(sum(values) / len(values), 6)
+
+    def _build_up_ratio_ma10(self) -> dict[str, float | None]:
+        """按交易日滚动 10 期 ret1_up_ratio，保留与原回测一致的 min_periods=5。"""
+        result: dict[str, float | None] = {}
+        window: list[Any] = []
+        for day in self._macro_dates:
+            window.append(self.macro_rows[day].get("ret1_up_ratio"))
+            if len(window) > UP_RATIO_MA_WINDOW:
+                window.pop(0)
+            result[day] = self._average_up_ratio(window)
+        return result
+
+    def up_ratio_ma10(self, day: str) -> float | None:
+        return self.up_ratio_ma10_by_date.get(day)
+
+    def projected_up_ratio_ma10(self, day: str, current_ratio: float | None) -> float | None:
+        """用 day 之前最后 9 条日度事实 + day 的盘中上涨占比估算当日 10 日均值。"""
+        if current_ratio is None:
+            return None
+        prior = [item for item in self._macro_dates if item < day][-(UP_RATIO_MA_WINDOW - 1) :]
+        window = [self.macro_rows[item].get("ret1_up_ratio") for item in prior]
+        window.append(float(current_ratio))
+        return self._average_up_ratio(window)
 
     # ------------------------------------------------------------------ range
     def trading_days(self, start: str, end: str) -> list[str]:
@@ -77,6 +110,7 @@ class FactsRepository:
             risk_condition=bool(row["risk_condition"]),
             breadth60=row.get("breadth60"),
             breadth_threshold=row.get("breadth_threshold"),
+            up_ratio_ma10=self.up_ratio_ma10_by_date.get(str(row["signal_date"])[:10]),
             hs300_close=row.get("hs300_close"),
             hs300_ma250=row.get("hs300_ma250"),
             hs300_below_ma250=_bool(row.get("hs300_below_ma250")),

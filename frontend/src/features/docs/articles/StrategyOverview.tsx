@@ -13,7 +13,7 @@ type CompareRow = {
 
 const COMPARE: CompareRow[] = [
   { key: 'goal', item: '投资目标', attack: '捕捉超额收益', defense: '尽全力保护本金' },
-  { key: 'when', item: '使用时机', attack: '非危险象限（牛/过渡）', defense: '危险象限（熊市）' },
+  { key: 'when', item: '使用时机', attack: '非熊市（含危险象限恐慌出清）', defense: '熊市（危险象限且未极端恐慌出清）' },
   { key: 'universe', item: '候选池', attack: '全市场 A 股权益 ETF', defense: '通过硬底线的抗跌候选' },
   { key: 'select', item: '选股', attack: '6 因子排序，取前 5', defense: '5 因子排序，取前 3 + 相关性去重' },
   { key: 'weight', item: '权重', attack: '等权', defense: '40% 权益逆波动 + 60% 国债' },
@@ -37,7 +37,7 @@ export default function StrategyOverview() {
     <div>
       <ArticleTitle
         title="两套策略：进攻与防御"
-        lead="两套策略不是两个同时运行的产品，而是一套全天候策略的两个风险档位：非熊市用进攻，危险象限用防御。一个负责赚超额，一个负责守本金。"
+        lead="两套策略不是两个同时运行的产品，而是一套全天候策略的两个风险档位：非熊市用进攻，熊市用防御。一个负责赚超额，一个负责守本金。"
       />
 
       <Section title="1. 进攻策略：在非熊市里赚超额">
@@ -56,7 +56,7 @@ export default function StrategyOverview() {
         </Paragraph>
       </Section>
 
-      <Section title="2. 防御策略：在危险象限里守本金">
+      <Section title="2. 防御策略：在熊市里守本金">
         <Paragraph>
           防御策略的目标是<Text strong>尽全力保护本金</Text>。它先要求候选“跌得比宽基少、对宽基不更敏感、
           流动性足够”，再在通过底线的候选里选出抗跌形态最强的 3 只，并控制彼此的相关性。
@@ -73,7 +73,7 @@ export default function StrategyOverview() {
 
       <Section title="3. 两套策略怎么衔接">
         <Paragraph>
-          两套策略由同一个全天候状态机调度：宏观危险时进入或保持防御，非危险时执行进攻或在途持有。
+          两套策略由同一个全天候状态机调度：宏观危险象限且短期未极端恐慌出清时进入防御（已在防御中则需更深恐慌或危险解除才在固定节点退出），其余状态执行进攻或在途持有。
           它们共用同一条 5 个交易日固定节点，防御可以因危险即时进入，但退出要等到下一个固定节点，
           避免单日反弹造成来回切换。
         </Paragraph>

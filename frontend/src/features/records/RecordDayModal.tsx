@@ -9,8 +9,7 @@ import type {
 } from '@/api/types';
 import { useAllWeatherDay } from '@/features/allweather/useAllWeather';
 import { fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
-import { MACRO_REGIMES } from '@/features/macro/regime';
-import { regimeOf } from './recordsChartOption';
+import { RECORDS_REGIMES, chartRegimeOf } from './recordsChartOption';
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
 const REGIME_LABEL: Record<string, string> = { bull: '牛市', bear: '熊市' };
@@ -187,8 +186,8 @@ export default function RecordDayModal({
 }) {
   const detail = useAllWeatherDay(date);
   const state = detail.data?.state;
-  const quadrant = overviewRow ? regimeOf(overviewRow) : null;
-  const quadrantMeta = quadrant ? MACRO_REGIMES[quadrant] : null;
+  const quadrant = overviewRow ? chartRegimeOf(overviewRow) : null;
+  const quadrantMeta = quadrant ? RECORDS_REGIMES[quadrant] : null;
   const attribution = useMemo(
     () => buildAttribution(detail.data?.pnl ?? [], detail.data?.positions ?? []),
     [detail.data?.pnl, detail.data?.positions],
@@ -248,6 +247,7 @@ export default function RecordDayModal({
               {state.positions_count ?? detail.data?.positions.length ?? 0} 只 · 现金 {fmtPct(state.cash_weight, 2)}
             </Descriptions.Item>
             <Descriptions.Item label="广度">{fmtPct(state.breadth60, 2)} / {fmtPct(state.breadth_threshold, 0)}</Descriptions.Item>
+            <Descriptions.Item label="10日均上涨ETF">{fmtPct(state.up_ratio_ma10, 1)}</Descriptions.Item>
             <Descriptions.Item label="沪深300">
               {fmtNum(state.hs300_close, 2)} / MA250 {fmtNum(state.hs300_ma250, 2)}
             </Descriptions.Item>

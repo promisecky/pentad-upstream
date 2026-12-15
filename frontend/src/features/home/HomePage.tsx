@@ -25,10 +25,16 @@ const MACRO_INPUTS = [
     body: '全市场 ETF 中，收盘价在 MA60 上方的比例；低于 30% 说明赚钱效应不足。',
   },
   {
+    key: 'panic',
+    label: '短期过滤',
+    title: '10日均上涨 ETF 占比',
+    body: '常态约 50%；高于 35% 才新开防御，已在防御中则 ≤ 30% 或危险解除才退出。',
+  },
+  {
     key: 'state',
     label: '状态',
     title: '牛市 / 熊市',
-    body: '牛市：趋势未走弱，或广度仍然健康；熊市：趋势走弱，且广度不足。',
+    body: '熊市 = danger 象限 + 10日均上涨 ETF 占比 > 35%；已在防御中按 30% 退出线执行。',
   },
 ];
 
@@ -112,7 +118,7 @@ export default function HomePage() {
       >
         <Row gutter={[24, 16]}>
           {MACRO_INPUTS.map((item) => (
-            <Col xs={24} md={8} key={item.key}>
+            <Col xs={24} sm={12} md={6} key={item.key}>
               <Text type="secondary">{item.label}</Text>
               <Title level={5} style={{ marginTop: 4 }}>
                 {item.title}
@@ -124,7 +130,7 @@ export default function HomePage() {
           ))}
         </Row>
         <Divider style={{ margin: '16px 0' }} />
-        <Text strong>趋势走弱 + 广度不足 → 熊市；否则 → 牛市。</Text>
+        <Text strong>危险象限 + 10日均上涨 ETF 占比 &gt; 35% → 熊市；已在防御中则 ≤ 30% 或危险解除才退出。</Text>
       </Card>
 
       <Card

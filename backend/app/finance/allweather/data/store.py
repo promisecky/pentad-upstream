@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS allweather_state_daily (
     macro_date TEXT,
     breadth60 REAL,
     breadth_threshold REAL,
+    up_ratio_ma10 REAL,
     hs300_close REAL,
     hs300_ma250 REAL,
     hs300_below_ma250 INTEGER,
@@ -96,8 +97,18 @@ CREATE INDEX IF NOT EXISTS idx_allweather_trade_code_date
 """
 
 
+_STATE_MIGRATIONS = {
+    "up_ratio_ma10": "REAL",
+}
+
+
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(allweather_state_daily)")}
+    with conn:
+        for name, ddl in _STATE_MIGRATIONS.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE allweather_state_daily ADD COLUMN {name} {ddl}")
 
 
 def _stamp() -> str:
@@ -139,6 +150,7 @@ def _state_row(result: DayResult) -> dict[str, Any]:
         "macro_date": macro.date if macro is not None else None,
         "breadth60": _round(macro.breadth60 if macro is not None else None),
         "breadth_threshold": _round(macro.breadth_threshold if macro is not None else None),
+        "up_ratio_ma10": _round(macro.up_ratio_ma10 if macro is not None else None),
         "hs300_close": _round(macro.hs300_close if macro is not None else None),
         "hs300_ma250": _round(macro.hs300_ma250 if macro is not None else None),
         "hs300_below_ma250": _bool_int(macro.hs300_below_ma250 if macro is not None else None),
@@ -168,14 +180,14 @@ def save_day(conn: sqlite3.Connection, result: DayResult, rule_version: str) -> 
             " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
             " contribution_sum, cash_weight_start, cash_weight, positions_count, turnover, "
             " segment_start_date, segment_start_nav, segment_return, closed_segment_return, "
-            " macro_date, breadth60, breadth_threshold, hs300_close, hs300_ma250, "
+            " macro_date, breadth60, breadth_threshold, up_ratio_ma10, hs300_close, hs300_ma250, "
             " hs300_below_ma250, risk_condition, data_status, data_note, rule_version, "
             " qfq_revision, created_at) "
             "VALUES (:date, :state_before, :state, :regime, :is_due, :is_rebalance, :reason, "
             " :last_rebalance_date, :days_since_rebalance, :nav_start, :nav, :day_return, "
             " :contribution_sum, :cash_weight_start, :cash_weight, :positions_count, :turnover, "
             " :segment_start_date, :segment_start_nav, :segment_return, :closed_segment_return, "
-            " :macro_date, :breadth60, :breadth_threshold, :hs300_close, :hs300_ma250, "
+            " :macro_date, :breadth60, :breadth_threshold, :up_ratio_ma10, :hs300_close, :hs300_ma250, "
             " :hs300_below_ma250, :risk_condition, :data_status, :data_note, :rule_version, "
             " :qfq_revision, :created_at)",
             state,

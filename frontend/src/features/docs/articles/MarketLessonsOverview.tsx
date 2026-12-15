@@ -85,7 +85,7 @@ export default function MarketLessonsOverview() {
           </Col>
           <Col xs={24} md={8}>
             <Card size="small" title="术 · 怎么做" style={{ height: '100%' }}>
-              <Text>宏观四象限判断牛熊；牛市进攻、熊市防御；固定节点与风险条件执行。</Text>
+              <Text>宏观四象限叠加恐慌出清过滤判断牛熊；牛市进攻、熊市防御；固定节点与风险条件执行。</Text>
             </Card>
           </Col>
           <Col xs={24} md={8}>

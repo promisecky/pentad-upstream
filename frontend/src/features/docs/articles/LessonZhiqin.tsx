@@ -59,7 +59,7 @@ export default function LessonZhiqin() {
 
       <Section title="4. 反复调整，不是反复交易">
         <Space direction="vertical" size={6}>
-          <Text>· 调整策略：非危险象限用进攻，危险象限用防御。</Text>
+          <Text>· 调整策略：非熊市用进攻，熊市用防御。</Text>
           <Text>· 调整预期：牛市目标超额收益，熊市目标回撤可控；不要用同一个收益目标要求所有季节。</Text>
           <Text>· 调整投资目标：从“今年赚多少”换成“这个回撤我能不能承受、还能不能留在场上”。</Text>
           <Text>· 按固定节点复核，不在盘中情绪化操作；防御可以即时进入，退出等节点确认。</Text>

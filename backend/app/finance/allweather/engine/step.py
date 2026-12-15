@@ -192,7 +192,7 @@ def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
     nav = round(nav_start * (1.0 + marked.day_return), 8)
     day_return = round(nav / nav_start - 1.0, 8) if nav_start else 0.0
     contribution_sum = round(sum(row.contribution for row in marked.pnl), 8)
-    regime = classify_regime(facts.macro)
+    regime = classify_regime(facts.macro, prev_state.state)
     days_since = trading_days_between(facts.calendar, prev_state.last_rebalance_date, facts.date)
     is_due = is_rebalance_node(facts.calendar, facts.date)
     decision = decide_day(prev_state, regime, is_due)

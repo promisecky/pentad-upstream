@@ -30,6 +30,7 @@ export interface RecordsOverviewRow {
   macro_date: string | null;
   breadth60: number | null;
   breadth_threshold: number | null;
+  up_ratio_ma10: number | null;
   hs300_close: number | null;
   hs300_ma250: number | null;
   hs300_below_ma250: boolean | null;

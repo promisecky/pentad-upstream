@@ -6,6 +6,7 @@ export interface TodayMarketPoint {
   ts: string;
   time: string;
   breadth60: number | null;
+  up_ratio_ma10: number | null;
   above: number;
   below: number;
   valid: number;
@@ -23,6 +24,7 @@ export interface TodayMarket {
   quote_as_of: string | null;
   live: boolean;
   breadth60: number | null;
+  up_ratio_ma10: number | null;
   above: number;
   below: number;
   valid: number;

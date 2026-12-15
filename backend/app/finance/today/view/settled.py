@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from app.finance.api import get_ranking_api
+from app.finance.macro.indicator import average_up_ratios, point_up_ratio, prior_up_ratios, up_ratio_ma10_for_day
 
 
 def latest_ranking_day(conn: sqlite3.Connection) -> str | None:
@@ -35,6 +36,7 @@ def empty_market(day: str) -> dict[str, Any]:
         "quote_as_of": None,
         "live": False,
         "breadth60": None,
+        "up_ratio_ma10": None,
         "above": 0,
         "below": 0,
         "valid": 0,
@@ -218,25 +220,30 @@ def _breadth_counts(conn: sqlite3.Connection, day: str) -> tuple[int, int, int]:
 
 
 def _points(conn: sqlite3.Connection, day: str) -> list[dict[str, Any]]:
-    return [
-        {
-            "ts": str(row["ts"]),
-            "time": str(row["ts"])[11:16],
-            "breadth60": row["breadth60"],
-            "above": int(row["above"]),
-            "below": int(row["below"]),
-            "valid": int(row["valid"]),
-            "up": int(row["up"] or 0),
-            "down": int(row["down"] or 0),
-            "flat": int(row["flat"] or 0),
-            "median_pct": row["median_pct"],
-            "hs300_price": row["hs300_price"],
-            "hs300_pct": row["hs300_pct"],
-        }
-        for row in conn.execute(
-            "SELECT * FROM fact_macro_intraday WHERE trade_date=? ORDER BY ts", (day,)
+    prior = prior_up_ratios(conn, day)
+    out: list[dict[str, Any]] = []
+    for row in conn.execute(
+        "SELECT * FROM fact_macro_intraday WHERE trade_date=? ORDER BY ts", (day,)
+    ):
+        current = point_up_ratio(row["up"], row["down"], row["flat"])
+        out.append(
+            {
+                "ts": str(row["ts"]),
+                "time": str(row["ts"])[11:16],
+                "breadth60": row["breadth60"],
+                "up_ratio_ma10": average_up_ratios([*prior, current]),
+                "above": int(row["above"]),
+                "below": int(row["below"]),
+                "valid": int(row["valid"]),
+                "up": int(row["up"] or 0),
+                "down": int(row["down"] or 0),
+                "flat": int(row["flat"] or 0),
+                "median_pct": row["median_pct"],
+                "hs300_price": row["hs300_price"],
+                "hs300_pct": row["hs300_pct"],
+            }
         )
-    ]
+    return out
 
 
 def _hs300_pct(conn: sqlite3.Connection, day: str) -> float | None:
@@ -263,6 +270,7 @@ def market(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
         "quote_as_of": str(row["generated_at"] or day),
         "live": False,
         "breadth60": row["breadth60"],
+        "up_ratio_ma10": up_ratio_ma10_for_day(conn, day),
         "above": above,
         "below": below,
         "valid": valid,

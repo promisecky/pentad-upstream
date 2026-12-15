@@ -13,7 +13,7 @@
 | 输入 | 内容 | 说明 |
 |---|---|---|
 | `prev_state` | 上一官方交易日的组合状态 | 状态、持仓、现金、NAV、上次调仓日、segment 起始 |
-| `macro` | `risk_condition`、`breadth60`、`hs300_below_ma250` | 只读宏观事实；缺失时引擎保持原状态 |
+| `macro` | `risk_condition`、`breadth60`、`hs300_below_ma250`、`up_ratio_ma10` | 只读宏观事实；`up_ratio_ma10` 为 `fact_macro_daily.ret1_up_ratio` 的 10 日均值；缺失时引擎保持原状态 |
 | `attack ranking` | 进攻排名 `ranks` / `status` | 进攻目标来源 |
 | `defense ranking` | 防御候选 `selected` / `vol` / `status` | 防御目标来源 |
 | `quotes` | 每只 ETF 的收盘价、价格日期、是否 stale | 盯市与调仓价格 |
@@ -58,9 +58,14 @@
 
 | 状态 | 判定 |
 |---|---|
-| `bear` | `macro.risk_condition = true` |
-| `bull` | `macro.risk_condition = false` |
+| `bear` | 危险象限且：进攻/现金转入时 `up_ratio_ma10 > 0.35`；已在防御中时 `up_ratio_ma10 > 0.30`（过滤字段缺失时保持原 `risk_condition` 口径） |
+| `bull` | 非 `bear`；包括危险象限中触发恐慌出清阈值（新开防御 ≤35%，退出防御 ≤30%） |
 | `null` | 宏观数据缺失 |
+
+> 危险象限 = 沪深300 在 MA250 下方且 `breadth60 < 30%`。`ret1_up_ratio` 为当日上涨权益 ETF 占比，
+> `up_ratio_ma10` 为其 10 日均值（常态约 50%）。
+> 进攻转入防御使用 35% 阈值，避免在恐慌底部新开防御；已在防御中使用 30% 滞回阈值，
+> 只有更深恐慌（≤30%）或危险解除才允许在固定节点退出防御，避免 35% 边界附近反复切换。
 
 ### 调仓日
 

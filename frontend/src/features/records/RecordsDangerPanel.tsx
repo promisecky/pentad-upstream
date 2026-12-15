@@ -28,7 +28,7 @@ export default function RecordsDangerPanel({ episodes }: { episodes: DangerEpiso
     <div className="records-danger-panel">
       <div className="records-danger-panel__head">
         <Typography.Text strong style={{ fontSize: 12 }}>
-          危险区间
+          熊市区间
         </Typography.Text>
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
           共 {episodes.length} 次 · 跌幅为区间内沪深300最大回撤

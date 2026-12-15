@@ -87,6 +87,7 @@ def _macro_for_snapshot(
     conn: sqlite3.Connection,
     day: str,
     market: dict[str, Any] | None,
+    repository: FactsRepository,
 ) -> tuple[MacroDay | None, str]:
     exact = conn.execute(
         "SELECT * FROM fact_macro_daily WHERE signal_date=?", (day,)
@@ -98,6 +99,7 @@ def _macro_for_snapshot(
                 risk_condition=bool(exact["risk_condition"]),
                 breadth60=exact["breadth60"],
                 breadth_threshold=exact["breadth_threshold"],
+                up_ratio_ma10=repository.up_ratio_ma10(day),
                 hs300_close=exact["hs300_close"],
                 hs300_ma250=exact["hs300_ma250"],
                 hs300_below_ma250=bool(exact["hs300_below_ma250"]),
@@ -116,12 +118,27 @@ def _macro_for_snapshot(
     threshold = (latest["breadth_threshold"] if latest else None) or 0.30
     if same_day and breadth is not None and hs300 is not None and ma250 is not None:
         below = float(hs300) < float(ma250)
+        current_ratio: float | None = None
+        up = current.get("up")
+        down = current.get("down")
+        flat = current.get("flat")
+        if all(isinstance(value, (int, float)) for value in (up, down, flat)):
+            total = float(up) + float(down) + float(flat)
+            if total > 0:
+                current_ratio = round(float(up) / total, 6)
+        if current_ratio is not None:
+            up_ratio_ma10 = repository.projected_up_ratio_ma10(day, current_ratio)
+        elif latest is not None:
+            up_ratio_ma10 = repository.up_ratio_ma10(str(latest["signal_date"])[:10])
+        else:
+            up_ratio_ma10 = None
         return (
             MacroDay(
                 date=day,
                 risk_condition=bool(float(breadth) < float(threshold) and below),
                 breadth60=float(breadth),
                 breadth_threshold=float(threshold),
+                up_ratio_ma10=up_ratio_ma10,
                 hs300_close=float(hs300),
                 hs300_ma250=float(ma250),
                 hs300_below_ma250=below,
@@ -129,12 +146,14 @@ def _macro_for_snapshot(
             "intraday_projected",
         )
     if latest is not None:
+        latest_day = str(latest["signal_date"])[:10]
         return (
             MacroDay(
-                date=str(latest["signal_date"])[:10],
+                date=latest_day,
                 risk_condition=bool(latest["risk_condition"]),
                 breadth60=latest["breadth60"],
                 breadth_threshold=latest["breadth_threshold"],
+                up_ratio_ma10=repository.up_ratio_ma10(latest_day),
                 hs300_close=latest["hs300_close"],
                 hs300_ma250=latest["hs300_ma250"],
                 hs300_below_ma250=bool(latest["hs300_below_ma250"]),
@@ -329,7 +348,7 @@ def build_today_preview(
             state_date=state.date,
         )
 
-    macro, macro_source = _macro_for_snapshot(conn, day, market)
+    macro, macro_source = _macro_for_snapshot(conn, day, market, repository)
     attack, attack_date = _attack_day(day, attack_payload)
     defense, defense_date = _defense_day(day, defense_payload)
     quotes = _quotes(

@@ -518,6 +518,12 @@ function AllWeatherDetail({ date, onBack }: { date: string; onBack: () => void }
           <Descriptions.Item label="风险条件">
             {state.risk_condition == null ? '—' : state.risk_condition ? <Tag color="red">成立</Tag> : <Tag color="green">未成立</Tag>}
           </Descriptions.Item>
+          <Descriptions.Item label="10日均上涨ETF">
+            {state.up_ratio_ma10 == null ? '—' : fmtPct(state.up_ratio_ma10)}
+            <Typography.Text type="secondary" style={{ marginLeft: 6 }}>
+              / 恐慌阈值 35%
+            </Typography.Text>
+          </Descriptions.Item>
           <Descriptions.Item label="沪深300">{state.hs300_close == null ? '—' : fmtNum(state.hs300_close, 2)}</Descriptions.Item>
           <Descriptions.Item label="MA250">{state.hs300_ma250 == null ? '—' : fmtNum(state.hs300_ma250, 2)}</Descriptions.Item>
           <Descriptions.Item label="低于 MA250">{state.hs300_below_ma250 ? '是' : '否'}</Descriptions.Item>

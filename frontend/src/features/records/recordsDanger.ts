@@ -1,5 +1,5 @@
 import type { RecordsOverviewRow } from '@/api/types';
-import { regimeOf } from './recordsChartOption';
+import { chartRegimeOf } from './recordsChartOption';
 
 export interface DangerEpisode {
   startDate: string;
@@ -15,7 +15,7 @@ export interface DangerEpisode {
   ongoing: boolean;
 }
 
-/** 找出宏观四象限连续为“危险”的区间，并计算区间内沪深300最大回撤。 */
+/** 找出执行口径下连续为熊市的区间，并计算区间内沪深300最大回撤。 */
 export function findDangerEpisodes(rows: RecordsOverviewRow[]): DangerEpisode[] {
   const out: DangerEpisode[] = [];
   const push = (startIndex: number, endIndex: number) => {
@@ -43,7 +43,7 @@ export function findDangerEpisodes(rows: RecordsOverviewRow[]): DangerEpisode[] 
 
   let start: number | null = null;
   for (let index = 0; index < rows.length; index += 1) {
-    const danger = regimeOf(rows[index]) === 'danger';
+    const danger = chartRegimeOf(rows[index]) === 'danger';
     if (danger && start == null) start = index;
     if (!danger && start != null) {
       push(start, index - 1);

@@ -15,6 +15,12 @@ from app.core import clock as data_clock
 from app.core.contracts import BREADTH_THRESHOLD
 from app.finance.api import get_market_api
 from app.finance.data import store as analytics_repo
+from app.finance.macro.indicator import (
+    average_up_ratios,
+    point_up_ratio,
+    prior_up_ratios,
+    projected_up_ratio_ma10,
+)
 
 SAMPLE_INTERVAL_SEC = 15
 _CACHE_SEC = 20
@@ -63,6 +69,7 @@ def _empty_state(today: str, as_of: str | None) -> dict[str, Any]:
         "quote_as_of": None,
         "live": False,
         "breadth60": None,
+        "up_ratio_ma10": None,
         "above": 0,
         "below": 0,
         "valid": 0,
@@ -82,6 +89,7 @@ def _state_from_point(today: str, as_of: str | None, point: dict[str, Any]) -> d
         "quote_as_of": point.get("ts"),
         "live": False,
         "breadth60": point.get("breadth60"),
+        "up_ratio_ma10": point.get("up_ratio_ma10"),
         "above": int(point.get("above") or 0),
         "below": int(point.get("below") or 0),
         "valid": int(point.get("valid") or 0),
@@ -100,13 +108,16 @@ def _state_from_point(today: str, as_of: str | None, point: dict[str, Any]) -> d
 
 def _series(conn: Any, today: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
+    prior = prior_up_ratios(conn, today)
     for row in analytics_repo.list_macro_intraday(conn, today):
         ts = str(row["ts"])
+        current = point_up_ratio(row["up"], row["down"], row["flat"])
         out.append(
             {
                 "ts": ts,
                 "time": ts[11:16] if len(ts) >= 16 else ts,
                 "breadth60": row["breadth60"],
+                "up_ratio_ma10": average_up_ratios([*prior, current]),
                 "above": row["above"],
                 "below": row["below"],
                 "valid": row["valid"],
@@ -212,12 +223,14 @@ def compute(
         quote_as_of = max(str(quote["time"]) for quote in valid_quotes.values())
         hs = valid_quotes.get(_INDEX_CODE)
         breadth = round(above / valid, 6)
+        current_ratio = point_up_ratio(up, down, flat)
         state = {
             "trade_date": today,
             "as_of": as_of,
             "quote_as_of": quote_as_of,
             "live": True,
             "breadth60": breadth,
+            "up_ratio_ma10": projected_up_ratio_ma10(conn, today, current_ratio),
             "above": above,
             "below": below,
             "valid": valid,

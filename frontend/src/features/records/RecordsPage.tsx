@@ -19,11 +19,15 @@ import type { ECharts } from 'echarts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { fmtSignedPct, returnColor } from '@/shared/format';
-import { MACRO_REGIMES, MACRO_REGIME_ORDER } from '@/features/macro/regime';
 import RecordDayModal from './RecordDayModal';
 import RecordsDangerPanel from './RecordsDangerPanel';
 import RecordsSegmentsCard from './RecordsSegmentsCard';
-import { buildRecordsChartOption, recordsChartHeight } from './recordsChartOption';
+import {
+  RECORDS_REGIMES,
+  RECORDS_REGIME_ORDER,
+  buildRecordsChartOption,
+  recordsChartHeight,
+} from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
 import { findDangerEpisodes } from './recordsDanger';
 import { useRecordsOverview } from './useRecords';
@@ -419,12 +423,12 @@ export default function RecordsPage() {
               <Typography.Text type="secondary">
                 {data.start} → {data.end} · {data.count} 个交易日
               </Typography.Text>
-              {MACRO_REGIME_ORDER.map((key) => (
-                <Tag key={key} color={MACRO_REGIMES[key].color} style={{ marginInlineEnd: 0 }}>
-                  {MACRO_REGIMES[key].label}
+              {RECORDS_REGIME_ORDER.map((key) => (
+                <Tag key={key} color={RECORDS_REGIMES[key].color} style={{ marginInlineEnd: 0 }}>
+                  {RECORDS_REGIMES[key].label}
                 </Tag>
               ))}
-              <Typography.Text type="secondary">背景 = 宏观四象限；竖线 = 状态切换</Typography.Text>
+              <Typography.Text type="secondary">背景 = 执行口径（熊市 / 恐慌出清 / 其余宏观象限）；竖线 = 状态切换</Typography.Text>
             </Space>
             {option ? (
               <div ref={chartContainerRef}>
@@ -440,7 +444,7 @@ export default function RecordsPage() {
             )}
             <RecordsDangerPanel episodes={dangerEpisodes} />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              上格：沪深300 / MA250 偏离与 breadth60；中格：全天候与沪深300累计净值（红框 = 危险区间）；下格：回撤。
+              上格：沪深300 / MA250 偏离、breadth60 与 10日均上涨ETF占比（蓝虚线 35% 为恐慌出清线）；中格：全天候与沪深300累计净值（红框 = 熊市区间）；下格：回撤。
               超过 10 个交易日的区间必标时长与沪深300最大回撤，较短区间尽量标注；
               悬停红色区间可看本段熊市时长，全部区间见上方明细。
               悬停查看当日 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
