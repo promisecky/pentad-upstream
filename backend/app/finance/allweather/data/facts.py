@@ -9,6 +9,7 @@ from typing import Any
 
 from app.core.contracts import UP_RATIO_MA_MIN_PERIODS, UP_RATIO_MA_WINDOW
 from app.finance.allweather.data.store import latest_fact_date
+from app.finance.allweather.data.theme_flow import build_theme_risk_multipliers
 from app.finance.allweather.engine.models import (
     AttackDay,
     AttackRank,
@@ -65,6 +66,9 @@ class FactsRepository:
         )
         self.overlay_exposure_by_date = build_exposure_series(
             overlay_dates, self._overlay_vol_dates, self._overlay_vols
+        )
+        self.theme_risk_multiplier_by_date = build_theme_risk_multipliers(
+            self.conn, self.calendar
         )
 
     @staticmethod
@@ -129,6 +133,10 @@ class FactsRepository:
     def overlay_exposure_for_day(self, day: str) -> float:
         """按连续历史预热得到的 day 日开盘适用暴露，用于冷启动初始状态。"""
         return self.overlay_exposure_by_date.get(str(day)[:10], 1.0)
+
+    def theme_risk_multiplier(self, day: str) -> float:
+        """行业/主题 ETF 份额过热乘数（0.5~1），历史不足默认 1.0。"""
+        return self.theme_risk_multiplier_by_date.get(str(day)[:10], 1.0)
 
     # ------------------------------------------------------------------ range
     def trading_days(self, start: str, end: str) -> list[str]:
@@ -344,4 +352,5 @@ class FactsRepository:
             names=self.names,
             qfq_revision=self.qfq_revision,
             overlay_vol20=self.overlay_vol20(day),
+            theme_risk_multiplier=self.theme_risk_multiplier(day),
         )

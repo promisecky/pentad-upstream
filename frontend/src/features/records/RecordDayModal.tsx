@@ -250,6 +250,9 @@ export default function RecordDayModal({
                 </Typography.Text>
               )}
             </Descriptions.Item>
+            <Descriptions.Item label="结构风控乘数">
+              {state.theme_risk_multiplier == null ? '—' : fmtPct(state.theme_risk_multiplier, 2)}
+            </Descriptions.Item>
             <Descriptions.Item label="广度">{fmtPct(state.breadth60, 2)} / {fmtPct(state.breadth_threshold, 0)}</Descriptions.Item>
             <Descriptions.Item label="10日均上涨ETF">{fmtPct(state.up_ratio_ma10, 1)}</Descriptions.Item>
             <Descriptions.Item label="沪深300">

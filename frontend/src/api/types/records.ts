@@ -29,6 +29,7 @@ export interface RecordsOverviewRow {
   overlay_exposure_start: number | null;
   overlay_exposure: number | null;
   overlay_vol20: number | null;
+  theme_risk_multiplier: number | null;
   positions_count: number;
   macro_date: string | null;
   breadth60: number | null;

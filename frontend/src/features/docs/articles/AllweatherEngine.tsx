@@ -209,6 +209,12 @@ export default function AllweatherEngine() {
           它只调整<Text strong>进攻权益的比例</Text>，不改变选出来的 ETF，也不动防御状态。
           风险信号每天计算，但<Text strong>实际只在固定 5 日调仓节点执行</Text>；非节点日不因为 overlay 交易，持仓按原权重自然漂移，不会打乱原来的 5 日节奏。
         </Paragraph>
+        <Paragraph>
+          v5 还增加了一层“资金潮结构刹车”：观察境内行业/主题 ETF 的 20 日规模加权份额增长，
+          当它处于过去 250 个交易日分位的前 20% 时，按分位把进攻目标再降到最低 <Text strong>50%</Text>，
+          并与波动率暴露路径相乘；历史不足时默认不调整。它不预测明天涨跌，而是在资金集中申购、
+          结构性过热时主动收缩进攻敞口。
+        </Paragraph>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
           例子：2024-10-08 是固定调仓节点，当时波动率信号已经升到高位，系统在当天收盘把下一交易日的进攻暴露路径降到 20% 底仓，剩余 80% 留作现金。
           9 月底到 10 月 8 日之间信号路径虽然在变化，但非节点日并不逐日交易。它不是预测暴跌，而是在高波动阶段主动少承担一点风险。
@@ -296,7 +302,7 @@ export default function AllweatherEngine() {
         </Paragraph>
         <Space direction="vertical" size={6}>
           <Text>· 当天市场状态、宏观输入和切换原因；</Text>
-          <Text>· 当前进攻暴露路径信号、沪深300波动率，以及实际持仓和现金比例；</Text>
+          <Text>· 当前进攻暴露路径信号、沪深300波动率、行业/主题份额结构乘数，以及实际持仓和现金比例；</Text>
           <Text>· 收盘持仓、每只 ETF 的权重、涨跌和贡献；</Text>
           <Text>· 当日成交记录，包括因为风控调整仓位产生的交易；</Text>
           <Text>· 本段收益、上段收益、回撤和净值走势。</Text>

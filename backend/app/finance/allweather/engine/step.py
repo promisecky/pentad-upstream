@@ -196,6 +196,12 @@ def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
     contribution_sum = round(sum(row.contribution for row in marked.pnl), 8)
     overlay_exposure_start = prev_state.overlay_exposure
     next_overlay_exposure = step_exposure(overlay_exposure_start, facts.overlay_vol20)
+    theme_risk_multiplier = round(
+        min(1.0, max(0.0, float(facts.theme_risk_multiplier))), 8
+    )
+    effective_attack_exposure = round(
+        min(1.0, max(0.0, next_overlay_exposure * theme_risk_multiplier)), 8
+    )
     regime = classify_regime(facts.macro, prev_state.state)
     days_since = trading_days_between(facts.calendar, prev_state.last_rebalance_date, facts.date)
     is_due = is_rebalance_node(facts.calendar, facts.date)
@@ -212,7 +218,7 @@ def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
 
     if is_rebalance:
         target = build_target(
-            decision.target_state, prev_state, facts, overlay_exposure=next_overlay_exposure
+            decision.target_state, prev_state, facts, overlay_exposure=effective_attack_exposure
         )
         if target.status.startswith("blocked_"):
             is_rebalance = False
@@ -314,4 +320,5 @@ def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
         overlay_exposure_start=overlay_exposure_start,
         overlay_exposure=next_overlay_exposure,
         overlay_vol20=facts.overlay_vol20,
+        theme_risk_multiplier=theme_risk_multiplier,
     )

@@ -32,7 +32,8 @@
 - `nav_start` / `nav` / `day_return` / `contribution_sum`
 - `positions` / `pnl` / `trades`
 - `data_status` / `data_note` / `skipped`
-- `overlay_exposure_start` / `overlay_exposure` / `overlay_vol20`：当日开始/收盘后的暴露路径信号与信号波动率（v4 信号每天更新，但仅在固定 5 日进攻节点执行）
+- `overlay_exposure_start` / `overlay_exposure` / `overlay_vol20`：当日开始/收盘后的波动率暴露路径信号与信号波动率（v4 信号每天更新，但仅在固定 5 日进攻节点执行）
+- `theme_risk_multiplier`：行业/主题 ETF 份额过热结构乘数（0.5–1.0，v5），节点目标再乘以该值
 - `state_after`：给下一交易日用的状态（包含下一日适用的 `overlay_exposure`）
 
 落库时对应四张表：
@@ -236,6 +237,55 @@ next_path_exposure[D] = round(prev_path_exposure
 - 924 后（2024-09-24 至 2026-12-15）：overlay CAGR 69.24%、Sharpe 2.00、最大回撤 -14.88%，基准为 59.66% / 1.64 / -20.59%；
 - 2018 后全区间：overlay CAGR 29.00%、Sharpe 1.30、最大回撤 -20.81%、Calmar 1.39，基准为 28.27% / 1.16 / -21.61% / 1.31；
 - 注意：5 日节点执行是看到 924 后结果、基于资金门槛与换手约束后做的执行频率调整，不是最初 clean-room 的独立样本外验证；任何参数变动仍需升级规则版本并重新回测/重建。
+
+### 行业/主题 ETF 份额过热 overlay（allweather-v5）
+
+> 规则来源：两轮独立 clean-room 验证后冻结的第三轮规则（仅使用 2020-12-31 前数据）；v5 在原波动率暴露路径之外，增加市场级“结构性过热”乘数 `theme_risk_multiplier`（0.5–1.0），两者相乘得到固定 5 日进攻节点的实际目标缩放系数。它只缩放进攻目标权重，不改变选基、宏观状态机或防御规则。
+
+#### 信号定义（严格因果）
+
+- 行业/主题 ETF 池：`etfs.fund_type == '指数型-股票'`，剔除跨境类与宽基/风格类名称（关键词分类，不写死代码列表）；
+- T 日收盘（份额按系统既有口径滞后 1 个交易日）：
+  - `cur = T-1` 日、`base = T-21` 日；
+  - 对两端均有正份额、base 日有正价格的成分 ETF：
+    `w_i = shares_i(base) * price_i(base)`，`g_i = shares_i(cur)/shares_i(base) - 1`；
+    `G_T = sum(w_i * g_i) / sum(w_i)`（有效成分 < 10 时缺失）；
+  - 价格优先 `raw_close`，缺失回退 `close`；
+- 对 `G_T` 取过去 250 个交易日（含当日、需连续 250 个有效观测）的因果分位 `R_T`；历史不足默认 `multiplier = 1.0`；
+- 映射：
+  `R_T <= 0.80` → 1.0；`0.80 < R_T <= 1.0` 线性降至 0.50；
+- 再对 multiplier 取 3 个交易日因果尾随均值，得到 `theme_risk_multiplier`。
+
+#### 执行与权重
+
+- 固定 5 日进攻节点上：
+  `effective_exposure = round(overlay_exposure * theme_risk_multiplier, 8)`，
+  `target_weights[c] = round((1 / 5) * effective_exposure, 8)`，剩余留现金；
+- 非节点日、防御/现金状态：不因该乘数产生交易；防御目标不受影响；
+- `overlay_exposure` 仍然是沪深300波动率路径信号；`theme_risk_multiplier` 单独记录，实际节点缩放为二者乘积。
+
+#### 数据与接口字段
+
+- `allweather_state_daily.theme_risk_multiplier`（REAL，旧库经 `ensure_schema()` 迁移）；
+- 记录页/全天候日详情/今日预估接口返回该字段；`/api/records/overview` 与 `/api/allweather/days` 包含它。
+
+#### 代码位置
+
+| 文件 | 职责 |
+|---|---|
+| `app/finance/allweather/engine/theme_overlay.py` | 纯函数：主题分类、分位、分位映射、平滑 |
+| `app/finance/allweather/data/theme_flow.py` | 从 `etfs/etf_shares/etf_daily` 因果计算乘数序列 |
+| `app/finance/allweather/data/facts.py` | `theme_risk_multiplier(day)` 并装入 `DayFacts` |
+| `app/finance/allweather/engine/step.py` | 节点目标按 `overlay_exposure × theme_risk_multiplier` 缩放并记录 |
+| `app/finance/allweather/data/store.py` | 新列建表/迁移/落库 |
+| `app/finance/allweather/runtime/preview.py` / `official.py` / `app/application/queries/records.py` / `app/api/routers/allweather.py` | 读取与输出字段 |
+
+#### 验证摘要（v5，含 1 日份额滞后）
+
+- 全段 2015-2026：CAGR 25.94%、Sharpe 1.31、最大回撤 -19.43%、Calmar 1.33；v4 为 26.00% / 1.26 / -20.81% / 1.25；
+- 2015-2020：22.12% / 1.32 / -19.43% / 1.14；v4 为 20.68% / 1.20 / -20.81% / 0.99；
+- 924+：66.31% / 2.06 / -12.13% / 5.47；v4 为 69.25% / 2.00 / -14.89% / 4.65；
+- 2021-2024.09：12.13% / 0.73 / -18.98% / 0.64；v4 为 13.29% / 0.76 / -17.99% / 0.74（该段收益/Sharpe 略降，属于保险成本）。
 
 ### 防御目标
 

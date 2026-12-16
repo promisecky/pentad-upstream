@@ -261,6 +261,7 @@ def _blocked_payload(
         "overlay_exposure_start": None,
         "overlay_exposure": None,
         "overlay_vol20": None,
+        "theme_risk_multiplier": None,
         "turnover": 0.0,
         "trade_count": 0,
         "data_note": "",
@@ -374,6 +375,7 @@ def build_today_preview(
         names=repository.names,
         qfq_revision=repository.qfq_revision,
         overlay_vol20=repository.overlay_vol20(day),
+        theme_risk_multiplier=repository.theme_risk_multiplier(day),
     )
     result = step_day(state, facts)
     held_returns = {row.code: row.day_return for row in result.pnl}
@@ -431,6 +433,7 @@ def build_today_preview(
         "overlay_exposure_start": result.overlay_exposure_start,
         "overlay_exposure": result.overlay_exposure,
         "overlay_vol20": result.overlay_vol20,
+        "theme_risk_multiplier": result.theme_risk_multiplier,
         "turnover": result.turnover,
         "last_rebalance_date": result.last_rebalance_date,
         "last_rebalance_date_start": state.last_rebalance_date,

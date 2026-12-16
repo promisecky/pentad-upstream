@@ -104,7 +104,7 @@ def days(
         " s.is_due, s.is_rebalance, s.reason, s.last_rebalance_date, s.days_since_rebalance, "
         " s.nav, s.day_return, s.segment_return, s.closed_segment_return, s.cash_weight, "
         " s.overlay_exposure_start, s.overlay_exposure, s.overlay_vol20, "
-        " s.positions_count, s.data_status, s.data_note, s.created_at, "
+        " s.theme_risk_multiplier, s.positions_count, s.data_status, s.data_note, s.created_at, "
         " (SELECT COUNT(*) FROM allweather_trade_ledger t WHERE t.date=c.date) AS trade_count "
         "FROM trade_calendar c LEFT JOIN allweather_state_daily s ON s.date=c.date "
         "WHERE c.date BETWEEN ? AND ?" + where + " ORDER BY c.date DESC LIMIT ? OFFSET ?",

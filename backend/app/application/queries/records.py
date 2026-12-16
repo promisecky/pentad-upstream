@@ -46,7 +46,7 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
     rows = conn.execute(
         "SELECT date, state, state_before, regime, is_rebalance, reason, nav, day_return, "
         " segment_return, closed_segment_return, cash_weight, overlay_exposure_start, "
-        " overlay_exposure, overlay_vol20, positions_count, macro_date, "
+        " overlay_exposure, overlay_vol20, theme_risk_multiplier, positions_count, macro_date, "
         " breadth60, breadth_threshold, up_ratio_ma10, hs300_close, hs300_ma250, hs300_below_ma250, "
         " risk_condition, data_status, rule_version, qfq_revision "
         f"FROM allweather_state_daily {clause} ORDER BY date",
@@ -93,6 +93,7 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
                 "overlay_exposure_start": row["overlay_exposure_start"],
                 "overlay_exposure": row["overlay_exposure"],
                 "overlay_vol20": row["overlay_vol20"],
+                "theme_risk_multiplier": row["theme_risk_multiplier"],
                 "positions_count": int(row["positions_count"] or 0),
                 "macro_date": str(row["macro_date"])[:10] if row["macro_date"] else None,
                 "breadth60": row["breadth60"],

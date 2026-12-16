@@ -22,6 +22,7 @@ export interface AllWeatherDayRow {
   overlay_exposure_start: number | null;
   overlay_exposure: number | null;
   overlay_vol20: number | null;
+  theme_risk_multiplier: number | null;
   positions_count: number;
   trade_count: number;
   data_status: string | null;
@@ -73,6 +74,7 @@ export interface AllWeatherState {
   overlay_exposure_start: number | null;
   overlay_exposure: number | null;
   overlay_vol20: number | null;
+  theme_risk_multiplier: number | null;
   positions_count: number | null;
   turnover: number | null;
   segment_start_date: string | null;

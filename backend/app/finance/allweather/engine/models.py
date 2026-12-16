@@ -134,6 +134,7 @@ class DayFacts:
     names: Mapping[str, str | None]
     qfq_revision: str | None = None
     overlay_vol20: float | None = None
+    theme_risk_multiplier: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -234,3 +235,4 @@ class DayResult:
     overlay_exposure_start: float = 1.0
     overlay_exposure: float = 1.0
     overlay_vol20: float | None = None
+    theme_risk_multiplier: float = 1.0

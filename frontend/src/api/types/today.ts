@@ -171,6 +171,7 @@ export interface TodayAllweatherPreview {
   overlay_exposure_start?: number | null;
   overlay_exposure?: number | null;
   overlay_vol20?: number | null;
+  theme_risk_multiplier?: number | null;
   turnover?: number | null;
   last_rebalance_date?: string | null;
   last_rebalance_date_start?: string | null;
@@ -217,6 +218,7 @@ export interface TodayOfficial {
   overlay_exposure_start?: number | null;
   overlay_exposure?: number | null;
   overlay_vol20?: number | null;
+  theme_risk_multiplier?: number | null;
   positions_count?: number | null;
   turnover?: number | null;
   data_status?: string | null;

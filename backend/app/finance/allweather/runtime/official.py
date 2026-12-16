@@ -145,6 +145,11 @@ def latest_official(conn: sqlite3.Connection, day: str | None = None) -> dict[st
             state["overlay_exposure"] if "overlay_exposure" in state.keys() else None
         ),
         "overlay_vol20": state["overlay_vol20"] if "overlay_vol20" in state.keys() else None,
+        "theme_risk_multiplier": (
+            state["theme_risk_multiplier"]
+            if "theme_risk_multiplier" in state.keys()
+            else None
+        ),
         "positions_count": state["positions_count"],
         "turnover": state["turnover"],
         "data_status": state["data_status"],
