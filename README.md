@@ -175,7 +175,8 @@ npm run build        # tsc + vite build
 
 重建、每日增量、盘中快照与拼接的完整设计见
 [`docs/data-pipeline.md`](docs/data-pipeline.md)；全天候引擎的决策规则与三种运行模式见
-[`docs/allweather-rules.md`](docs/allweather-rules.md)。
+[`docs/allweather-rules.md`](docs/allweather-rules.md)；宽基 ETF 一级市场库存周期的长周期研究见
+[`docs/broad-etf-inventory-cycle.md`](docs/broad-etf-inventory-cycle.md)。
 
 ## API
 
