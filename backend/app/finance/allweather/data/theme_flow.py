@@ -5,7 +5,7 @@
 未在 `etf_category` 确认的 ETF 不纳入池。
 
 `build_theme_share_growth_series` 返回纯粹的原始事实 G_T（20 日规模加权总份额增长率）；
-分位、阈值映射与平滑属于策略层，位于 `engine/theme_overlay.py`。
+分位、阈值映射与平滑属于策略层，位于 `engine/sizing.py`。
 `build_theme_risk_multipliers` 保留给旧库/盘中兜底使用。
 
 盘中预览会高频构造 FactsRepository，因此结果按数据库文件 + 数据水位 + 分类 revision
@@ -21,11 +21,11 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from app.finance.allweather.engine.theme_overlay import (
+from app.finance.allweather.engine.factors.theme import (
     THEME_LOOKBACK_DAYS,
     THEME_MIN_CONSTITUENTS,
-    theme_risk_multipliers_from_growth,
 )
+from app.finance.allweather.engine.sizing import theme_risk_multipliers_from_growth
 from app.finance.marketdata.repositories.categories import (
     category_revision,
     industry_theme_codes,

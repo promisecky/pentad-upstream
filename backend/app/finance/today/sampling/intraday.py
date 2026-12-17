@@ -14,7 +14,7 @@ from typing import Any
 from app.core import clock as data_clock
 from app.core.contracts import BREADTH_THRESHOLD
 from app.finance.allweather.data.theme_flow import build_theme_share_growth_series
-from app.finance.allweather.engine.overlay import compute_vol20_series
+from app.finance.allweather.engine.factors.volatility import compute_vol20_series
 from app.finance.api import get_market_api
 from app.finance.data import store as analytics_repo
 from app.finance.macro.indicator import (

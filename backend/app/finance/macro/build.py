@@ -12,7 +12,7 @@ import pandas as pd
 
 from app.core.contracts import BREADTH_THRESHOLD, UP_RATIO_MA_WINDOW
 from app.finance.allweather.data.theme_flow import build_theme_share_growth_series
-from app.finance.allweather.engine.overlay import compute_vol20_series
+from app.finance.allweather.engine.factors.volatility import compute_vol20_series
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.data import store as analytics_repo
 from app.finance.macro.indicator import build_up_ratio_ma10_map

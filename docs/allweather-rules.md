@@ -89,25 +89,29 @@
 1. 盯市：上一交易日收盘持仓 × D 收盘价
    → day_return / contribution / drifted weights
 
-2. 判宏观：classify_regime(macro)
+2. 更新仓位缩放信号（每日更新，不产生交易）：
+   - overlay：`next_path = step(prev_state.overlay_exposure, overlay_vol20)`
+   - 主题结构乘数：`theme_risk_multiplier`（策略层由原始份额增长事实计算）
+   - 有效进攻暴露：`effective_attack_exposure = round(next_path * theme_multiplier, 8)`
+
+3. 判宏观：classify_regime(macro)
    → bull / bear / null
 
-3. 决策：今天是否调仓？调到什么状态？
+4. 决策：今天是否调仓？调到什么状态？
    → Decision(target_state, is_rebalance, reason)
 
-4. 更新 overlay 信号路径并构建目标：
-   - overlay：`next_path = step(prev_state.overlay_exposure, overlay_vol20)`（每日更新，节点外不交易）
-   - 进攻（仅固定节点）：top5 + top15 缓冲，等权 × `next_path`，剩余为现金
+5. 按需构建目标（仅调仓日）：
+   - 进攻（仅固定节点）：top5 + top15 缓冲，等权 × `effective_attack_exposure`，剩余为现金
    - 防御：selected top3 + 国债，40/60 逆波动率（不受 overlay 缩放）
    - 数据不足 → blocked_*
 
-5. 执行：在 D 收盘调仓
+6. 执行：在 D 收盘调仓
    - 先卖后买
    - 新增买入必须有 D 的真实价格；卖出可用最近收盘
 
-6. 计算 NAV / 现金 / segment 收益
+7. 计算 NAV / 现金 / segment 收益
 
-7. 产出 DayResult
+8. 产出 DayResult
    - 重建/收盘确认：落库
    - 盘中预估：只返回 JSON
 ```
@@ -118,6 +122,39 @@
 - 再在 D 收盘按目标权重生成买卖
 - D 收盘后的持仓 = 目标持仓
 - 不使用 D 之后的数据
+
+### 引擎代码结构
+
+引擎位于 `app/finance/allweather/engine/`，纯函数、不读数据库；`step.py` 只做顺序编排：
+
+```text
+engine/
+  models/
+    facts.py        # Quote / MacroDay / AttackDay / DefenseDay / DayFacts 输入事实
+    state.py        # Holding / EngineState / initial_state / 状态常量
+    result.py       # Decision / Target / Trade / PnlRow / DayResult 输出对象
+  calendar.py       # CORE_ANCHOR 固定五日网格、交易日计数
+  regime.py         # 宏观事实 → bull / bear / null
+  factors/
+    volatility.py   # 原始因子：hs300 20 日已实现年化波动率
+    theme.py        # 原始因子数学：分位、分位映射、尾随平滑
+  sizing.py         # 策略层参数：波动率暴露路径、主题风险乘数、有效进攻暴露
+  decision.py       # 状态机与节点决策表（是否调仓、目标状态、reason）
+  targets/
+    attack.py       # 进攻 top5 + top15 缓冲、等权、按暴露缩放
+    defense.py      # 防御 selected top3 + 国债 40/60
+    builder.py      # 按目标状态分发目标构建与可执行性校验
+  execution/
+    valuation.py    # 盯市、持仓自然漂移
+    trades.py       # 可执行目标过滤、先卖后买交易清单
+    rebalance.py    # 收盘换仓与权重/现金 8 位小数归一化
+  accounting.py     # segment 收益与 data_note 拼接
+  step.py           # 唯一入口 step_day：主方法只编排子方法，子方法按流程顺序定义
+```
+
+`step.py` 的主方法 `step_day` 只依次调用子方法：`_mark_day`（盯市）→ `_update_signals`（仓位缩放信号）→ `_classify_market`（判牛熊）→ `_decide_today`（节点与状态机决策）→ `_plan_target`（构建目标）→ `_execute_rebalance` / `_drift_holdings`（调仓或漂移）→ `_build_state_after` / `_build_day_result`（状态与结果）；打开主方法即可看到全天流程，点进对应子方法即可看该阶段细节。
+
+旧模块路径 `overlay.py`、`theme_overlay.py`、`ledger.py`、`attack.py`、`defense.py` 保留为兼容导出层，规则实现均在上述新模块中。
 
 ---
 
@@ -221,13 +258,15 @@ next_path_exposure[D] = round(prev_path_exposure
 
 | 文件 | 职责 |
 |---|---|
-| `app/finance/allweather/engine/overlay.py` | 纯函数：波动率序列、目标暴露、步长、冷启动暴露路径 |
-| `app/finance/allweather/engine/step.py` | 每日路径更新；固定节点目标按路径缩放；非节点不产生 overlay 交易 |
-| `app/finance/allweather/engine/attack.py` | 等权权重与按暴露缩放 |
+| `app/finance/allweather/engine/factors/volatility.py` | 原始波动率因子：20 日已实现年化波动率序列与因果取值 |
+| `app/finance/allweather/engine/sizing.py` | 策略层纯函数：目标暴露、步长、冷启动暴露路径、主题乘数与有效暴露 |
+| `app/finance/allweather/engine/decision.py` | 状态机与固定节点决策表 |
+| `app/finance/allweather/engine/step.py` | 每日编排：路径更新；固定节点目标按路径缩放；非节点不产生 overlay 交易 |
+| `app/finance/allweather/engine/targets/attack.py` | 等权权重与按暴露缩放 |
 | `app/finance/allweather/data/facts.py` | 读取沪深300收盘价、计算 `vol20` 与冷启动路径 |
 | `app/finance/allweather/data/store.py` | 新字段建表/迁移/落库/断点读取 |
 | `app/finance/allweather/runtime/pipeline.py` | 冷启动初始化 overlay 路径 |
-| `app/finance/allweather/runtime/preview.py` | 盘中预估沿用最近已结算波动率并输出字段 |
+| `app/finance/allweather/runtime/preview.py` | 盘中预估薄编排：`preview_facts.py` 组装 `DayFacts` → `step_day` → `preview_payload.py` 输出 payload；沿用最近已结算波动率并输出字段 |
 | `app/finance/allweather/runtime/official.py` | 最近正式记录输出字段 |
 | `app/application/queries/records.py` | 记录页读模型输出字段 |
 
@@ -269,7 +308,7 @@ next_path_exposure[D] = round(prev_path_exposure
 - 宏观事实表只保存**原始事实**（旧库经 `ensure_schema()` 迁移）：
   - `fact_macro_daily.hs300_vol20`：沪深300 20 日已实现年化波动率（信号日收盘口径）；
   - `fact_macro_daily.theme_share_growth20`：行业/主题 ETF 20 日规模加权总份额增长率 `G_T`（严格因果，T-1 与 T-21 份额；有效成分不足 10 只时为 NULL）；
-- 策略层参数与变换（`app/finance/allweather/engine/theme_overlay.py` 与 `overlay.py`）负责把事实转换为仓位约束：
+- 策略层参数与变换（`app/finance/allweather/engine/sizing.py`，底层因子数学位于 `factors/theme.py` 与 `factors/volatility.py`）负责把事实转换为仓位约束：
   - `hs300_vol20` → 暴露路径（`20%/35%` 阈值、下限 `20%`、每日 `-20pp/+10pp`）；
   - `theme_share_growth20` → 250 日因果分位 → `R_T <= 0.80` 不罚分、过热线性降至 `0.50` → 3 日因果平滑，得到策略结果 `theme_risk_multiplier`（0.5–1.0）；
   - 上述参数属于策略层、可调整；宏观事实层不保存分位、映射结果或策略乘数。
@@ -282,12 +321,13 @@ next_path_exposure[D] = round(prev_path_exposure
 
 | 文件 | 职责 |
 |---|---|
-| `app/finance/allweather/engine/theme_overlay.py` | 策略层纯函数：分位、分位映射、平滑、参数与 `theme_risk_multipliers_from_growth` |
+| `app/finance/allweather/engine/factors/theme.py` | 原始因子数学：因果滚动分位、分位映射、尾随均值平滑 |
+| `app/finance/allweather/engine/sizing.py` | 策略层参数与变换：`ThemeOverlayPolicy`、`theme_risk_multipliers_from_growth`、`combine_attack_exposure` |
 | `app/finance/allweather/data/theme_flow.py` | 从 `etf_category/etf_shares/etf_daily` 因果计算原始事实 `G_T`；保留旧库乘数兜底 |
 | `app/finance/macro/build.py` | 计算并写入 `fact_macro_daily.hs300_vol20`、`theme_share_growth20` |
 | `app/finance/data/store.py` | 宏观事实新列建表/迁移/落库（移除策略乘数列） |
 | `app/finance/allweather/data/facts.py` | 读取宏观事实原始因子，在策略层装成 `DayFacts.overlay_vol20` / `theme_risk_multiplier` |
-| `app/finance/allweather/engine/step.py` | 节点目标按 `overlay_exposure × theme_risk_multiplier` 缩放并记录 |
+| `app/finance/allweather/engine/step.py` | 编排节点目标按 `overlay_exposure × theme_risk_multiplier` 缩放并记录 |
 | `app/finance/allweather/data/store.py` | 全天候状态新列建表/迁移/落库 |
 | `app/finance/allweather/runtime/preview.py` / `official.py` / `app/application/queries/records.py` / `app/api/routers/allweather.py` / `app/api/routers/macro.py` | 读取与输出字段 |
 

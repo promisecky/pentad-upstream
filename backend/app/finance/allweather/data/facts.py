@@ -10,6 +10,10 @@ from typing import Any
 
 from app.finance.allweather.data.store import latest_fact_date
 from app.finance.allweather.data.theme_flow import build_theme_risk_multipliers
+from app.finance.allweather.engine.factors.volatility import (
+    compute_vol20_series,
+    vol20_asof,
+)
 from app.finance.allweather.engine.models import (
     AttackDay,
     AttackRank,
@@ -20,12 +24,10 @@ from app.finance.allweather.engine.models import (
     MacroDay,
     Quote,
 )
-from app.finance.allweather.engine.overlay import (
+from app.finance.allweather.engine.sizing import (
     build_exposure_series,
-    compute_vol20_series,
-    vol20_asof,
+    theme_risk_multipliers_from_growth,
 )
-from app.finance.allweather.engine.theme_overlay import theme_risk_multipliers_from_growth
 from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION, TREASURY_CODE
 

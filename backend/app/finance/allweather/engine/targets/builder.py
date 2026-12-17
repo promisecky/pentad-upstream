@@ -1,0 +1,80 @@
+"""目标构建分发与可执行性校验。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from app.finance.allweather.engine.models import (
+    ATTACK,
+    CASH,
+    DEFENSE,
+    DayFacts,
+    EngineState,
+    Target,
+)
+from app.finance.allweather.engine.targets.attack import (
+    build_attack_target,
+    equal_weights,
+    scale_weights,
+)
+from app.finance.allweather.engine.targets.defense import build_defense_target
+
+_DEFENSE_TARGET_STATUSES = {"ok", "defense_empty_treasury", "defense_missing_treasury"}
+
+
+def build_target(
+    target_state: str,
+    prev_state: EngineState,
+    facts: DayFacts,
+    overlay_exposure: float = 1.0,
+) -> Target:
+    """按目标状态从当日已落库的排名事实构建权重；数据不足返回 blocked_*。"""
+    if target_state == ATTACK:
+        attack = facts.attack
+        if attack is None:
+            return Target({}, "blocked_attack_ranking_missing")
+        if attack.status == "empty":
+            return Target({}, "blocked_attack_ranking_empty")
+        if attack.status != "ok":
+            return Target({}, f"blocked_attack_ranking_{attack.status}")
+        ranks = sorted(attack.ranks, key=lambda row: row.rank)
+        if [row.rank for row in ranks] != list(range(1, len(ranks) + 1)):
+            return Target({}, "blocked_attack_rank_gap")
+        ranked = [row.code for row in ranks]
+        if not ranked:
+            return Target({}, "blocked_attack_ranking_empty")
+        held = [holding.code for holding in prev_state.holdings]
+        codes = build_attack_target(held, ranked)
+        if not codes:
+            return Target({}, "blocked_attack_ranking_empty")
+        return Target(scale_weights(equal_weights(codes), overlay_exposure), "ok")
+
+    if target_state == DEFENSE:
+        defense = facts.defense
+        candidates = defense.candidates if defense is not None else ()
+        status = defense.status if defense is not None else "missing"
+        target = build_defense_target(candidates, status)
+        if target.status not in _DEFENSE_TARGET_STATUSES:
+            return Target({}, f"blocked_{target.status}")
+        return target
+
+    if target_state == CASH:
+        return Target({}, "ok")
+
+    return Target({}, f"blocked_unknown_target_{target_state}")
+
+
+def target_has_executable_code(
+    target_weights: Mapping[str, float],
+    prev_state: EngineState,
+    facts: DayFacts,
+) -> bool:
+    """目标里至少有一个能在 D 收盘建立/继续的代码，避免无价格时清空旧持仓。"""
+    held = {holding.code for holding in prev_state.holdings}
+    for code, weight in target_weights.items():
+        if weight <= 0:
+            continue
+        quote = facts.quotes.get(code)
+        if code in held or (quote is not None and quote.close is not None and not quote.stale):
+            return True
+    return False
