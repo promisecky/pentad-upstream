@@ -94,6 +94,29 @@ def list_etfs() -> list[dict]:
     return etf_repo.list_with_coverage()
 
 
+@router.get("/coverage")
+def etf_coverage(
+    status: str = Query(default="all", pattern="^(all|daily|noDaily|noShares|delisted)$"),
+    q: Optional[str] = Query(default=None),  # noqa: UP045
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    sort_by: str = Query(default="code", pattern="^(code|daily_last|daily_rows|shares_rows)$"),
+    sort_order: str = Query(default="asc", pattern="^(asc|desc)$"),
+) -> dict[str, Any]:
+    """ETF 原始数据分页读模型：后端完成搜索/状态筛选/排序/分页并返回全局统计。"""
+    try:
+        return etf_repo.list_coverage_page(
+            status=status,
+            q=q,
+            page=page,
+            page_size=page_size,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/categories")
 def etf_categories(
     state: str = Query(default="all", pattern="^(all|unmarked|confirmed)$"),

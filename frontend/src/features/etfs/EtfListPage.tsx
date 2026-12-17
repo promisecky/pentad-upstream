@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Card, Col, Empty, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import type { TableProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { EtfCoverage } from '@/api/types';
+import type { EtfCoverage, EtfCoverageQuery } from '@/api/types';
 import EtfMaintenanceCard from '@/features/etfs/EtfMaintenanceCard';
-import { useEtfs } from '@/features/etfs/useEtfs';
+import { useEtfCoverage } from '@/features/etfs/useEtfs';
 
-type StatusFilter = 'all' | 'daily' | 'noDaily' | 'noShares' | 'delisted';
+type StatusFilter = NonNullable<EtfCoverageQuery['status']>;
+type SortBy = NonNullable<EtfCoverageQuery['sort_by']>;
+type SortOrder = NonNullable<EtfCoverageQuery['sort_order']>;
 
 const STATUS_OPTIONS = [
   { label: '全部', value: 'all' },
@@ -16,105 +19,130 @@ const STATUS_OPTIONS = [
   { label: '退市', value: 'delisted' },
 ];
 
-function matchStatus(item: EtfCoverage, status: StatusFilter): boolean {
-  if (status === 'delisted') return item.status === 'delisted';
-  if (status === 'daily') return item.daily_rows > 0;
-  if (status === 'noDaily') return item.daily_rows === 0;
-  if (status === 'noShares') return item.shares_rows === 0;
-  return true;
+function sortOrderOf(active: boolean, order: SortOrder): 'ascend' | 'descend' | null {
+  if (!active) return null;
+  return order === 'asc' ? 'ascend' : 'descend';
 }
 
-const columns: ColumnsType<EtfCoverage> = [
-  { title: '代码', dataIndex: 'code', width: 100, fixed: 'left' },
-  {
-    title: '名称',
-    dataIndex: 'name',
-    width: 200,
-    ellipsis: true,
-    render: (name: string) => <Typography.Text strong>{name}</Typography.Text>,
-  },
-  {
-    title: '类型',
-    dataIndex: 'fund_type',
-    width: 130,
-    render: (type: string | null) => (type ? <Tag>{type}</Tag> : <Tag color="default">未知</Tag>),
-  },
-  {
-    title: '状态',
-    dataIndex: 'status',
-    width: 90,
-    render: (status: EtfCoverage['status'], r) =>
-      status === 'delisted' ? (
-        <Tag color="red" title={r.delisted_at ?? undefined}>
-          退市
-        </Tag>
-      ) : (
-        <Tag color="green">在册</Tag>
-      ),
-  },
-  {
-    title: 'K线区间',
-    key: 'range',
-    width: 200,
-    sorter: (a, b) => (a.daily_last ?? '').localeCompare(b.daily_last ?? ''),
-    render: (_, r) =>
-      r.daily_first ? `${r.daily_first} ~ ${r.daily_last}` : <Typography.Text type="secondary">无数据</Typography.Text>,
-  },
-  {
-    title: 'K线行数',
-    dataIndex: 'daily_rows',
-    width: 110,
-    align: 'right',
-    sorter: (a, b) => a.daily_rows - b.daily_rows,
-    render: (n: number) => n.toLocaleString(),
-  },
-  {
-    title: '份额截至',
-    dataIndex: 'shares_last',
-    width: 120,
-    render: (d: string | null) => d ?? <Typography.Text type="secondary">无数据</Typography.Text>,
-  },
-  {
-    title: '份额行数',
-    dataIndex: 'shares_rows',
-    width: 110,
-    align: 'right',
-    sorter: (a, b) => a.shares_rows - b.shares_rows,
-    render: (n: number) => n.toLocaleString(),
-  },
-];
+function buildColumns(sortBy: SortBy, sortOrder: SortOrder): ColumnsType<EtfCoverage> {
+  return [
+    { title: '代码', dataIndex: 'code', width: 100, fixed: 'left' },
+    {
+      title: '名称',
+      dataIndex: 'name',
+      width: 200,
+      ellipsis: true,
+      render: (name: string) => <Typography.Text strong>{name}</Typography.Text>,
+    },
+    {
+      title: '类型',
+      dataIndex: 'fund_type',
+      width: 130,
+      render: (type: string | null) => (type ? <Tag>{type}</Tag> : <Tag color="default">未知</Tag>),
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 90,
+      render: (status: EtfCoverage['status'], r) =>
+        status === 'delisted' ? (
+          <Tag color="red" title={r.delisted_at ?? undefined}>
+            退市
+          </Tag>
+        ) : (
+          <Tag color="green">在册</Tag>
+        ),
+    },
+    {
+      title: 'K线区间',
+      key: 'daily_last',
+      width: 200,
+      sorter: true,
+      sortOrder: sortOrderOf(sortBy === 'daily_last', sortOrder),
+      render: (_, r) =>
+        r.daily_first ? `${r.daily_first} ~ ${r.daily_last}` : <Typography.Text type="secondary">无数据</Typography.Text>,
+    },
+    {
+      title: 'K线行数',
+      dataIndex: 'daily_rows',
+      key: 'daily_rows',
+      width: 110,
+      align: 'right',
+      sorter: true,
+      sortOrder: sortOrderOf(sortBy === 'daily_rows', sortOrder),
+      render: (n: number) => n.toLocaleString(),
+    },
+    {
+      title: '份额截至',
+      dataIndex: 'shares_last',
+      width: 120,
+      render: (d: string | null) => d ?? <Typography.Text type="secondary">无数据</Typography.Text>,
+    },
+    {
+      title: '份额行数',
+      dataIndex: 'shares_rows',
+      key: 'shares_rows',
+      width: 110,
+      align: 'right',
+      sorter: true,
+      sortOrder: sortOrderOf(sortBy === 'shares_rows', sortOrder),
+      render: (n: number) => n.toLocaleString(),
+    },
+  ];
+}
 
 export default function EtfList() {
-  const { data, isLoading, error } = useEtfs();
+  const [searchText, setSearchText] = useState('');
   const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  // 分页必须受控: 只给 pageSize 初始值会导致每次重渲染回落 50, 用户选 100 看起来"不生效"
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [sortBy, setSortBy] = useState<SortBy>('code');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
   const navigate = useNavigate();
   const location = useLocation();
 
-  const stats = useMemo(() => {
-    const list = data ?? [];
-    return {
-      total: list.length,
-      active: list.filter((x) => x.status !== 'delisted').length,
-      delisted: list.filter((x) => x.status === 'delisted').length,
-      withDaily: list.filter((x) => x.daily_rows > 0).length,
-      withShares: list.filter((x) => x.shares_rows > 0).length,
-      dailyRows: list.reduce((sum, x) => sum + x.daily_rows, 0),
-      sharesRows: list.reduce((sum, x) => sum + x.shares_rows, 0),
-    };
-  }, [data]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setKeyword(searchText.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
 
-  const filtered = useMemo(() => {
-    const kw = keyword.trim().toLowerCase();
-    return (data ?? []).filter(
-      (item) =>
-        matchStatus(item, status) &&
-        (!kw || item.code.includes(kw) || item.name.toLowerCase().includes(kw)),
-    );
-  }, [data, keyword, status]);
+  const { data, isLoading, error } = useEtfCoverage({
+    status,
+    q: keyword || undefined,
+    page,
+    page_size: pageSize,
+    sort_by: sortBy,
+    sort_order: sortOrder,
+  });
+  const rows = data?.rows ?? [];
+  const total = data?.total ?? 0;
+  const summary = data?.summary;
+
+  const handleTableChange: TableProps<EtfCoverage>['onChange'] = (pagination, _filters, sorter) => {
+    const currentSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+    const nextSize = pagination.pageSize ?? pageSize;
+    let nextPage = nextSize !== pageSize ? 1 : (pagination.current ?? 1);
+    let nextSortBy: SortBy = 'code';
+    let nextSortOrder: SortOrder = 'asc';
+    if (currentSorter?.order && currentSorter.columnKey) {
+      const key = String(currentSorter.columnKey);
+      if (key === 'daily_last' || key === 'daily_rows' || key === 'shares_rows') {
+        nextSortBy = key;
+        nextSortOrder = currentSorter.order === 'ascend' ? 'asc' : 'desc';
+      }
+    }
+    if (nextSortBy !== sortBy || nextSortOrder !== sortOrder) {
+      nextPage = 1;
+    }
+    setPageSize(nextSize);
+    setPage(nextPage);
+    setSortBy(nextSortBy);
+    setSortOrder(nextSortOrder);
+  };
 
   if (error) {
     return <Alert type="error" showIcon message="清单加载失败" description={String(error)} />;
@@ -126,24 +154,37 @@ export default function EtfList() {
       <Row gutter={16}>
         <Col xs={12} md={6}>
           <Card size="small">
-            <Statistic title="在册 / 退市" value={`${stats.active} / ${stats.delisted}`} />
+            <Statistic
+              title="在册 / 退市"
+              value={summary ? `${summary.active} / ${summary.delisted}` : '—'}
+            />
           </Card>
         </Col>
         <Col xs={12} md={6}>
           <Card size="small">
-            <Statistic title="已有K线" value={stats.withDaily} suffix={`/ ${stats.total}`} />
+            <Statistic
+              title="已有K线"
+              value={summary ? `${summary.with_daily} / ${summary.total}` : '—'}
+            />
           </Card>
         </Col>
         <Col xs={12} md={6}>
           <Card size="small">
-            <Statistic title="已有份额" value={stats.withShares} suffix={`/ ${stats.total}`} />
+            <Statistic
+              title="已有份额"
+              value={summary ? `${summary.with_shares} / ${summary.total}` : '—'}
+            />
           </Card>
         </Col>
         <Col xs={12} md={6}>
           <Card size="small">
             <Statistic
               title="K线 / 份额 行数(万)"
-              value={`${(stats.dailyRows / 10000).toFixed(1)} / ${(stats.sharesRows / 10000).toFixed(1)}`}
+              value={
+                summary
+                  ? `${(summary.daily_rows / 10000).toFixed(1)} / ${(summary.shares_rows / 10000).toFixed(1)}`
+                  : '—'
+              }
               valueStyle={{ fontSize: 16, whiteSpace: 'nowrap' }}
             />
           </Card>
@@ -154,11 +195,13 @@ export default function EtfList() {
         <Space wrap>
           <Input.Search
             allowClear
+            value={searchText}
             placeholder="搜索代码或名称"
             style={{ width: 280 }}
-            onSearch={setKeyword}
-            onChange={(e) => {
-              setKeyword(e.target.value);
+            onChange={(e) => setSearchText(e.target.value)}
+            onSearch={(value) => {
+              setSearchText(value);
+              setKeyword(value.trim());
               setPage(1);
             }}
           />
@@ -170,7 +213,7 @@ export default function EtfList() {
               setPage(1);
             }}
           />
-          <Typography.Text type="secondary">共 {filtered.length} 只</Typography.Text>
+          <Typography.Text type="secondary">共 {total} 只</Typography.Text>
         </Space>
       </Card>
 
@@ -178,18 +221,16 @@ export default function EtfList() {
         size="small"
         rowKey="code"
         loading={isLoading}
-        columns={columns}
-        dataSource={filtered}
+        columns={buildColumns(sortBy, sortOrder)}
+        dataSource={rows}
+        onChange={handleTableChange}
         pagination={{
           current: page,
           pageSize,
+          total,
           showSizeChanger: true,
           pageSizeOptions: ['20', '50', '100', '200'],
           showTotal: (t) => `共 ${t} 只`,
-          onChange: (nextPage, nextSize) => {
-            setPage(nextSize === pageSize ? nextPage : 1);
-            setPageSize(nextSize);
-          },
         }}
         scroll={{ x: 1090 }}
         onRow={(record) => ({

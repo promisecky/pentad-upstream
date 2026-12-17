@@ -182,7 +182,7 @@ npm run build        # tsc + vite build
 ## API
 
 - `/api/calendar/meta|month|year`
-- `/api/etfs`、`/api/etfs/quotes`、`/api/etfs/{code}/history|kline|macd-states|shares`
+- `/api/etfs`、`/api/etfs/coverage`、`/api/etfs/quotes`、`/api/etfs/{code}/history|kline|macd-states|shares`
 - `/api/macro/daily|overview`、`/api/macro/live`
 - `/api/rankings/meta|days|factors|runs`、`/api/rankings`
 - `/api/today`（旧聚合）、`/api/today/status|macro|strategy|holdings|rankings|official|segment|snapshots`（今日页分段读模型）

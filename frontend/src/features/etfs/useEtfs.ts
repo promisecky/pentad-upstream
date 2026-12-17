@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import type { KlinePeriod } from '@/api/types';
-import { fetchEtfs, fetchKline, fetchMacdStates, fetchShares } from '@/api/client';
+import type { EtfCoverageQuery, KlinePeriod } from '@/api/types';
+import { fetchEtfCoverage, fetchEtfs, fetchKline, fetchMacdStates, fetchShares } from '@/api/client';
 
 export function useEtfs(refetchInterval?: number) {
   return useQuery({
@@ -8,6 +8,14 @@ export function useEtfs(refetchInterval?: number) {
     queryFn: fetchEtfs,
     staleTime: 60_000,
     refetchInterval,
+  });
+}
+
+export function useEtfCoverage(params: EtfCoverageQuery) {
+  return useQuery({
+    queryKey: ['etfs', 'coverage', params],
+    queryFn: () => fetchEtfCoverage(params),
+    staleTime: 30_000,
   });
 }
 

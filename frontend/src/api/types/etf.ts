@@ -88,6 +88,33 @@ export interface EtfCoverage {
   shares_rows: number;
 }
 
+export interface EtfCoverageSummary {
+  total: number;
+  active: number;
+  delisted: number;
+  with_daily: number;
+  with_shares: number;
+  daily_rows: number;
+  shares_rows: number;
+}
+
+export interface EtfCoveragePageResponse {
+  rows: EtfCoverage[];
+  total: number;
+  page: number;
+  page_size: number;
+  summary: EtfCoverageSummary;
+}
+
+export interface EtfCoverageQuery {
+  status?: 'all' | 'daily' | 'noDaily' | 'noShares' | 'delisted';
+  q?: string;
+  page?: number;
+  page_size?: number;
+  sort_by?: 'code' | 'daily_last' | 'daily_rows' | 'shares_rows';
+  sort_order?: 'asc' | 'desc';
+}
+
 export interface DailyBar {
   date: string;
   open: number | null;
