@@ -1,3 +1,79 @@
+export type EtfCategoryValue =
+  | 'industry_theme'
+  | 'broad'
+  | 'style'
+  | 'cross_border'
+  | 'bond'
+  | 'other';
+
+export interface EtfCategoryInfo {
+  value: EtfCategoryValue;
+  label: string;
+  description: string;
+}
+
+export interface EtfCategoryRule {
+  id: number;
+  priority: number;
+  field: 'name' | 'fund_type';
+  match_type: 'contains' | 'equals';
+  pattern: string;
+  category: EtfCategoryValue;
+  enabled: boolean;
+  note: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface EtfCategoryRow {
+  code: string;
+  name: string;
+  fund_type: string | null;
+  status: 'active' | 'delisted';
+  list_date: string | null;
+  last_seen_at: string | null;
+  delisted_at: string | null;
+  category: EtfCategoryValue | null;
+  category_label: string | null;
+  source: 'bootstrap' | 'rule' | 'manual' | null;
+  source_label: string | null;
+  note: string | null;
+  confirmed_at: string | null;
+  updated_at: string | null;
+  suggested_category: EtfCategoryValue;
+  suggested_rule_id: number | null;
+  suggested_pattern: string | null;
+  suggested_note: string | null;
+}
+
+export interface EtfCategorySummary {
+  total: number;
+  active: number;
+  delisted: number;
+  confirmed: number;
+  unmarked: number;
+  unmarked_active: number;
+  category_counts: Record<EtfCategoryValue, number>;
+}
+
+export interface EtfCategoriesResponse {
+  summary: EtfCategorySummary;
+  categories: EtfCategoryInfo[];
+  rules: EtfCategoryRule[];
+  rows: EtfCategoryRow[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface EtfCategoriesQuery {
+  state?: 'all' | 'unmarked' | 'confirmed';
+  category?: EtfCategoryValue;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
 export interface EtfCoverage {
   code: string;
   name: string;

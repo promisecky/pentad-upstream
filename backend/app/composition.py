@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.application.calendar import RefreshCalendar
+from app.application.etf_categories import ManageEtfCategories
 from app.application.etf_list import RefreshEtfList
 from app.application.rebuild import RebuildAllData
 from app.application.seed import SeedStore
@@ -66,6 +67,7 @@ class Application:
 
     calendar: RefreshCalendar
     etf_list: RefreshEtfList
+    etf_categories: ManageEtfCategories
     shares: BackfillShares
     rebuild: RebuildAllData
     settlement: SettleTradingDay
@@ -84,6 +86,7 @@ def build_application() -> Application:
     application = Application(
         calendar=RefreshCalendar(services.calendar),
         etf_list=RefreshEtfList(services.market),
+        etf_categories=ManageEtfCategories(services.market),
         shares=BackfillShares(services.calendar, services.market),
         rebuild=RebuildAllData(
             services.calendar,

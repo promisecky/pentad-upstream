@@ -70,6 +70,7 @@ class RebuildAllData:
             )
             if not restored.get("skipped"):
                 seed_result = restored
+                step("ETF 分类初始化", self.market.bootstrap_etf_categories)
         seed_cutoff = (
             str(seed_result.get("cutoff"))[:10]
             if seed_result is not None and seed_result.get("cutoff")

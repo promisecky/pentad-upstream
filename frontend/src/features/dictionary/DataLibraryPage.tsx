@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { dataLibraryPath, type DataDataset } from '@/app/routes';
 import AllWeatherData from '@/features/allweather/AllWeatherPage';
+import EtfCategoryPage from '@/features/etfs/EtfCategoryPage';
 import EtfList from '@/features/etfs/EtfListPage';
 import MacroData from '@/features/macro/MacroPage';
 import { runRebuild as runRebuildApi } from '@/features/ops/api';
@@ -35,6 +36,7 @@ const WATERMARK_META = [
 
 const DATASET_ITEMS = [
   { key: 'etfs', label: 'ETF 原始数据', children: <EtfList /> },
+  { key: 'etf-categories', label: 'ETF 分类', children: <EtfCategoryPage /> },
   { key: 'macro', label: '宏观事实', children: <MacroData /> },
   { key: 'rankings', label: '每日排名', children: <Rankings /> },
   { key: 'allweather', label: '全天候日度', children: <AllWeatherData /> },

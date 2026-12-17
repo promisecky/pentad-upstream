@@ -119,6 +119,30 @@ CREATE TABLE IF NOT EXISTS ranking_run (
     PRIMARY KEY (strategy, signal_date)
 );
 CREATE INDEX IF NOT EXISTS idx_ranking_run_date ON ranking_run (strategy, signal_date, status);
+-- 人工确认的 ETF 分类：code 缺失即视为“待标记”，新同步 ETF 不会自动入池。
+CREATE TABLE IF NOT EXISTS etf_category (
+    code TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual',
+    note TEXT,
+    confirmed_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_etf_category_category ON etf_category (category);
+-- 分类建议规则（数据库管理，按 priority/id 顺序首个命中生效）。
+CREATE TABLE IF NOT EXISTS etf_category_rule (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    priority INTEGER NOT NULL DEFAULT 100,
+    field TEXT NOT NULL DEFAULT 'name',
+    match_type TEXT NOT NULL DEFAULT 'contains',
+    pattern TEXT NOT NULL,
+    category TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_etf_category_rule_order ON etf_category_rule (enabled, priority, id);
 -- 排名因子明细: 与 ranking_daily 同一天同一次计算落库, 页面展开只读, 不再现算。
 CREATE TABLE IF NOT EXISTS ranking_detail_daily (
     strategy TEXT NOT NULL,
@@ -134,5 +158,7 @@ CREATE TABLE IF NOT EXISTS ranking_detail_daily (
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     from app.finance.data import store as macro_store
+    from app.finance.marketdata.repositories import categories as category_repo
 
     macro_store.ensure_schema(conn)
+    category_repo.bootstrap_if_needed(conn)

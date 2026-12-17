@@ -99,3 +99,23 @@ class MarketDataService:
 
     def qfq_revision(self) -> str:
         return adjust_repo.qfq_revision(get_conn()) or ""
+
+    def bootstrap_etf_categories(self) -> dict[str, Any]:
+        from app.finance.marketdata.repositories import categories as category_repo
+
+        return category_repo.bootstrap_if_needed(get_conn())
+
+    def save_etf_categories(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        from app.finance.marketdata.repositories import categories as category_repo
+
+        return category_repo.save_categories(items)
+
+    def save_etf_category_rule(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from app.finance.marketdata.repositories import categories as category_repo
+
+        return category_repo.save_rule(payload)
+
+    def delete_etf_category_rule(self, rule_id: int) -> dict[str, Any]:
+        from app.finance.marketdata.repositories import categories as category_repo
+
+        return category_repo.delete_rule(rule_id)

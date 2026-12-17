@@ -4,6 +4,10 @@ import type {
   CalendarMeta,
   CalendarMonth,
   CalendarYear,
+  EtfCategoriesQuery,
+  EtfCategoriesResponse,
+  EtfCategoryRule,
+  EtfCategoryValue,
   EtfCoverage,
   KlinePeriod,
   KlineResponse,
@@ -59,6 +63,27 @@ export function postJson<T>(path: string, body?: unknown, timeoutMs = HEAVY_TIME
 }
 
 export const fetchEtfs = () => getJson<EtfCoverage[]>('/api/etfs');
+
+export const fetchEtfCategories = (params: EtfCategoriesQuery = {}) => {
+  const search = new URLSearchParams({
+    state: params.state ?? 'all',
+    page: String(params.page ?? 1),
+    page_size: String(params.page_size ?? 50),
+  });
+  if (params.category) search.set('category', params.category);
+  if (params.q) search.set('q', params.q);
+  return getJson<EtfCategoriesResponse>(`/api/etfs/categories?${search.toString()}`);
+};
+
+export const saveEtfCategories = (
+  items: Array<{ code: string; category: EtfCategoryValue; note?: string | null }>,
+) => postJson<{ updated: number }>('/api/etfs/categories', { items });
+
+export const saveEtfCategoryRule = (rule: Partial<EtfCategoryRule> & { pattern: string; category: EtfCategoryValue }) =>
+  postJson<{ rule: EtfCategoryRule }>('/api/etfs/categories/rules', rule);
+
+export const deleteEtfCategoryRule = (ruleId: number) =>
+  postJson<{ deleted: number }>(`/api/etfs/categories/rules/${ruleId}/delete`);
 
 export const fetchAllWeatherDays = (params: {
   page: number;

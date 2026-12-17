@@ -4,7 +4,7 @@ export const DICTIONARY_TABS = ['calendar', 'data', 'schedule'] as const;
 
 export type DictionaryTab = (typeof DICTIONARY_TABS)[number];
 
-export const DATA_DATASETS = ['etfs', 'macro', 'rankings', 'allweather'] as const;
+export const DATA_DATASETS = ['etfs', 'etf-categories', 'macro', 'rankings', 'allweather'] as const;
 
 export type DataDataset = (typeof DATA_DATASETS)[number];
 

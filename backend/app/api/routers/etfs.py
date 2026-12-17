@@ -6,17 +6,42 @@ from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
+from app.composition import get_application
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.marketdata.kline import aggregate
 from app.finance.marketdata.kline import macd as macd_mod
 from app.finance.marketdata.kline import states as state_mod
+from app.finance.marketdata.repositories import categories as category_repo
 from app.finance.marketdata.repositories import daily as daily_repo
 from app.finance.marketdata.repositories import etfs as etf_repo
 from app.finance.marketdata.repositories import shares as shares_repo
 from app.finance.marketdata.sources import realtime
 
 router = APIRouter(prefix="/api/etfs", tags=["etfs"])
+
+
+class CategoryItemBody(BaseModel):
+    code: str
+    category: str
+    note: Optional[str] = None  # noqa: UP045
+
+
+class CategorySaveBody(BaseModel):
+    items: list[CategoryItemBody]
+
+
+class CategoryRuleBody(BaseModel):
+    id: Optional[int] = None  # noqa: UP045
+    priority: int = 100
+    field: str = "name"
+    match_type: str = "contains"
+    pattern: str
+    category: str
+    enabled: bool = True
+    note: Optional[str] = None  # noqa: UP045
+
 
 # 周/月K与MACD预热都基于完整日线重采样, 只取最近窗口展示。
 MAX_DAILY_ROWS = 6000
@@ -67,6 +92,56 @@ def _period_bars(rows: list[dict[str, Any]], period: str) -> list[dict[str, Any]
 def list_etfs() -> list[dict]:
     """全量清单 + 每只标的 K线/份额覆盖状态。"""
     return etf_repo.list_with_coverage()
+
+
+@router.get("/categories")
+def etf_categories(
+    state: str = Query(default="all", pattern="^(all|unmarked|confirmed)$"),
+    category: Optional[str] = Query(default=None),  # noqa: UP045
+    q: Optional[str] = Query(default=None),  # noqa: UP045
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """ETF 分类管理读模型：汇总 + 分类定义 + 规则 + 当前页行（含规则建议）。"""
+    try:
+        return category_repo.list_categories(
+            state=state,
+            category=category,
+            q=q,
+            page=page,
+            page_size=page_size,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/categories")
+def save_etf_categories(body: CategorySaveBody) -> dict[str, Any]:
+    """人工确认/批量修改 ETF 分类；只写入确认表，不自动重算历史全天候。"""
+    try:
+        return get_application().etf_categories.save(
+            [item.model_dump() for item in body.items]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/categories/rules")
+def save_etf_category_rule(body: CategoryRuleBody) -> dict[str, Any]:
+    """新增或修改分类建议规则（数据库管理，立即影响待标记标的的建议）。"""
+    try:
+        rule = get_application().etf_categories.save_rule(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"rule": rule}
+
+
+@router.post("/categories/rules/{rule_id}/delete")
+def delete_etf_category_rule(rule_id: int) -> dict[str, Any]:
+    try:
+        return get_application().etf_categories.delete_rule(rule_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _is_trading_session() -> bool:
