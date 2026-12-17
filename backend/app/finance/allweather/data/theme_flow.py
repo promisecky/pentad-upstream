@@ -1,8 +1,12 @@
-"""读取 L1 ETF 份额/行情并生成行业主题份额过热 overlay 乘数。
+"""读取 L1 ETF 份额/行情并生成行业主题份额过热的原始事实序列。
 
 只读 `etf_category`（已确认行业主题池）、`etf_shares`、`etf_daily` 三张基础表；
 份额按系统既有时点口径用到 T-1 日（与排名 shares_through=T-1 一致），严格因果。
 未在 `etf_category` 确认的 ETF 不纳入池。
+
+`build_theme_share_growth_series` 返回纯粹的原始事实 G_T（20 日规模加权总份额增长率）；
+分位、阈值映射与平滑属于策略层，位于 `engine/theme_overlay.py`。
+`build_theme_risk_multipliers` 保留给旧库/盘中兜底使用。
 
 盘中预览会高频构造 FactsRepository，因此结果按数据库文件 + 数据水位 + 分类 revision
 做进程级 TTL 缓存（`:memory:` 库不缓存），并在读取时按交易日范围分批查询避免全表扫描。
@@ -20,12 +24,7 @@ import numpy as np
 from app.finance.allweather.engine.theme_overlay import (
     THEME_LOOKBACK_DAYS,
     THEME_MIN_CONSTITUENTS,
-    THEME_OUTPUT_SMOOTH_DAYS,
-    THEME_RANK_MIN_OBS,
-    THEME_RANK_WINDOW,
-    causal_percentile_ranks,
-    map_theme_rank_to_multiplier,
-    smooth_theme_multipliers,
+    theme_risk_multipliers_from_growth,
 )
 from app.finance.marketdata.repositories.categories import (
     category_revision,
@@ -36,6 +35,7 @@ _CACHE_TTL_SECONDS = 300.0
 _CACHE_MAX_ENTRIES = 8
 _SQL_BATCH = 500
 _CACHE_LOCK = threading.Lock()
+_GROWTH_CACHE: dict[tuple[object, ...], tuple[float, dict[str, float | None]]] = {}
 _MULTIPLIER_CACHE: dict[tuple[object, ...], tuple[float, dict[str, float]]] = {}
 
 
@@ -79,7 +79,9 @@ def _cache_key(conn: sqlite3.Connection, dates: Sequence[str]) -> tuple[object, 
     )
 
 
-def _compute_multipliers(conn: sqlite3.Connection, dates: list[str]) -> dict[str, float]:
+def _compute_growth_series(
+    conn: sqlite3.Connection, dates: list[str]
+) -> dict[str, float | None]:
     day_count = len(dates)
     try:
         codes = industry_theme_codes(conn)
@@ -150,16 +152,55 @@ def _compute_multipliers(conn: sqlite3.Connection, dates: list[str]) -> dict[str
             denominator = float(weights.sum())
             if denominator > 0.0:
                 raw_signal[index] = float((weights * growth).sum() / denominator)
-
-    ranks = causal_percentile_ranks(
-        raw_signal, window=THEME_RANK_WINDOW, min_obs=THEME_RANK_MIN_OBS
-    )
-    raw_multipliers = [map_theme_rank_to_multiplier(rank) for rank in ranks]
-    smoothed = smooth_theme_multipliers(raw_multipliers, THEME_OUTPUT_SMOOTH_DAYS)
     return {
-        day: round(max(0.0, min(1.0, float(value))), 8)
-        for day, value in zip(dates, smoothed)
+        day: (None if value is None else float(value))
+        for day, value in zip(dates, raw_signal)
     }
+
+
+def _cached_growth_series(
+    conn: sqlite3.Connection, dates: list[str]
+) -> dict[str, float | None]:
+    key = _cache_key(conn, dates)
+    now = time.monotonic()
+    if key is not None:
+        with _CACHE_LOCK:
+            cached = _GROWTH_CACHE.get(key)
+            if cached is not None and now - cached[0] < _CACHE_TTL_SECONDS:
+                return dict(cached[1])
+    result = _compute_growth_series(conn, dates)
+    if key is not None:
+        with _CACHE_LOCK:
+            _GROWTH_CACHE[key] = (now, dict(result))
+            if len(_GROWTH_CACHE) > _CACHE_MAX_ENTRIES:
+                oldest = min(_GROWTH_CACHE, key=lambda item: _GROWTH_CACHE[item][0])
+                _GROWTH_CACHE.pop(oldest, None)
+    return result
+
+
+def build_theme_share_growth_series(
+    conn: sqlite3.Connection,
+    calendar: Sequence[str],
+) -> dict[str, float | None]:
+    """返回逐日原始事实 G_T：行业/主题 ETF 20 日规模加权总份额增长率。
+
+    严格因果：T 日使用 T-1 与 T-21 份额、T-21 价格作为基期权重；
+    有效成分不足 10 只或数据不足的日期返回 None。不做分位、阈值映射或平滑。
+    """
+    dates = [str(day)[:10] for day in calendar]
+    if not dates:
+        return {}
+    return _cached_growth_series(conn, dates)
+
+
+def _compute_multipliers(conn: sqlite3.Connection, dates: list[str]) -> dict[str, float]:
+    growth = _cached_growth_series(conn, dates)
+    if not growth:
+        return {}
+    multipliers = theme_risk_multipliers_from_growth(
+        [growth.get(day) for day in dates]
+    )
+    return dict(zip(dates, multipliers))
 
 
 def build_theme_risk_multipliers(

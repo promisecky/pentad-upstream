@@ -16,9 +16,15 @@ export interface MacroHistoryPoint {
   ret1_down: number | null;
   ret1_flat: number | null;
   ret1_up_ratio: number | null;
+  /** 10日均上涨ETF占比（ret1_up_ratio 的10日均值，至少5期）。 */
+  up_ratio_ma10?: number | null;
   ret1_down_ratio: number | null;
   ret1_flat_ratio: number | null;
   median_ret1: number | null;
+  /** 沪深300 20日已实现年化波动率（原始事实）。 */
+  hs300_vol20?: number | null;
+  /** 行业/主题 ETF 20日规模加权份额增长率（原始事实）。 */
+  theme_share_growth20?: number | null;
   /** 后端唯一判定的四象限状态；旧 payload 可能没有。 */
   regime?: MacroRegime | null;
   /** 盘中临时日线：仅用于把今日最新值画进历史图，不是收盘事实。 */
@@ -92,6 +98,8 @@ export interface MacroIntradayPoint {
   median_pct: number | null;
   hs300_price: number | null;
   hs300_pct: number | null;
+  hs300_vol20?: number | null;
+  theme_share_growth20?: number | null;
 }
 
 export type MacroLiveSummary = Omit<MacroIntraday, 'points'>;
@@ -125,6 +133,10 @@ export interface MacroIntraday {
   flat: number;
   median_pct: number | null;
   hs300: { price: number | null; pct: number | null } | null;
+  /** 沪深300 20日已实现年化波动率（盘中估算 / 收盘正式事实）。 */
+  hs300_vol20?: number | null;
+  /** 行业/主题 ETF 20日规模加权份额增长率原始事实。 */
+  theme_share_growth20?: number | null;
   /** 今日盘中合成的临时日线；非交易/无采样时为 null。 */
   provisional?: MacroHistoryPoint | null;
   points: MacroIntradayPoint[];
@@ -147,6 +159,12 @@ export interface MacroDailyRow {
   ret1_down_ratio: number | null;
   ret1_flat_ratio: number | null;
   median_ret1: number | null;
+  /** 10日均上涨ETF占比（ret1_up_ratio 的10日均值，至少5期）。 */
+  up_ratio_ma10: number | null;
+  /** 沪深300 20日已实现年化波动率（原始事实）。 */
+  hs300_vol20: number | null;
+  /** 行业/主题 ETF 20日规模加权总份额增长率（原始事实；策略层再算过热分位与乘数）。 */
+  theme_share_growth20: number | null;
   generated_at: string | null;
   regime: MacroRegime | null;
 }
@@ -166,4 +184,8 @@ export interface MacroDailyPage {
   total: number;
   rows: MacroDailyRow[];
   coverage: MacroDailyCoverage;
+}
+
+export interface MacroHistoryResponse {
+  rows: MacroHistoryPoint[];
 }

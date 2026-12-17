@@ -1,11 +1,12 @@
-import { Alert, Card, Col, DatePicker, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Card, Col, DatePicker, Empty, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
 import type { MacroDailyRow } from '@/api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '@/shared/format';
 import { MACRO_REGIMES } from '@/features/macro/regime';
-import { useMacroDaily } from '@/features/macro/useMacroDaily';
+import MacroHistoryChart from '@/features/macro/MacroHistoryChart';
+import { useMacroDaily, useMacroHistory } from '@/features/macro/useMacroDaily';
 
 const { RangePicker } = DatePicker;
 
@@ -91,6 +92,13 @@ const columns: ColumnsType<MacroDailyRow> = [
     render: (value: number | null) => fmtPct(value, 1),
   },
   {
+    title: '10日均上涨',
+    dataIndex: 'up_ratio_ma10',
+    width: 104,
+    align: 'right',
+    render: (value: number | null) => fmtPct(value, 1),
+  },
+  {
     title: '下跌占比',
     dataIndex: 'ret1_down_ratio',
     width: 90,
@@ -105,6 +113,20 @@ const columns: ColumnsType<MacroDailyRow> = [
     render: (value: number | null) => (
       <span style={{ color: returnColor(value) }}>{fmtSignedPct(value)}</span>
     ),
+  },
+  {
+    title: 'HS300 Vol20',
+    dataIndex: 'hs300_vol20',
+    width: 112,
+    align: 'right',
+    render: (value: number | null) => fmtPct(value, 2),
+  },
+  {
+    title: '主题份额增长20日',
+    dataIndex: 'theme_share_growth20',
+    width: 132,
+    align: 'right',
+    render: (value: number | null) => fmtSignedPct(value, 2),
   },
   {
     title: '生成时间',
@@ -132,7 +154,9 @@ export default function MacroData() {
   };
 
   const data = useMacroDaily({ page, pageSize, start, end });
+  const history = useMacroHistory({ start, end });
   const coverage = data.data?.coverage;
+  const historyRows = history.data?.rows ?? [];
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -163,11 +187,13 @@ export default function MacroData() {
         </Row>
         <Typography.Text type="secondary" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>
           只读 fact_macro_daily：breadth60 仅统计当日有真实 K 线的权益 ETF；风险条件 = breadth60 &lt; 阈值且沪深300 在 MA250 下方。
+          HS300 Vol20 与主题份额增长20日由宏观事实回填写入；策略层再按参数计算暴露路径与过热乘数。
+          10日均上涨 = 上涨占比的10日均值（至少5期，且与引擎回测口径一致）。
           全天候执行口径：危险象限且 10 日均上涨 ETF 占比 &gt; 35% 才新开防御，已在防御中需 ≤ 30% 或风险条件解除才退出。
         </Typography.Text>
       </Card>
 
-      <Card>
+      <Card title="宏观事实 · 日线走势">
         <Space wrap style={{ marginBottom: 12 }}>
           <RangePicker
             allowClear
@@ -180,8 +206,23 @@ export default function MacroData() {
               })
             }
           />
-          <Typography.Text type="secondary">共 {data.data?.total ?? 0} 个交易日</Typography.Text>
+          <Typography.Text type="secondary">共 {historyRows.length || data.data?.total || 0} 个交易日</Typography.Text>
+          <Typography.Text type="secondary">日线；滚轮或底部滑块缩放，悬停查看当日全部宏观事实</Typography.Text>
         </Space>
+        {history.error && (
+          <Alert type="error" showIcon message={`宏观走势加载失败：${String(history.error)}`} style={{ marginBottom: 12 }} />
+        )}
+        {historyRows.length ? (
+          <MacroHistoryChart rows={historyRows} />
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={history.isLoading ? '加载中…' : '该区间没有宏观事实'}
+          />
+        )}
+      </Card>
+
+      <Card title="宏观事实明细">
         {data.error && (
           <Alert type="error" showIcon message={`宏观数据加载失败：${String(data.error)}`} style={{ marginBottom: 12 }} />
         )}
@@ -191,7 +232,7 @@ export default function MacroData() {
           loading={data.isFetching}
           columns={columns}
           dataSource={data.data?.rows ?? []}
-          scroll={{ x: 1200 }}
+          scroll={{ x: 1560 }}
           pagination={{
             current: page,
             pageSize,

@@ -13,14 +13,14 @@
 | 输入 | 内容 | 说明 |
 |---|---|---|
 | `prev_state` | 上一官方交易日的组合状态 | 状态、持仓、现金、NAV、上次调仓日、segment 起始 |
-| `macro` | `risk_condition`、`breadth60`、`hs300_below_ma250`、`up_ratio_ma10` | 只读宏观事实；`up_ratio_ma10` 为 `fact_macro_daily.ret1_up_ratio` 的 10 日均值；缺失时引擎保持原状态 |
+| `macro` | `risk_condition`、`breadth60`、`hs300_below_ma250`、`up_ratio_ma10` | 只读宏观事实；`up_ratio_ma10` 直接读取 `fact_macro_daily.up_ratio_ma10`（宏观回填/盘后 patch/盘中快照写入，引擎不再动态滚动计算）；缺失时引擎保持原状态 |
 | `attack ranking` | 进攻排名 `ranks` / `status` | 进攻目标来源 |
 | `defense ranking` | 防御候选 `selected` / `vol` / `status` | 防御目标来源 |
 | `quotes` | 每只 ETF 的收盘价、价格日期、是否 stale | 盯市与调仓价格 |
 | `calendar` | 交易日序列 | 判断当天是否为固定五日节点 |
 | `names` | 代码 → 名称 | 展示与交易记录 |
 | `qfq_revision` | 前复权基准版本 | 保证输入口径一致 |
-| `overlay_vol20` | 沪深300 20 日已实现年化波动率 | 取自 `index_daily`（`fact_macro_daily.hs300_close` 补缺），严格截至当日收盘；供进攻暴露 overlay 使用 |
+| `overlay_vol20` | 沪深300 20 日已实现年化波动率 | 由宏观事实回填写入 `fact_macro_daily.hs300_vol20`；全天候读取原始事实后，由策略层按波动率参数计算暴露路径；严格截至当日收盘，旧库字段为空时回退 `index_daily` 重算；供进攻暴露 overlay 使用 |
 
 ### 输出
 
@@ -66,7 +66,7 @@
 | `null` | 宏观数据缺失 |
 
 > 危险象限 = 沪深300 在 MA250 下方且 `breadth60 < 30%`。`ret1_up_ratio` 为当日上涨权益 ETF 占比，
-> `up_ratio_ma10` 为其 10 日均值（常态约 50%）。
+> `up_ratio_ma10` 为其 10 日均值（常态约 50%），落库在 `fact_macro_daily.up_ratio_ma10`，盘中采样落库在 `fact_macro_intraday.up_ratio_ma10`。
 > 进攻转入防御使用 35% 阈值，避免在恐慌底部新开防御；已在防御中使用 30% 滞回阈值，
 > 只有更深恐慌（≤30%）或危险解除才允许在固定节点退出防御，避免 35% 边界附近反复切换。
 
@@ -244,7 +244,7 @@ next_path_exposure[D] = round(prev_path_exposure
 
 #### 信号定义（严格因果）
 
-- 行业/主题 ETF 池：`etfs.fund_type == '指数型-股票'`，剔除跨境类与宽基/风格类名称（关键词分类，不写死代码列表）；
+- 行业/主题 ETF 池：以数据库 `etf_category` 中已确认的 `industry_theme` 分类为准（v6 起不再使用代码关键词列表）；
 - T 日收盘（份额按系统既有口径滞后 1 个交易日）：
   - `cur = T-1` 日、`base = T-21` 日；
   - 对两端均有正份额、base 日有正价格的成分 ETF：
@@ -264,21 +264,32 @@ next_path_exposure[D] = round(prev_path_exposure
 - 非节点日、防御/现金状态：不因该乘数产生交易；防御目标不受影响；
 - `overlay_exposure` 仍然是沪深300波动率路径信号；`theme_risk_multiplier` 单独记录，实际节点缩放为二者乘积。
 
-#### 数据与接口字段
+#### 数据与接口字段（严格区分事实与策略）
 
-- `allweather_state_daily.theme_risk_multiplier`（REAL，旧库经 `ensure_schema()` 迁移）；
-- 记录页/全天候日详情/今日预估接口返回该字段；`/api/records/overview` 与 `/api/allweather/days` 包含它。
+- 宏观事实表只保存**原始事实**（旧库经 `ensure_schema()` 迁移）：
+  - `fact_macro_daily.hs300_vol20`：沪深300 20 日已实现年化波动率（信号日收盘口径）；
+  - `fact_macro_daily.theme_share_growth20`：行业/主题 ETF 20 日规模加权总份额增长率 `G_T`（严格因果，T-1 与 T-21 份额；有效成分不足 10 只时为 NULL）；
+- 策略层参数与变换（`app/finance/allweather/engine/theme_overlay.py` 与 `overlay.py`）负责把事实转换为仓位约束：
+  - `hs300_vol20` → 暴露路径（`20%/35%` 阈值、下限 `20%`、每日 `-20pp/+10pp`）；
+  - `theme_share_growth20` → 250 日因果分位 → `R_T <= 0.80` 不罚分、过热线性降至 `0.50` → 3 日因果平滑，得到策略结果 `theme_risk_multiplier`（0.5–1.0）；
+  - 上述参数属于策略层、可调整；宏观事实层不保存分位、映射结果或策略乘数。
+- 宏观事实回填 `app/finance/macro/build.py` 计算并写入两列原始事实；全天候 `FactsRepository` 读取宏观事实并在策略层计算 `overlay_exposure` / `theme_risk_multiplier`；旧库/旧种子字段为空或当日尚未结算时按实时口径兜底；
+- 盘中采样 `fact_macro_intraday` 同步记录盘中估算的 `hs300_vol20`（T-1 指数收盘 + 当日实时价）与 `theme_share_growth20`（最新已披露 T-1 份额），只作为盘中宏观事实快照，不覆盖收盘 `fact_macro_daily`；`/api/today/macro` 与宏观实时接口会随盘中快照返回这两列；
+- `allweather_state_daily.theme_risk_multiplier`（REAL，旧库经 `ensure_schema()` 迁移）记录策略当日实际使用值；
+- 记录页/全天候日详情/今日预估接口返回策略结果字段；`/api/records/overview` 与 `/api/allweather/days` 包含它；宏观事实分页接口 `/api/macro/daily` 返回两列原始事实。
 
 #### 代码位置
 
 | 文件 | 职责 |
 |---|---|
-| `app/finance/allweather/engine/theme_overlay.py` | 纯函数：主题分类、分位、分位映射、平滑 |
-| `app/finance/allweather/data/theme_flow.py` | 从 `etfs/etf_shares/etf_daily` 因果计算乘数序列 |
-| `app/finance/allweather/data/facts.py` | `theme_risk_multiplier(day)` 并装入 `DayFacts` |
+| `app/finance/allweather/engine/theme_overlay.py` | 策略层纯函数：分位、分位映射、平滑、参数与 `theme_risk_multipliers_from_growth` |
+| `app/finance/allweather/data/theme_flow.py` | 从 `etf_category/etf_shares/etf_daily` 因果计算原始事实 `G_T`；保留旧库乘数兜底 |
+| `app/finance/macro/build.py` | 计算并写入 `fact_macro_daily.hs300_vol20`、`theme_share_growth20` |
+| `app/finance/data/store.py` | 宏观事实新列建表/迁移/落库（移除策略乘数列） |
+| `app/finance/allweather/data/facts.py` | 读取宏观事实原始因子，在策略层装成 `DayFacts.overlay_vol20` / `theme_risk_multiplier` |
 | `app/finance/allweather/engine/step.py` | 节点目标按 `overlay_exposure × theme_risk_multiplier` 缩放并记录 |
-| `app/finance/allweather/data/store.py` | 新列建表/迁移/落库 |
-| `app/finance/allweather/runtime/preview.py` / `official.py` / `app/application/queries/records.py` / `app/api/routers/allweather.py` | 读取与输出字段 |
+| `app/finance/allweather/data/store.py` | 全天候状态新列建表/迁移/落库 |
+| `app/finance/allweather/runtime/preview.py` / `official.py` / `app/application/queries/records.py` / `app/api/routers/allweather.py` / `app/api/routers/macro.py` | 读取与输出字段 |
 
 #### 验证摘要（v5，含 1 日份额滞后）
 

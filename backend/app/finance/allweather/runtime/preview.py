@@ -118,20 +118,13 @@ def _macro_for_snapshot(
     threshold = (latest["breadth_threshold"] if latest else None) or 0.30
     if same_day and breadth is not None and hs300 is not None and ma250 is not None:
         below = float(hs300) < float(ma250)
-        current_ratio: float | None = None
-        up = current.get("up")
-        down = current.get("down")
-        flat = current.get("flat")
-        if all(isinstance(value, (int, float)) for value in (up, down, flat)):
-            total = float(up) + float(down) + float(flat)
-            if total > 0:
-                current_ratio = round(float(up) / total, 6)
-        if current_ratio is not None:
-            up_ratio_ma10 = repository.projected_up_ratio_ma10(day, current_ratio)
-        elif latest is not None:
-            up_ratio_ma10 = repository.up_ratio_ma10(str(latest["signal_date"])[:10])
-        else:
-            up_ratio_ma10 = None
+        up_ratio_ma10 = current.get("up_ratio_ma10")
+        if up_ratio_ma10 is None and latest is not None:
+            up_ratio_ma10 = (
+                latest["up_ratio_ma10"] if "up_ratio_ma10" in latest.keys() else None
+            )
+        if up_ratio_ma10 is not None:
+            up_ratio_ma10 = float(up_ratio_ma10)
         return (
             MacroDay(
                 date=day,

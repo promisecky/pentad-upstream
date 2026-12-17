@@ -71,6 +71,7 @@ class RebuildAllData:
             if not restored.get("skipped"):
                 seed_result = restored
                 step("ETF 分类初始化", self.market.bootstrap_etf_categories)
+                step("宏观10日均值补齐", self.macro.backfill_up_ratio_ma10)
         seed_cutoff = (
             str(seed_result.get("cutoff"))[:10]
             if seed_result is not None and seed_result.get("cutoff")
@@ -145,6 +146,8 @@ class RebuildAllData:
         else:
             # 没有种子或种子不可用时，保持原来的全量在线路径。
             step("ETF 清单", self.market.refresh_universe)
+            # 分类实体必须先于宏观事实/主题份额因子初始化。
+            step("ETF 分类初始化", self.market.bootstrap_etf_categories)
             if request.marketdata:
                 step("ETF 全历史日线", self.market.backfill_daily_full)
                 step("指数全历史", self.market.backfill_index)

@@ -68,6 +68,9 @@ def _provisional_row(history: list[dict[str, Any]], live: dict[str, Any]) -> dic
         "ret1_down_ratio": round(down / valid, 6) if valid else None,
         "ret1_flat_ratio": round(flat / valid, 6) if valid else None,
         "median_ret1": live.get("median_pct"),
+        "up_ratio_ma10": live.get("up_ratio_ma10"),
+        "hs300_vol20": live.get("hs300_vol20"),
+        "theme_share_growth20": live.get("theme_share_growth20"),
         "intraday": True,
     }
 

@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS fact_macro_daily (
     ret1_down_ratio REAL,
     ret1_flat_ratio REAL,
     median_ret1 REAL,
+    up_ratio_ma10 REAL,
+    hs300_vol20 REAL,
+    theme_share_growth20 REAL,
     generated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS fact_macro_breadth (
@@ -56,6 +59,9 @@ CREATE TABLE IF NOT EXISTS fact_macro_intraday (
     median_pct REAL,
     hs300_price REAL,
     hs300_pct REAL,
+    up_ratio_ma10 REAL,
+    hs300_vol20 REAL,
+    theme_share_growth20 REAL,
     PRIMARY KEY (trade_date, ts)
 );
 """
@@ -70,6 +76,15 @@ _MACRO_DAILY_MIGRATIONS = {
     "ret1_down_ratio": "REAL",
     "ret1_flat_ratio": "REAL",
     "median_ret1": "REAL",
+    "up_ratio_ma10": "REAL",
+    "hs300_vol20": "REAL",
+    "theme_share_growth20": "REAL",
+}
+
+_MACRO_INTRADAY_MIGRATIONS = {
+    "up_ratio_ma10": "REAL",
+    "hs300_vol20": "REAL",
+    "theme_share_growth20": "REAL",
 }
 
 
@@ -84,6 +99,15 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     _ensure_columns(conn, "fact_macro_daily", _MACRO_DAILY_MIGRATIONS)
+    _ensure_columns(conn, "fact_macro_intraday", _MACRO_INTRADAY_MIGRATIONS)
+    # 旧过渡版本曾把策略乘数写进宏观事实；严格事实/策略分离后移除该列。
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(fact_macro_daily)")}
+    if "theme_risk_multiplier" in columns:
+        try:
+            with conn:
+                conn.execute("ALTER TABLE fact_macro_daily DROP COLUMN theme_risk_multiplier")
+        except sqlite3.OperationalError:
+            pass
 
 
 def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
@@ -95,8 +119,9 @@ def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
             """INSERT OR REPLACE INTO fact_macro_daily
             (signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60,
              breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat,
-             ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, generated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+             ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1,
+             up_ratio_ma10, hs300_vol20, theme_share_growth20, generated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [
                 (
                     r["signal_date"],
@@ -114,6 +139,9 @@ def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
                     r.get("ret1_down_ratio"),
                     r.get("ret1_flat_ratio"),
                     r.get("median_ret1"),
+                    r.get("up_ratio_ma10"),
+                    r.get("hs300_vol20"),
+                    r.get("theme_share_growth20"),
                     r.get("generated_at") or now,
                 )
                 for r in rows
@@ -171,8 +199,9 @@ def insert_macro_intraday(conn: sqlite3.Connection, row: dict[str, Any]) -> None
     with conn:
         conn.execute(
             """INSERT OR REPLACE INTO fact_macro_intraday
-            (trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct, hs300_price, hs300_pct)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct,
+             hs300_price, hs300_pct, up_ratio_ma10, hs300_vol20, theme_share_growth20)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 row["trade_date"],
                 row["ts"],
@@ -186,6 +215,9 @@ def insert_macro_intraday(conn: sqlite3.Connection, row: dict[str, Any]) -> None
                 row.get("median_pct"),
                 row.get("hs300_price"),
                 row.get("hs300_pct"),
+                row.get("up_ratio_ma10"),
+                row.get("hs300_vol20"),
+                row.get("theme_share_growth20"),
             ),
         )
 

@@ -101,6 +101,10 @@ class _Macro:
         self.calls.append(("macro.rebuild_breadth", day))
         return {"rows": 1}
 
+    def backfill_up_ratio_ma10(self):
+        self.calls.append(("macro.backfill_up_ratio_ma10",))
+        return {"rows": 1}
+
 
 class _Rankings:
     def __init__(self, calls: list[tuple]) -> None:
@@ -192,6 +196,7 @@ def test_rebuild_runs_steps_in_dependency_order():
     assert calls == [
         ("calendar.refresh", True),
         ("market.refresh_universe",),
+        ("market.bootstrap_etf_categories",),
         ("market.backfill_daily_full",),
         ("market.backfill_index",),
         ("market.backfill_shares_range", "2026-12-03"),
@@ -218,6 +223,7 @@ def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
     assert calls == [
         ("seed.restore", "2026-12-01"),
         ("market.bootstrap_etf_categories",),
+        ("macro.backfill_up_ratio_ma10",),
         ("calendar.refresh", True),
         ("market.refresh_universe",),
         ("market.backfill_daily_incremental", "2026-12-01"),
@@ -245,6 +251,13 @@ def test_rebuild_with_complete_seed_skips_online_steps():
     assert calls == [
         ("seed.restore", "2026-12-03"),
         ("market.bootstrap_etf_categories",),
+        ("macro.backfill_up_ratio_ma10",),
         ("calendar.refresh", True),
     ]
-    assert [step["name"] for step in result["steps"]] == ["种子数据", "ETF 分类初始化", "交易日历", "在线补齐"]
+    assert [step["name"] for step in result["steps"]] == [
+        "种子数据",
+        "ETF 分类初始化",
+        "宏观10日均值补齐",
+        "交易日历",
+        "在线补齐",
+    ]

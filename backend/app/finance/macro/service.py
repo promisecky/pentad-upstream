@@ -24,6 +24,9 @@ class MacroService:
         rows = payload.get("etfs") or []
         return {"rows": analytics_repo.replace_macro_breadth(conn, day, rows)}
 
+    def backfill_up_ratio_ma10(self) -> dict[str, Any]:
+        return build.backfill_up_ratio_ma10(get_conn())
+
     def history(self) -> list[dict[str, Any]]:
         return history.macro_history(get_conn())
 

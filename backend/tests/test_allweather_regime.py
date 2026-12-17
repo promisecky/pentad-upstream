@@ -29,33 +29,33 @@ def test_regime_bear_requires_danger_and_not_panic_exhausted() -> None:
     assert classify_regime(_macro(risk=True, up10=None)) == BEAR
 
 
-def test_facts_repository_builds_rolling_up_ratio_ma10() -> None:
+def test_facts_repository_reads_up_ratio_ma10_from_macro_rows() -> None:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     ensure_schemas(conn)
-    ratios = [0.40, 0.45, 0.50, 0.55, 0.60, 0.35, 0.30, 0.25, 0.20, 0.10, 0.50]
+    values = [
+        ("2026-01-05", 0.40, 0.50),
+        ("2026-01-10", 0.45, 0.37),
+        ("2026-01-11", 0.50, 0.38),
+    ]
     with conn:
         conn.executemany(
             "INSERT INTO fact_macro_daily "
-            "(signal_date, hs300_below_ma250, breadth_threshold, risk_condition, ret1_up_ratio) "
-            "VALUES (?, 1, 0.3, 1, ?)",
-            [(f"2026-01-{index + 1:02d}", ratio) for index, ratio in enumerate(ratios)],
+            "(signal_date, hs300_below_ma250, breadth_threshold, risk_condition, "
+            " ret1_up_ratio, up_ratio_ma10) VALUES (?, 1, 0.3, 1, ?, ?)",
+            values,
         )
     repo = FactsRepository(conn)
     assert repo.up_ratio_ma10("2026-01-04") is None
-    assert repo.up_ratio_ma10("2026-01-05") == 0.5
+    assert repo.up_ratio_ma10("2026-01-05") == 0.50
     assert repo.up_ratio_ma10("2026-01-10") == 0.37
-    # 第 11 天只保留最近 10 期（02..11 日）。
     assert repo.up_ratio_ma10("2026-01-11") == 0.38
     macro = repo._macro("2026-01-11")
     assert macro is not None and macro.up_ratio_ma10 == 0.38
-    # 盘中预估：前 9 期 + 当日上涨占比。
-    assert repo.projected_up_ratio_ma10("2026-01-12", 0.50) == 0.385
-    assert repo.projected_up_ratio_ma10("2026-01-12", None) is None
     conn.close()
 
 
-def test_preview_macro_projects_up_ratio_ma10_from_intraday_up_ratio() -> None:
+def test_preview_macro_uses_intraday_snapshot_up_ratio_ma10() -> None:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     ensure_schemas(conn)
@@ -64,8 +64,8 @@ def test_preview_macro_projects_up_ratio_ma10_from_intraday_up_ratio() -> None:
         conn.executemany(
             "INSERT INTO fact_macro_daily "
             "(signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
-            " breadth_threshold, risk_condition, ret1_up_ratio) "
-            "VALUES (?, 3900, 4000, 1, 0.2, 0.3, 1, 0.30)",
+            " breadth_threshold, risk_condition, ret1_up_ratio, up_ratio_ma10) "
+            "VALUES (?, 3900, 4000, 1, 0.2, 0.3, 1, 0.30, 0.30)",
             [(day,) for day in dates],
         )
     repo = FactsRepository(conn)
@@ -77,6 +77,7 @@ def test_preview_macro_projects_up_ratio_ma10_from_intraday_up_ratio() -> None:
         "up": 2,
         "down": 8,
         "flat": 0,
+        "up_ratio_ma10": 0.29,
     }
     macro, source = _macro_for_snapshot(conn, "2026-01-10", market, repo)
     assert source == "intraday_projected"

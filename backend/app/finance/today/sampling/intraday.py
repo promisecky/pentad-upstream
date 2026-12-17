@@ -13,12 +13,12 @@ from typing import Any
 
 from app.core import clock as data_clock
 from app.core.contracts import BREADTH_THRESHOLD
+from app.finance.allweather.data.theme_flow import build_theme_share_growth_series
+from app.finance.allweather.engine.overlay import compute_vol20_series
 from app.finance.api import get_market_api
 from app.finance.data import store as analytics_repo
 from app.finance.macro.indicator import (
-    average_up_ratios,
     point_up_ratio,
-    prior_up_ratios,
     projected_up_ratio_ma10,
 )
 
@@ -62,6 +62,36 @@ def _thresholds(conn: Any, signal_date: str) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def _intraday_hs300_vol20(conn: Any, today: str, live_price: float | None) -> float | None:
+    """盘中估算：用截至 T-1 的沪深300收盘 + 当前实时价，计算当日 20 日年化波动率。"""
+    if live_price is None or not live_price > 0:
+        return None
+    rows = conn.execute(
+        "SELECT date, close FROM index_daily WHERE code='000300' AND date < ? "
+        "AND close IS NOT NULL AND close > 0 ORDER BY date DESC LIMIT 25",
+        (today,),
+    ).fetchall()
+    closes = {str(row[0])[:10]: float(row[1]) for row in reversed(rows)}
+    closes[today] = float(live_price)
+    dates, vols = compute_vol20_series(closes)
+    if dates and dates[-1] == today:
+        return round(float(vols[-1]), 8)
+    return None
+
+
+def _today_theme_share_growth20(conn: Any, today: str) -> float | None:
+    """盘中原始事实：用最新已披露份额（T-1）计算当日行业/主题 ETF 20日规模加权份额增长。"""
+    calendar = [
+        str(row[0])[:10]
+        for row in conn.execute("SELECT date FROM trade_calendar ORDER BY date")
+    ]
+    if today not in calendar:
+        return None
+    growth = build_theme_share_growth_series(conn, calendar)
+    value = growth.get(today)
+    return None if value is None else round(float(value), 8)
+
+
 def _empty_state(today: str, as_of: str | None) -> dict[str, Any]:
     return {
         "trade_date": today,
@@ -79,6 +109,8 @@ def _empty_state(today: str, as_of: str | None) -> dict[str, Any]:
         "flat": 0,
         "median_pct": None,
         "hs300": None,
+        "hs300_vol20": None,
+        "theme_share_growth20": None,
     }
 
 
@@ -103,21 +135,21 @@ def _state_from_point(today: str, as_of: str | None, point: dict[str, Any]) -> d
             if point.get("hs300_price") is not None
             else None
         ),
+        "hs300_vol20": point.get("hs300_vol20"),
+        "theme_share_growth20": point.get("theme_share_growth20"),
     }
 
 
 def _series(conn: Any, today: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    prior = prior_up_ratios(conn, today)
     for row in analytics_repo.list_macro_intraday(conn, today):
         ts = str(row["ts"])
-        current = point_up_ratio(row["up"], row["down"], row["flat"])
         out.append(
             {
                 "ts": ts,
                 "time": ts[11:16] if len(ts) >= 16 else ts,
                 "breadth60": row["breadth60"],
-                "up_ratio_ma10": average_up_ratios([*prior, current]),
+                "up_ratio_ma10": row.get("up_ratio_ma10"),
                 "above": row["above"],
                 "below": row["below"],
                 "valid": row["valid"],
@@ -127,6 +159,8 @@ def _series(conn: Any, today: str) -> list[dict[str, Any]]:
                 "median_pct": row["median_pct"],
                 "hs300_price": row["hs300_price"],
                 "hs300_pct": row["hs300_pct"],
+                "hs300_vol20": row.get("hs300_vol20"),
+                "theme_share_growth20": row.get("theme_share_growth20"),
             }
         )
     return out
@@ -224,13 +258,17 @@ def compute(
         hs = valid_quotes.get(_INDEX_CODE)
         breadth = round(above / valid, 6)
         current_ratio = point_up_ratio(up, down, flat)
+        up_ratio_ma10 = projected_up_ratio_ma10(conn, today, current_ratio)
+        hs_price = float(hs["price"]) if hs is not None and hs.get("price") else None
+        hs300_vol20 = _intraday_hs300_vol20(conn, today, hs_price)
+        theme_share_growth20 = _today_theme_share_growth20(conn, today)
         state = {
             "trade_date": today,
             "as_of": as_of,
             "quote_as_of": quote_as_of,
             "live": True,
             "breadth60": breadth,
-            "up_ratio_ma10": projected_up_ratio_ma10(conn, today, current_ratio),
+            "up_ratio_ma10": up_ratio_ma10,
             "above": above,
             "below": below,
             "valid": valid,
@@ -240,10 +278,12 @@ def compute(
             "flat": flat,
             "median_pct": round(statistics.median(pcts), 6) if pcts else None,
             "hs300": (
-                {"price": float(hs["price"]), "pct": hs.get("pct")}
-                if hs is not None
+                {"price": hs_price, "pct": hs.get("pct")}
+                if hs is not None and hs_price is not None
                 else None
             ),
+            "hs300_vol20": hs300_vol20,
+            "theme_share_growth20": theme_share_growth20,
         }
         analytics_repo.insert_macro_intraday(
             conn,
@@ -258,8 +298,11 @@ def compute(
                 "down": down,
                 "flat": flat,
                 "median_pct": state["median_pct"],
-                "hs300_price": state["hs300"]["price"] if state["hs300"] else None,
-                "hs300_pct": state["hs300"]["pct"] if state["hs300"] else None,
+                "hs300_price": hs_price,
+                "hs300_pct": hs.get("pct") if hs is not None else None,
+                "up_ratio_ma10": up_ratio_ma10,
+                "hs300_vol20": hs300_vol20,
+                "theme_share_growth20": theme_share_growth20,
             },
         )
         _last = {**state, "_cached_at": time.time(), "_sampled_at_ms": data_clock.now_ms(now)}

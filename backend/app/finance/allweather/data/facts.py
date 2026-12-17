@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
+from bisect import bisect_right
 from typing import Any
 
-from app.core.contracts import UP_RATIO_MA_MIN_PERIODS, UP_RATIO_MA_WINDOW
 from app.finance.allweather.data.store import latest_fact_date
 from app.finance.allweather.data.theme_flow import build_theme_risk_multipliers
 from app.finance.allweather.engine.models import (
@@ -25,6 +25,7 @@ from app.finance.allweather.engine.overlay import (
     compute_vol20_series,
     vol20_asof,
 )
+from app.finance.allweather.engine.theme_overlay import theme_risk_multipliers_from_growth
 from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION, TREASURY_CODE
 
@@ -55,52 +56,64 @@ class FactsRepository:
             str(row["signal_date"])[:10]: dict(row)
             for row in conn.execute("SELECT * FROM fact_macro_daily ORDER BY signal_date")
         }
-        self._macro_dates = sorted(self.macro_rows)
-        self.up_ratio_ma10_by_date = self._build_up_ratio_ma10()
-        self._hs300_closes = self._load_hs300_closes()
-        self._overlay_vol_dates, self._overlay_vols = compute_vol20_series(
-            self._hs300_closes
+        # 两个 overlay 因子优先从 fact_macro_daily 字段读取；旧库/旧种子字段为空时再按历史口径兜底。
+        self._macro_vol_points = sorted(
+            (day, float(row["hs300_vol20"]))
+            for day, row in self.macro_rows.items()
+            if row.get("hs300_vol20") is not None
         )
+        self._macro_vol_dates = [day for day, _ in self._macro_vol_points]
+        self._macro_vols = [value for _, value in self._macro_vol_points]
+        self._legacy_vol_dates: list[str] | None = None
+        self._legacy_vols: list[float] | None = None
         overlay_dates = sorted(
-            set(self.calendar) | set(self._hs300_closes) | set(self.macro_rows)
+            set(self.calendar) | set(self._macro_vol_dates) | set(self.macro_rows)
         )
-        self.overlay_exposure_by_date = build_exposure_series(
-            overlay_dates, self._overlay_vol_dates, self._overlay_vols
-        )
-        self.theme_risk_multiplier_by_date = build_theme_risk_multipliers(
-            self.conn, self.calendar
-        )
-
-    @staticmethod
-    def _average_up_ratio(window: list[Any]) -> float | None:
-        values = [float(value) for value in window if value is not None]
-        if len(values) < UP_RATIO_MA_MIN_PERIODS:
-            return None
-        return round(sum(values) / len(values), 6)
-
-    def _build_up_ratio_ma10(self) -> dict[str, float | None]:
-        """按交易日滚动 10 期 ret1_up_ratio，保留与原回测一致的 min_periods=5。"""
-        result: dict[str, float | None] = {}
-        window: list[Any] = []
-        for day in self._macro_dates:
-            window.append(self.macro_rows[day].get("ret1_up_ratio"))
-            if len(window) > UP_RATIO_MA_WINDOW:
-                window.pop(0)
-            result[day] = self._average_up_ratio(window)
-        return result
+        if self._macro_vol_points:
+            # 宏观事实从 2015 开始，冷启动断点前用指数历史补足暴露路径的预热段；
+            # 宏观事实覆盖到的交易日一律使用 fact_macro_daily.hs300_vol20。
+            closes = self._load_hs300_closes()
+            legacy_dates, legacy_vols = compute_vol20_series(closes)
+            self._legacy_vol_dates, self._legacy_vols = legacy_dates, legacy_vols
+            first_macro_day = self._macro_vol_dates[0]
+            warmup = [
+                (day, value)
+                for day, value in zip(legacy_dates, legacy_vols)
+                if day < first_macro_day
+            ]
+            exposure_vol_dates = [day for day, _ in warmup] + self._macro_vol_dates
+            exposure_vols = [value for _, value in warmup] + self._macro_vols
+            overlay_dates = sorted(set(overlay_dates) | set(closes))
+            self.overlay_exposure_by_date: dict[str, float] | None = build_exposure_series(
+                overlay_dates, exposure_vol_dates, exposure_vols
+            )
+        else:
+            self.overlay_exposure_by_date = None
+        # 严格事实/策略分离：宏观事实只存原始 theme_share_growth20；
+        # 分位、阈值映射、平滑与乘数属于策略层，在这里按策略参数计算。
+        theme_growth_values = [
+            None
+            if day not in self.macro_rows
+            else self.macro_rows[day].get("theme_share_growth20")
+            for day in self.calendar
+        ]
+        self._has_theme_growth_fact = any(value is not None for value in theme_growth_values)
+        if self._has_theme_growth_fact:
+            theme_multipliers = theme_risk_multipliers_from_growth(theme_growth_values)
+            self.theme_risk_multiplier_by_date = dict(
+                zip(self.calendar, theme_multipliers)
+            )
+        else:
+            self.theme_risk_multiplier_by_date = {}
+        self._theme_risk_fallback: dict[str, float] | None = None
 
     def up_ratio_ma10(self, day: str) -> float | None:
-        return self.up_ratio_ma10_by_date.get(day)
-
-    def projected_up_ratio_ma10(self, day: str, current_ratio: float | None) -> float | None:
-        """用 day 之前最后 9 条日度事实 + day 的盘中上涨占比估算当日 10 日均值。"""
-        if current_ratio is None:
+        """读取 fact_macro_daily.up_ratio_ma10（宏观事实字段，不在引擎内动态滚动）。"""
+        row = self.macro_rows.get(str(day)[:10])
+        if row is None:
             return None
-        prior = [item for item in self._macro_dates if item < day][-(UP_RATIO_MA_WINDOW - 1) :]
-        window = [self.macro_rows[item].get("ret1_up_ratio") for item in prior]
-        window.append(float(current_ratio))
-        return self._average_up_ratio(window)
-
+        value = row.get("up_ratio_ma10")
+        return None if value is None else float(value)
 
     def _load_hs300_closes(self) -> dict[str, float]:
         """读取沪深300收盘价；index_daily 为主，fact_macro_daily 补缺口。"""
@@ -126,17 +139,64 @@ class FactsRepository:
             pass
         return closes
 
+    def _legacy_vol_series(self) -> tuple[list[str], list[float]]:
+        """兼容旧库/旧种子：宏观字段尚未回填时按 index_daily 重算 vol20。"""
+        if self._legacy_vol_dates is None or self._legacy_vols is None:
+            self._legacy_vol_dates, self._legacy_vols = compute_vol20_series(
+                self._load_hs300_closes()
+            )
+        return self._legacy_vol_dates, self._legacy_vols
+
+    def _ensure_overlay_exposure(self) -> dict[str, float]:
+        if self.overlay_exposure_by_date is None:
+            closes = self._load_hs300_closes()
+            vol_dates, vols = self._legacy_vol_series()
+            overlay_dates = sorted(
+                set(self.calendar) | set(closes) | set(self.macro_rows)
+            )
+            self.overlay_exposure_by_date = build_exposure_series(
+                overlay_dates, vol_dates, vols
+            )
+        return self.overlay_exposure_by_date
+
     def overlay_vol20(self, day: str) -> float | None:
-        """截至 day 收盘后最近一个可计算的沪深300 20 日年化波动率。"""
-        return vol20_asof(str(day)[:10], self._overlay_vol_dates, self._overlay_vols)
+        """读取 fact_macro_daily.hs300_vol20；缺失时回退旧口径重算。"""
+        day_text = str(day)[:10]
+        row = self.macro_rows.get(day_text)
+        if row is not None:
+            value = row.get("hs300_vol20")
+            if value is not None:
+                return float(value)
+            vol_dates, vols = self._legacy_vol_series()
+            return vol20_asof(day_text, vol_dates, vols)
+        if self._macro_vol_dates:
+            idx = bisect_right(self._macro_vol_dates, day_text) - 1
+            if idx >= 0:
+                return self._macro_vols[idx]
+        return None
 
     def overlay_exposure_for_day(self, day: str) -> float:
         """按连续历史预热得到的 day 日开盘适用暴露，用于冷启动初始状态。"""
-        return self.overlay_exposure_by_date.get(str(day)[:10], 1.0)
+        return self._ensure_overlay_exposure().get(str(day)[:10], 1.0)
+
+    def theme_share_growth20(self, day: str) -> float | None:
+        """读取 fact_macro_daily.theme_share_growth20 原始事实（20日规模加权份额增长）。"""
+        row = self.macro_rows.get(str(day)[:10])
+        if row is None:
+            return None
+        value = row.get("theme_share_growth20")
+        return None if value is None else float(value)
 
     def theme_risk_multiplier(self, day: str) -> float:
-        """行业/主题 ETF 份额过热乘数（0.5~1），历史不足默认 1.0。"""
-        return self.theme_risk_multiplier_by_date.get(str(day)[:10], 1.0)
+        """策略层由原始 theme_share_growth20 计算过热乘数；当日未结算时按实时口径兜底。"""
+        day_text = str(day)[:10]
+        if self._has_theme_growth_fact and day_text in self.macro_rows:
+            return self.theme_risk_multiplier_by_date.get(day_text, 1.0)
+        if self._theme_risk_fallback is None:
+            self._theme_risk_fallback = build_theme_risk_multipliers(
+                self.conn, self.calendar
+            )
+        return self._theme_risk_fallback.get(day_text, 1.0)
 
     # ------------------------------------------------------------------ range
     def trading_days(self, start: str, end: str) -> list[str]:
@@ -166,7 +226,7 @@ class FactsRepository:
             risk_condition=bool(row["risk_condition"]),
             breadth60=row.get("breadth60"),
             breadth_threshold=row.get("breadth_threshold"),
-            up_ratio_ma10=self.up_ratio_ma10_by_date.get(str(row["signal_date"])[:10]),
+            up_ratio_ma10=row.get("up_ratio_ma10"),
             hs300_close=row.get("hs300_close"),
             hs300_ma250=row.get("hs300_ma250"),
             hs300_below_ma250=_bool(row.get("hs300_below_ma250")),

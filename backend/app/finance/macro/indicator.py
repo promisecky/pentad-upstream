@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Iterable
 from typing import Any
 
 from app.core.contracts import UP_RATIO_MA_MIN_PERIODS, UP_RATIO_MA_WINDOW
@@ -19,6 +21,18 @@ def average_up_ratios(values: list[Any]) -> float | None:
     if len(nums) < UP_RATIO_MA_MIN_PERIODS:
         return None
     return round(sum(nums) / len(nums), 6)
+
+
+def build_up_ratio_ma10_map(
+    rows: Iterable[tuple[str, float | None]],
+) -> dict[str, float | None]:
+    """按 signal_date 升序输入逐日 ret1_up_ratio，返回逐日 10 日均上涨占比。"""
+    result: dict[str, float | None] = {}
+    window: deque[float | None] = deque(maxlen=UP_RATIO_MA_WINDOW)
+    for day, ratio in rows:
+        window.append(ratio)
+        result[day] = average_up_ratios(list(window))
+    return result
 
 
 def point_up_ratio(up: Any, down: Any, flat: Any) -> float | None:

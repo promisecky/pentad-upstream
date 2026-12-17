@@ -75,3 +75,21 @@ def causal_percentile_ranks(
             continue
         ranks[index] = sum(1 for item in observed if item <= value) / float(len(observed))
     return ranks
+
+
+def theme_risk_multipliers_from_growth(
+    growth: Sequence[float | None],
+    *,
+    rank_window: int = THEME_RANK_WINDOW,
+    rank_min_obs: int = THEME_RANK_MIN_OBS,
+    smooth_days: int = THEME_OUTPUT_SMOOTH_DAYS,
+) -> list[float]:
+    """策略层：把宏观事实中的原始份额增长率转换为过热结构乘数（0.5~1.0）。
+
+    这里集中承载策略参数（分位窗口、观测下限、阈值映射、平滑天数）；
+    宏观事实层只保存原始 `theme_share_growth20`，不混入参数化结果。
+    """
+    ranks = causal_percentile_ranks(growth, window=rank_window, min_obs=rank_min_obs)
+    raw = [map_theme_rank_to_multiplier(rank) for rank in ranks]
+    smoothed = smooth_theme_multipliers(raw, smooth_days)
+    return [round(max(0.0, min(1.0, float(value))), 8) for value in smoothed]

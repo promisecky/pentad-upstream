@@ -29,6 +29,8 @@ RowReport = Callable[[str, int, int], None]
 SEED_TABLES: tuple[str, ...] = (
     "app_meta",
     "etfs",
+    "etf_category_rule",
+    "etf_category",
     "trade_calendar",
     "indices",
     "etf_daily",

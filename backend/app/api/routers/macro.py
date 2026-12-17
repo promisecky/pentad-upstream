@@ -102,7 +102,8 @@ def macro_daily(
     rows = conn.execute(
         "SELECT signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
         "breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat, "
-        "ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, generated_at "
+        "ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, "
+        "up_ratio_ma10, hs300_vol20, theme_share_growth20, generated_at "
         f"FROM fact_macro_daily {where} ORDER BY signal_date DESC LIMIT ? OFFSET ?",
         [*params, page_size, (page - 1) * page_size],
     ).fetchall()
@@ -133,6 +134,18 @@ def macro_daily(
             "stale": bool(last and latest and last < latest),
         },
     }
+
+
+@router.get("/history")
+def macro_history_series(
+    start: Optional[str] = None,  # noqa: UP045
+    end: Optional[str] = None,  # noqa: UP045
+) -> dict[str, Any]:
+    """宏观事实日线序列（只读 fact_macro_daily + 指数 OHLC，供图表分析）。"""
+    conn = get_conn()
+    start_day, end_day = _day(start), _day(end)
+    rows = macro_history(conn, start=start_day, end=end_day)
+    return {"rows": rows}
 
 
 @router.get("/overview")

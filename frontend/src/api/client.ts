@@ -13,6 +13,7 @@ import type {
   KlineResponse,
   MacdStatesResponse,
   MacroDailyPage,
+  MacroHistoryResponse,
   RankingFactors,
   RankingMeta,
   RankingPage,
@@ -166,6 +167,14 @@ export const fetchMacroDaily = (params: {
   if (params.start) search.set('start', params.start);
   if (params.end) search.set('end', params.end);
   return getJson<MacroDailyPage>(`/api/macro/daily?${search.toString()}`);
+};
+
+export const fetchMacroHistory = (params: { start?: string | null; end?: string | null }) => {
+  const search = new URLSearchParams();
+  if (params.start) search.set('start', params.start);
+  if (params.end) search.set('end', params.end);
+  const suffix = search.toString();
+  return getJson<MacroHistoryResponse>(`/api/macro/history${suffix ? `?${suffix}` : ''}`);
 };
 
 export const fetchCalendarMeta = () => getJson<CalendarMeta>('/api/calendar/meta');

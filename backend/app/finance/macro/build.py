@@ -10,9 +10,12 @@ from typing import Any
 
 import pandas as pd
 
-from app.core.contracts import BREADTH_THRESHOLD
+from app.core.contracts import BREADTH_THRESHOLD, UP_RATIO_MA_WINDOW
+from app.finance.allweather.data.theme_flow import build_theme_share_growth_series
+from app.finance.allweather.engine.overlay import compute_vol20_series
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.data import store as analytics_repo
+from app.finance.macro.indicator import build_up_ratio_ma10_map
 from app.finance.macro.snapshot import equity_codes as _equity_codes
 
 
@@ -68,6 +71,23 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
     idx["date"] = pd.to_datetime(idx.date)
     hs = idx.set_index("date").close.sort_index()
     hs_ma = hs.rolling(250).mean()
+    idx_closes = {
+        day.strftime("%Y-%m-%d"): float(close)
+        for day, close in hs.items()
+        if pd.notna(close) and float(close) > 0
+    }
+    vol_dates, vols = compute_vol20_series(idx_closes)
+    vol_by_date = dict(zip(vol_dates, vols))
+    calendar_dates = [
+        str(row[0])[:10]
+        for row in conn.execute("SELECT date FROM trade_calendar ORDER BY date")
+    ]
+    if not calendar_dates:
+        calendar_dates = sorted(
+            {day.strftime("%Y-%m-%d") for day in breadth.index}
+            | {day.strftime("%Y-%m-%d") for day in hs.index}
+        )
+    theme_growth_by_date = build_theme_share_growth_series(conn, calendar_dates)
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     rows = []
     for day, value in breadth.items():
@@ -78,6 +98,7 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
         # 指数当日收盘未发布时不能落事实：缺数据不等于风险解除，等下一次重建再补。
         if pd.isna(hs_close):
             continue
+        day_text = day.strftime("%Y-%m-%d")
         below = bool(pd.notna(hs_ma250) and hs_close < hs_ma250)
         valid_n = int(ret1_n.loc[day])
         up_n = int(ret1_up.loc[day])
@@ -86,7 +107,7 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
         median_ret1 = ret1_median.loc[day]
         rows.append(
             {
-                "signal_date": day.strftime("%Y-%m-%d"),
+                "signal_date": day_text,
                 "hs300_close": None if pd.isna(hs_close) else round(float(hs_close), 4),
                 "hs300_ma250": None if pd.isna(hs_ma250) else round(float(hs_ma250), 4),
                 "hs300_below_ma250": below,
@@ -101,9 +122,24 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
                 "ret1_down_ratio": round(down_n / valid_n, 6) if valid_n else None,
                 "ret1_flat_ratio": round(flat_n / valid_n, 6) if valid_n else None,
                 "median_ret1": None if pd.isna(median_ret1) else round(float(median_ret1), 6),
+                "up_ratio_ma10": None,
+                "hs300_vol20": vol_by_date.get(day_text),
+                "theme_share_growth20": theme_growth_by_date.get(day_text),
                 "generated_at": now,
             }
         )
+    # 10日均上涨：复用范围开始前最近 N-1 条已落库宏观事实，再与本次新行拼接计算。
+    prior_rows = conn.execute(
+        "SELECT signal_date, ret1_up_ratio FROM fact_macro_daily WHERE signal_date < ? "
+        "ORDER BY signal_date DESC LIMIT ?",
+        (str(start)[:10], UP_RATIO_MA_WINDOW - 1),
+    ).fetchall()
+    ratio_rows = [
+        (str(row[0])[:10], row[1]) for row in reversed(prior_rows)
+    ] + [(row["signal_date"], row["ret1_up_ratio"]) for row in rows]
+    ratio_map = build_up_ratio_ma10_map(ratio_rows)
+    for row in rows:
+        row["up_ratio_ma10"] = ratio_map.get(row["signal_date"])
     # 旧版本在指数缺失时写过 risk=false 的脏行；范围重建时一并清掉，避免继续被当成“风险解除”。
     with conn:
         conn.execute(
@@ -111,3 +147,20 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
             (start, str(end)[:10]),
         )
     return {"rows": analytics_repo.replace_macro(conn, rows), "start": start, "end": end}
+
+
+def backfill_up_ratio_ma10(conn: sqlite3.Connection) -> dict[str, Any]:
+    """按已落库 ret1_up_ratio 重算全部 fact_macro_daily.up_ratio_ma10（重建/迁移补数）。"""
+    analytics_repo.ensure_schema(conn)
+    rows = conn.execute(
+        "SELECT signal_date, ret1_up_ratio FROM fact_macro_daily ORDER BY signal_date"
+    ).fetchall()
+    ratio_map = build_up_ratio_ma10_map(
+        (str(row[0])[:10], row[1]) for row in rows
+    )
+    with conn:
+        conn.executemany(
+            "UPDATE fact_macro_daily SET up_ratio_ma10=? WHERE signal_date=?",
+            [(value, day) for day, value in ratio_map.items()],
+        )
+    return {"rows": len(ratio_map)}
