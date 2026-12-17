@@ -78,7 +78,7 @@ VITE_APP_BASE=/pentad/ npm run build   # subpath deployment
 
 `PENTAD_HOME` (fallback `DAILYSCOPE_HOME`) defaults to `<repo>/data`; the SQLite DB is `<PENTAD_HOME>/dailyscope.db`. The repo may contain a ~779 MB production snapshot locally for cold start; `data/*.db*` is gitignored and must be copied separately.
 
-`backend/seed/` is the tracked warm-start snapshot (gzip CSV + manifest, currently 19 tables / ~96 MB). `RebuildAllData` defaults to `use_seed=true`: it restores empty tables first, then only fetches/rebuilds dates after the seed cutoff. If the seed already covers the requested end date, online backfills are skipped; use `reset_allweather=true` when a full allweather recomputation is explicitly required. Regenerate the seed from a current DB with `scripts/build_seed.py`; restore it with `scripts/restore_seed.py`.
+`backend/seed/` is the tracked warm-start snapshot (gzip CSV + manifest, currently 21 tables / ~96 MB, including ETF list/category, market data, macro, rankings and allweather daily records). `RebuildAllData` defaults to `use_seed=true`: it restores empty tables first, then only fetches/rebuilds dates after the seed cutoff. If the seed already covers the requested end date, online backfills are skipped; use `reset_allweather=true` when a full allweather recomputation is explicitly required. Regenerate the seed from a current DB with `scripts/build_seed.py`; restore it with `scripts/restore_seed.py`.
 
 ## Architecture
 

@@ -1,11 +1,11 @@
 {
   "format": 2,
-  "generated_at": "2026-12-13 11:14:55",
-  "cutoff": "2026-12-11",
+  "generated_at": "2026-12-17 23:30:49",
+  "cutoff": "2026-12-17",
   "source": "dailyscope.db",
   "tables": {
     "app_meta": {
-      "rows": 2,
+      "rows": 5,
       "columns": [
         "key",
         "value",
@@ -20,17 +20,17 @@
       "date_column": null
     },
     "etfs": {
-      "rows": 1908,
+      "rows": 1911,
       "columns": [
         "code",
         "name",
         "fund_type",
         "list_date",
         "track_index",
-        "updated_at",
         "status",
         "last_seen_at",
-        "delisted_at"
+        "delisted_at",
+        "updated_at"
       ],
       "types": {
         "code": "TEXT",
@@ -38,12 +38,62 @@
         "fund_type": "TEXT",
         "list_date": "TEXT",
         "track_index": "TEXT",
-        "updated_at": "TEXT",
         "status": "TEXT",
         "last_seen_at": "TEXT",
-        "delisted_at": "TEXT"
+        "delisted_at": "TEXT",
+        "updated_at": "TEXT"
       },
       "file": "etfs.csv.gz",
+      "date_column": null
+    },
+    "etf_category_rule": {
+      "rows": 109,
+      "columns": [
+        "id",
+        "priority",
+        "field",
+        "match_type",
+        "pattern",
+        "category",
+        "enabled",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "types": {
+        "id": "INTEGER",
+        "priority": "INTEGER",
+        "field": "TEXT",
+        "match_type": "TEXT",
+        "pattern": "TEXT",
+        "category": "TEXT",
+        "enabled": "INTEGER",
+        "note": "TEXT",
+        "created_at": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "etf_category_rule.csv.gz",
+      "date_column": null
+    },
+    "etf_category": {
+      "rows": 1911,
+      "columns": [
+        "code",
+        "category",
+        "source",
+        "note",
+        "confirmed_at",
+        "updated_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "category": "TEXT",
+        "source": "TEXT",
+        "note": "TEXT",
+        "confirmed_at": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "etf_category.csv.gz",
       "date_column": null
     },
     "trade_calendar": {
@@ -73,7 +123,7 @@
       "date_column": null
     },
     "etf_daily": {
-      "rows": 1608903,
+      "rows": 1615767,
       "columns": [
         "date",
         "code",
@@ -98,7 +148,7 @@
       "date_column": "date"
     },
     "etf_shares": {
-      "rows": 1540304,
+      "rows": 1545404,
       "columns": [
         "date",
         "code",
@@ -113,7 +163,7 @@
       "date_column": "date"
     },
     "etf_share_scale": {
-      "rows": 4106,
+      "rows": 4189,
       "columns": [
         "code",
         "date",
@@ -132,7 +182,7 @@
       "date_column": "date"
     },
     "etf_adjust_event": {
-      "rows": 48,
+      "rows": 63,
       "columns": [
         "code",
         "ex_date",
@@ -167,7 +217,7 @@
       "date_column": "ex_date"
     },
     "etf_adjust_state": {
-      "rows": 1698,
+      "rows": 1721,
       "columns": [
         "code",
         "basis_kind",
@@ -192,7 +242,7 @@
       "date_column": null
     },
     "index_daily": {
-      "rows": 54827,
+      "rows": 54871,
       "columns": [
         "date",
         "code",
@@ -221,7 +271,7 @@
       "date_column": "date"
     },
     "fact_macro_daily": {
-      "rows": 2902,
+      "rows": 2906,
       "columns": [
         "signal_date",
         "hs300_close",
@@ -230,7 +280,6 @@
         "breadth60",
         "breadth_threshold",
         "risk_condition",
-        "generated_at",
         "ret1_valid",
         "ret1_up",
         "ret1_down",
@@ -238,7 +287,11 @@
         "ret1_up_ratio",
         "ret1_down_ratio",
         "ret1_flat_ratio",
-        "median_ret1"
+        "median_ret1",
+        "generated_at",
+        "hs300_vol20",
+        "theme_share_growth20",
+        "up_ratio_ma10"
       ],
       "types": {
         "signal_date": "TEXT",
@@ -248,7 +301,6 @@
         "breadth60": "REAL",
         "breadth_threshold": "REAL",
         "risk_condition": "INTEGER",
-        "generated_at": "TEXT",
         "ret1_valid": "INTEGER",
         "ret1_up": "INTEGER",
         "ret1_down": "INTEGER",
@@ -256,13 +308,17 @@
         "ret1_up_ratio": "REAL",
         "ret1_down_ratio": "REAL",
         "ret1_flat_ratio": "REAL",
-        "median_ret1": "REAL"
+        "median_ret1": "REAL",
+        "generated_at": "TEXT",
+        "hs300_vol20": "REAL",
+        "theme_share_growth20": "REAL",
+        "up_ratio_ma10": "REAL"
       },
       "file": "fact_macro_daily.csv.gz",
       "date_column": "signal_date"
     },
     "fact_macro_breadth": {
-      "rows": 21472,
+      "rows": 26511,
       "columns": [
         "signal_date",
         "code",
@@ -301,7 +357,7 @@
       "date_column": "signal_date"
     },
     "ranking_run": {
-      "rows": 5804,
+      "rows": 5812,
       "columns": [
         "strategy",
         "signal_date",
@@ -334,7 +390,7 @@
       "date_column": "signal_date"
     },
     "ranking_daily": {
-      "rows": 553516,
+      "rows": 555630,
       "columns": [
         "strategy",
         "signal_date",
@@ -365,7 +421,7 @@
       "date_column": "signal_date"
     },
     "ranking_detail_daily": {
-      "rows": 5804,
+      "rows": 5812,
       "columns": [
         "strategy",
         "signal_date",
@@ -384,7 +440,7 @@
       "date_column": "signal_date"
     },
     "allweather_state_daily": {
-      "rows": 2902,
+      "rows": 2906,
       "columns": [
         "date",
         "state_before",
@@ -418,7 +474,12 @@
         "data_note",
         "rule_version",
         "qfq_revision",
-        "created_at"
+        "created_at",
+        "up_ratio_ma10",
+        "overlay_exposure_start",
+        "overlay_exposure",
+        "overlay_vol20",
+        "theme_risk_multiplier"
       ],
       "types": {
         "date": "TEXT",
@@ -453,13 +514,18 @@
         "data_note": "TEXT",
         "rule_version": "TEXT",
         "qfq_revision": "TEXT",
-        "created_at": "TEXT"
+        "created_at": "TEXT",
+        "up_ratio_ma10": "REAL",
+        "overlay_exposure_start": "REAL",
+        "overlay_exposure": "REAL",
+        "overlay_vol20": "REAL",
+        "theme_risk_multiplier": "REAL"
       },
       "file": "allweather_state_daily.csv.gz",
       "date_column": "date"
     },
     "allweather_position_daily": {
-      "rows": 12822,
+      "rows": 12931,
       "columns": [
         "date",
         "code",
@@ -486,7 +552,7 @@
       "date_column": "date"
     },
     "allweather_pnl_daily": {
-      "rows": 12818,
+      "rows": 12927,
       "columns": [
         "date",
         "code",
@@ -515,7 +581,7 @@
       "date_column": "date"
     },
     "allweather_trade_ledger": {
-      "rows": 3823,
+      "rows": 3915,
       "columns": [
         "date",
         "seq",
@@ -548,5 +614,5 @@
       "date_column": "date"
     }
   },
-  "total_rows": 3842467
+  "total_rows": 3864109
 }

@@ -140,7 +140,7 @@ npm run dev          # http://127.0.0.1:5177，/api 代理到 8003
 
 ### 预热种子
 
-代码库自带 `backend/seed/`（gzip CSV + manifest），空库可先还原种子，再只补截止日后的增量：
+代码库自带 `backend/seed/`（gzip CSV + manifest），包含 ETF 清单/分类、行情/份额/复权、宏观事实、排名与全天候日度记录；空库可先还原种子，再只补截止日后的增量：
 
 ```bash
 cd backend
@@ -149,7 +149,8 @@ cd backend
 ```
 
 `POST /api/ops/rebuild` 默认 `use_seed=true`：种子覆盖到最新交易日时只还原、不再全量拉取；
-种子未覆盖到请求截止日时，仅对截止日之后做增量。
+种子未覆盖到请求截止日时，仅对截止日之后做增量。若需要按当前引擎规则重算全部全天候历史，
+请求中带 `reset_allweather=true` 即可（历史事实直接来自种子，无需重新联网抓取）。
 
 构建：
 
