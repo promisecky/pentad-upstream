@@ -1,14 +1,21 @@
 """读取 L1 ETF 份额/行情并生成行业主题份额过热 overlay 乘数。
 
-只读 `etfs`、`etf_shares`、`etf_daily` 三张基础表；份额按系统既有时点口径
-用到 T-1 日（与排名 shares_through=T-1 一致），严格因果。
+只读 `etf_category`（已确认行业主题池）、`etf_shares`、`etf_daily` 三张基础表；
+份额按系统既有时点口径用到 T-1 日（与排名 shares_through=T-1 一致），严格因果。
+未在 `etf_category` 确认的 ETF 不纳入池。
+
+盘中预览会高频构造 FactsRepository，因此结果按数据库文件 + 数据水位 + 分类 revision
+做进程级 TTL 缓存（`:memory:` 库不缓存），并在读取时按交易日范围分批查询避免全表扫描。
 """
 
 from __future__ import annotations
 
-import math
 import sqlite3
+import threading
+import time
 from collections.abc import Sequence
+
+import numpy as np
 
 from app.finance.allweather.engine.theme_overlay import (
     THEME_LOOKBACK_DAYS,
@@ -17,103 +24,132 @@ from app.finance.allweather.engine.theme_overlay import (
     THEME_RANK_MIN_OBS,
     THEME_RANK_WINDOW,
     causal_percentile_ranks,
-    is_industry_theme_etf,
     map_theme_rank_to_multiplier,
     smooth_theme_multipliers,
 )
+from app.finance.marketdata.repositories.categories import (
+    category_revision,
+    industry_theme_codes,
+)
+
+_CACHE_TTL_SECONDS = 300.0
+_CACHE_MAX_ENTRIES = 8
+_SQL_BATCH = 500
+_CACHE_LOCK = threading.Lock()
+_MULTIPLIER_CACHE: dict[tuple[object, ...], tuple[float, dict[str, float]]] = {}
 
 
-def _positive(value: object) -> bool:
+def _db_file(conn: sqlite3.Connection) -> str | None:
     try:
-        number = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return False
-    return math.isfinite(number) and number > 0.0
+        rows = conn.execute("PRAGMA database_list").fetchall()
+    except sqlite3.Error:
+        return None
+    for row in rows:
+        if len(row) > 2 and str(row[1]) == "main":
+            path = str(row[2] or "")
+            return path or None
+    return None
 
 
-def build_theme_risk_multipliers(
-    conn: sqlite3.Connection,
-    calendar: Sequence[str],
-) -> dict[str, float]:
-    """按交易日历逐日生成行业/主题 ETF 份额过热乘数；数据不足日期默认 1.0。"""
-    dates = [str(day)[:10] for day in calendar]
-    if not dates:
-        return {}
+def _cache_key(conn: sqlite3.Connection, dates: Sequence[str]) -> tuple[object, ...] | None:
+    path = _db_file(conn)
+    if path is None:
+        return None
     try:
-        rows = conn.execute("SELECT code, name, fund_type FROM etfs").fetchall()
+        etfs_row = conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM etfs"
+        ).fetchone()
+        shares_row = conn.execute(
+            "SELECT rowid, date FROM etf_shares ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        daily_row = conn.execute(
+            "SELECT rowid, date FROM etf_daily ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    return (
+        path,
+        dates[0],
+        dates[-1],
+        len(dates),
+        None if etfs_row is None else (etfs_row[0], etfs_row[1]),
+        None if shares_row is None else (shares_row[0], str(shares_row[1])[:10]),
+        None if daily_row is None else (daily_row[0], str(daily_row[1])[:10]),
+        category_revision(conn),
+    )
+
+
+def _compute_multipliers(conn: sqlite3.Connection, dates: list[str]) -> dict[str, float]:
+    day_count = len(dates)
+    try:
+        codes = industry_theme_codes(conn)
     except sqlite3.Error:
         return {}
-    codes = [
-        str(row[0])
-        for row in rows
-        if is_industry_theme_etf(
-            str(row[2]) if row[2] is not None else None,
-            str(row[1]) if row[1] is not None else None,
-        )
-    ]
     if not codes:
         return {}
-    placeholders = ",".join("?" for _ in codes)
-    shares: dict[str, dict[str, float]] = {code: {} for code in codes}
-    prices: dict[str, dict[str, float]] = {code: {} for code in codes}
+
+    code_index = {code: idx for idx, code in enumerate(codes)}
+    date_index = {day: idx for idx, day in enumerate(dates)}
+    code_count = len(codes)
+    shares_flat = np.full(day_count * code_count, np.nan, dtype=np.float64)
+    prices_flat = np.full(day_count * code_count, np.nan, dtype=np.float64)
+    first_day, last_day = dates[0], dates[-1]
     try:
-        for date, code, shares_yi in conn.execute(
-            f"SELECT date, code, shares_yi FROM etf_shares "
-            f"WHERE code IN ({placeholders}) AND shares_yi > 0",
-            codes,
-        ):
-            shares[str(code)][str(date)[:10]] = float(shares_yi)
-        for date, code, raw_close, close in conn.execute(
-            f"SELECT date, code, raw_close, close FROM etf_daily "
-            f"WHERE code IN ({placeholders})",
-            codes,
-        ):
-            day = str(date)[:10]
-            if _positive(raw_close):
-                prices[str(code)][day] = float(raw_close)
-            elif _positive(close):
-                prices[str(code)][day] = float(close)
+        for offset in range(0, code_count, _SQL_BATCH):
+            batch = codes[offset : offset + _SQL_BATCH]
+            placeholders = ",".join("?" for _ in batch)
+            for day, code, shares_yi in conn.execute(
+                f"SELECT date, code, shares_yi FROM etf_shares "
+                f"WHERE code IN ({placeholders}) AND date BETWEEN ? AND ? AND shares_yi > 0",
+                [*batch, first_day, last_day],
+            ):
+                row_idx = date_index.get(day)
+                column_idx = code_index.get(code)
+                if row_idx is not None and column_idx is not None:
+                    shares_flat[row_idx * code_count + column_idx] = shares_yi
+            for day, code, price in conn.execute(
+                f"SELECT date, code, CASE WHEN raw_close > 0 THEN raw_close ELSE close END "
+                f"FROM etf_daily "
+                f"WHERE code IN ({placeholders}) AND date BETWEEN ? AND ? "
+                f"AND (raw_close > 0 OR close > 0)",
+                [*batch, first_day, last_day],
+            ):
+                row_idx = date_index.get(day)
+                column_idx = code_index.get(code)
+                if row_idx is not None and column_idx is not None:
+                    prices_flat[row_idx * code_count + column_idx] = price
     except sqlite3.Error:
         return {}
+    shares = shares_flat.reshape((day_count, code_count))
+    prices = prices_flat.reshape((day_count, code_count))
 
-    # 份额滞后 1 个交易日：T 日信号用 T-1 vs T-21 份额，价格用 T-21 基期
-    lag = 1
     span = THEME_LOOKBACK_DAYS
-    raw_signal: list[float | None] = [None] * len(dates)
-    date_index = {day: idx for idx, day in enumerate(dates)}
-    data_days = [day for code in codes for day in shares[code]]
-    if not data_days:
-        return {}
-    first_data_index = date_index.get(min(data_days))
-    if first_data_index is None:
-        return {}
-    start_index = max(span + lag, first_data_index + span + lag)
-    for index in range(start_index, len(dates)):
-        current_date = dates[index - lag]
-        base_date = dates[index - span - lag]
-        numerator = 0.0
-        denominator = 0.0
-        count = 0
-        for code in codes:
-            shares_base = shares[code].get(base_date)
-            shares_now = shares[code].get(current_date)
-            price_base = prices[code].get(base_date)
-            if not (
-                shares_base is not None
-                and shares_now is not None
-                and shares_base > 0.0
-                and shares_now > 0.0
-                and price_base is not None
-                and price_base > 0.0
-            ):
+    lag = 1
+    warmup = span + lag
+    raw_signal: list[float | None] = [None] * day_count
+    if day_count > warmup:
+        current_shares = np.vstack((np.full((lag, code_count), np.nan), shares[: day_count - lag]))
+        base_shares = np.vstack((np.full((warmup, code_count), np.nan), shares[: day_count - warmup]))
+        base_prices = np.vstack((np.full((warmup, code_count), np.nan), prices[: day_count - warmup]))
+        for index in range(warmup, day_count):
+            shares_now = current_shares[index]
+            shares_base = base_shares[index]
+            price_base = base_prices[index]
+            valid = (
+                np.isfinite(shares_now)
+                & np.isfinite(shares_base)
+                & np.isfinite(price_base)
+                & (shares_now > 0.0)
+                & (shares_base > 0.0)
+                & (price_base > 0.0)
+            )
+            if int(valid.sum()) < THEME_MIN_CONSTITUENTS:
                 continue
-            weight = shares_base * price_base
-            growth = shares_now / shares_base - 1.0
-            numerator += weight * growth
-            denominator += weight
-            count += 1
-        if count >= THEME_MIN_CONSTITUENTS and denominator > 0.0:
-            raw_signal[index] = numerator / denominator
+            weights = shares_base[valid] * price_base[valid]
+            growth = shares_now[valid] / shares_base[valid] - 1.0
+            denominator = float(weights.sum())
+            if denominator > 0.0:
+                raw_signal[index] = float((weights * growth).sum() / denominator)
 
     ranks = causal_percentile_ranks(
         raw_signal, window=THEME_RANK_WINDOW, min_obs=THEME_RANK_MIN_OBS
@@ -124,3 +160,28 @@ def build_theme_risk_multipliers(
         day: round(max(0.0, min(1.0, float(value))), 8)
         for day, value in zip(dates, smoothed)
     }
+
+
+def build_theme_risk_multipliers(
+    conn: sqlite3.Connection,
+    calendar: Sequence[str],
+) -> dict[str, float]:
+    """按交易日历逐日生成行业/主题 ETF 份额过热乘数；数据不足日期默认 1.0。"""
+    dates = [str(day)[:10] for day in calendar]
+    if not dates:
+        return {}
+    key = _cache_key(conn, dates)
+    now = time.monotonic()
+    if key is not None:
+        with _CACHE_LOCK:
+            cached = _MULTIPLIER_CACHE.get(key)
+            if cached is not None and now - cached[0] < _CACHE_TTL_SECONDS:
+                return dict(cached[1])
+    result = _compute_multipliers(conn, dates)
+    if key is not None:
+        with _CACHE_LOCK:
+            _MULTIPLIER_CACHE[key] = (now, dict(result))
+            if len(_MULTIPLIER_CACHE) > _CACHE_MAX_ENTRIES:
+                oldest = min(_MULTIPLIER_CACHE, key=lambda item: _MULTIPLIER_CACHE[item][0])
+                _MULTIPLIER_CACHE.pop(oldest, None)
+    return result

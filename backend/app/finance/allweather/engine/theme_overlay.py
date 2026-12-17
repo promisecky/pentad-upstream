@@ -1,7 +1,8 @@
-"""行业/主题 ETF 份额申购潮的结构性过热 overlay（v5）。
+"""行业/主题 ETF 份额申购潮的结构性过热 overlay（v5 引入，v6 修复分类与分位）。
 
 规则（与 clean-room 冻结口径一致，唯一变化是份额数据按系统既有口径滞后 1 个交易日）：
-- 识别境内行业/主题股票型 ETF（按名称关键词动态分类，不写死代码列表）；
+- 识别境内行业/主题股票型 ETF：池由数据库 `etf_category` 中已确认的
+  `industry_theme` 标签决定，分类规则也存于数据库（不再写死代码列表）；
 - 在 T 日收盘，使用 T-1 与 T-21 的份额、T-21 的价格基期权重，计算 20 日规模加权
   总份额增长率；
 - 对指标做 250 个交易日因果滚动分位；历史不足 250 个有效观测或有效成分 < 10 时
@@ -21,38 +22,6 @@ THEME_MIN_CONSTITUENTS = 10
 THEME_RANK_CUTOFF = 0.80
 THEME_MULTIPLIER_FLOOR = 0.50
 THEME_OUTPUT_SMOOTH_DAYS = 3
-
-# 跨境类：即使 fund_type 被归入股票型也排除
-EXCLUDE_CROSS_BORDER = (
-    "恒生", "港股", "香港", "沪港深", "深港", "海外", "纳斯达克", "纳指",
-    "标普", "日经", "东证", "日本", "法国", "德国", "美国", "中概",
-    "沙特", "越南", "印度", "亚太", "韩国", "欧洲", "英国", "美股", "QDII",
-)
-
-# 宽基与风格类：宽基指数、区域宽基、等权、红利/低波/价值/成长/质量等
-EXCLUDE_BROAD_STYLE = (
-    "沪深300", "中证500", "中证800", "中证1000", "中证2000",
-    "上证50", "上证180", "上证380", "上证指数", "上证中盘", "上证中小盘",
-    "超大盘", "深证100", "深证成指", "深100", "深成", "深300",
-    "创业板", "创100", "创中盘", "创业大盘", "科创50", "北证50",
-    "中证A100", "A100", "中证100", "MSCI", "富时A50", "国证2000",
-    "中小100", "中小板", "中创100", "中创400",
-    "等权", "180治理", "央视50", "基本面", "价值", "成长", "红利",
-    "低波", "低波动", "质量", "高股息", "周期", "市值百强",
-    "北京50", "浙江100", "福建50", "大宗商品",
-)
-
-
-def is_industry_theme_etf(fund_type: str | None, name: str | None) -> bool:
-    """判断是否为境内行业/主题股票型 ETF（只使用库内类型与名称）。"""
-    if fund_type != "指数型-股票":
-        return False
-    text = name or ""
-    if any(keyword in text for keyword in EXCLUDE_CROSS_BORDER):
-        return False
-    if any(keyword in text for keyword in EXCLUDE_BROAD_STYLE):
-        return False
-    return True
 
 
 def map_theme_rank_to_multiplier(rank: float | None) -> float:
@@ -86,19 +55,23 @@ def causal_percentile_ranks(
     window: int = THEME_RANK_WINDOW,
     min_obs: int = THEME_RANK_MIN_OBS,
 ) -> list[float | None]:
-    """因果滚动分位：当前值在最近 window 个完整有效观测中的占比（含当日）。"""
+    """因果滚动分位：当前值在最近 window 个有效观测中的占比（含当日）。
+
+    个别日期缺失（None）时跳过并向前补足有效观测，避免单日数据缺口让信号
+    静默失效 250 个交易日；有效观测仍不足 min_obs 时返回 None。
+    """
     ranks: list[float | None] = [None] * len(values)
     for index, value in enumerate(values):
         if value is None:
             continue
-        start = index - window + 1
-        if start < 0:
+        observed: list[float] = []
+        position = index
+        while position >= 0 and len(observed) < window:
+            item = values[position]
+            if item is not None:
+                observed.append(item)
+            position -= 1
+        if len(observed) < min_obs:
             continue
-        window_values = values[start : index + 1]
-        if any(item is None for item in window_values):
-            continue
-        valid = [item for item in window_values if item is not None]
-        if len(valid) < min_obs:
-            continue
-        ranks[index] = sum(1 for item in valid if item <= value) / float(len(valid))
+        ranks[index] = sum(1 for item in observed if item <= value) / float(len(observed))
     return ranks

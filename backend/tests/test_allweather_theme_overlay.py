@@ -19,17 +19,31 @@ from app.finance.allweather.engine.step import step_day
 from app.finance.allweather.engine.theme_overlay import (
     THEME_MULTIPLIER_FLOOR,
     causal_percentile_ranks,
-    is_industry_theme_etf,
     map_theme_rank_to_multiplier,
     smooth_theme_multipliers,
 )
+from app.finance.marketdata.categories import classify_etf, default_rules
 
 
 def test_theme_classification_and_mapping() -> None:
-    assert is_industry_theme_etf("指数型-股票", "半导体ETF华宝")
-    assert is_industry_theme_etf("指数型-股票", "红利低波ETF华泰柏瑞") is False
-    assert is_industry_theme_etf("指数型-股票", "恒生科技ETF") is False
-    assert is_industry_theme_etf("指数型-固收", "国债ETF国泰") is False
+    rules = default_rules()
+
+    def category(fund_type: str | None, name: str) -> str:
+        return classify_etf(fund_type, name, rules)[0]
+
+    assert category("指数型-股票", "半导体ETF华宝") == "industry_theme"
+    assert category("指数型-股票", "创业板人工智能ETF易方达") == "industry_theme"
+    assert category("指数型-股票", "创业板新能源ETF华夏") == "industry_theme"
+    assert category("指数型-股票", "创业板算力ETF华夏") == "industry_theme"
+    assert category("指数型-股票", "红利低波ETF华泰柏瑞") == "style"
+    assert category("指数型-股票", "恒生科技ETF") == "cross_border"
+    assert category("指数型-股票", "A500ETF平安") == "broad"
+    assert category("指数型-股票", "现金流ETF嘉实") == "style"
+    assert category("指数型-股票", "创业板50ETF华安") == "broad"
+    assert category("指数型-股票", "创业板增强ETF") == "broad"
+    assert category("指数型-股票", "科创200ETF") == "broad"
+    assert category("指数型-固收", "国债ETF国泰") == "bond"
+    assert category(None, "未知ETF") == "other"
     assert map_theme_rank_to_multiplier(None) == 1.0
     assert map_theme_rank_to_multiplier(0.80) == 1.0
     assert map_theme_rank_to_multiplier(1.0) == THEME_MULTIPLIER_FLOOR
@@ -47,6 +61,93 @@ def test_theme_rank_and_smoothing_are_causal() -> None:
     assert math.isclose(smoothed[1], 0.75)
     assert math.isclose(smoothed[2], 2.0 / 3.0)
     assert math.isclose(smoothed[3], 0.5)
+
+
+def test_theme_rank_tolerates_missing_observations() -> None:
+    ranks = causal_percentile_ranks([5.0, 1.0, None, 2.0, 3.0], window=3, min_obs=3)
+    assert ranks[:3] == [None, None, None]
+    assert ranks[3] == 2.0 / 3.0
+    assert ranks[4] == 1.0
+    sparse = causal_percentile_ranks([1.0, None, None, 2.0], window=3, min_obs=3)
+    assert sparse == [None, None, None, None]
+
+
+def test_theme_multiplier_cache_reuses_and_invalidates(tmp_path, monkeypatch) -> None:
+    import sqlite3
+
+    from app.finance.allweather.data import theme_flow
+
+    db_path = tmp_path / "theme_cache.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "CREATE TABLE etfs (code TEXT PRIMARY KEY, name TEXT, fund_type TEXT, updated_at TEXT)"
+    )
+    conn.execute("CREATE TABLE etf_shares (code TEXT, date TEXT, shares_yi REAL)")
+    conn.execute("CREATE TABLE etf_daily (code TEXT, date TEXT, raw_close REAL, close REAL)")
+    conn.execute("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+    conn.execute("CREATE TABLE etf_category (code TEXT PRIMARY KEY, category TEXT, updated_at TEXT)")
+    codes = [f"{800000 + i}" for i in range(12)]
+    dates = [f"2024-{1 + i // 28:02d}-{1 + i % 28:02d}" for i in range(290)]
+    conn.executemany(
+        "INSERT INTO etfs(code, name, fund_type, updated_at) VALUES (?, ?, ?, ?)",
+        [(code, f"半导体ETF测试{code}", "指数型-股票", "2024-12-31 00:00:00") for code in codes],
+    )
+    conn.executemany(
+        "INSERT INTO etf_category(code, category, updated_at) VALUES (?, 'industry_theme', ?)",
+        [(code, "2024-12-31 00:00:00") for code in codes],
+    )
+    conn.execute(
+        "INSERT INTO app_meta(key, value, updated_at) VALUES ('etf_category_revision', 'r1', ?)",
+        ("2024-12-31 00:00:00",),
+    )
+    conn.executemany(
+        "INSERT INTO etf_shares(code, date, shares_yi) VALUES (?, ?, ?)",
+        [
+            (code, day, 100.0 * math.exp(0.01 * index + 0.00005 * index * index))
+            for code in codes
+            for index, day in enumerate(dates)
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO etf_daily(code, date, raw_close, close) VALUES (?, ?, ?, ?)",
+        [(code, day, 1.0, 1.0) for code in codes for day in dates],
+    )
+    conn.commit()
+
+    calls = {"count": 0}
+    real_compute = theme_flow._compute_multipliers
+
+    def counting_compute(connection, calendar):
+        calls["count"] += 1
+        return real_compute(connection, calendar)
+
+    monkeypatch.setattr(theme_flow, "_compute_multipliers", counting_compute)
+
+    first = theme_flow.build_theme_risk_multipliers(conn, dates)
+    second = theme_flow.build_theme_risk_multipliers(conn, dates)
+    assert calls["count"] == 1
+    assert first == second
+    assert first[dates[-1]] < 0.6
+
+    extra_day = dates[-1][:-2] + f"{int(dates[-1][-2:]) + 1:02d}"
+    dates.append(extra_day)
+    extra_index = len(dates) - 1
+    conn.executemany(
+        "INSERT INTO etf_shares(code, date, shares_yi) VALUES (?, ?, ?)",
+        [
+            (code, extra_day, 100.0 * math.exp(0.01 * extra_index + 0.00005 * extra_index * extra_index))
+            for code in codes
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO etf_daily(code, date, raw_close, close) VALUES (?, ?, ?, ?)",
+        [(code, extra_day, 1.0, 1.0) for code in codes],
+    )
+    conn.commit()
+    third = theme_flow.build_theme_risk_multipliers(conn, dates)
+    assert calls["count"] == 2
+    assert third.keys() == set(dates)
+    conn.close()
 
 
 def _attack_state() -> EngineState:
@@ -134,7 +235,7 @@ def test_store_persists_theme_risk_multiplier() -> None:
         theme_risk_multiplier=0.75,
     )
     result = step_day(initial_state(), facts)
-    save_day(conn, result, "allweather-v5")
+    save_day(conn, result, "allweather-v6")
     row = conn.execute(
         "SELECT theme_risk_multiplier FROM allweather_state_daily WHERE date='2015-01-05'"
     ).fetchone()

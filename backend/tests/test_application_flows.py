@@ -74,6 +74,10 @@ class _Market:
         self.calls.append(("market.detect_share_conversions",))
         return {"codes": 1}
 
+    def bootstrap_etf_categories(self):
+        self.calls.append(("market.bootstrap_etf_categories",))
+        return {"bootstrapped": 0}
+
 
 class _Seed:
     def __init__(self, calls: list[tuple], cutoff: str) -> None:
@@ -213,6 +217,7 @@ def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
     assert result["seed"]["cutoff"] == "2026-12-01"
     assert calls == [
         ("seed.restore", "2026-12-01"),
+        ("market.bootstrap_etf_categories",),
         ("calendar.refresh", True),
         ("market.refresh_universe",),
         ("market.backfill_daily_incremental", "2026-12-01"),
@@ -239,6 +244,7 @@ def test_rebuild_with_complete_seed_skips_online_steps():
     assert result["seed"]["cutoff"] == "2026-12-03"
     assert calls == [
         ("seed.restore", "2026-12-03"),
+        ("market.bootstrap_etf_categories",),
         ("calendar.refresh", True),
     ]
-    assert [step["name"] for step in result["steps"]] == ["种子数据", "交易日历", "在线补齐"]
+    assert [step["name"] for step in result["steps"]] == ["种子数据", "ETF 分类初始化", "交易日历", "在线补齐"]
