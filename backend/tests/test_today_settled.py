@@ -387,7 +387,7 @@ def test_today_sections_expose_next_rebalance(monkeypatch) -> None:
     assert sunday["trading_days_to_rebalance"] is None
 
 
-def test_today_strategy_preview_on_next_trading_day() -> None:
+def test_today_strategy_without_snapshot_falls_back_to_official() -> None:
     ensure_schemas()
     conn = get_conn()
     day = _seed(conn)
@@ -401,8 +401,8 @@ def test_today_strategy_preview_on_next_trading_day() -> None:
     assert status["official_date"] == day
 
     strategy = today_query.strategy(now=moment)
-    assert strategy["mode"] == "preview"
-    assert strategy["data"]["facts_mode"] == "preview"
+    assert strategy["mode"] == "official"
+    assert strategy["data"]["date"] == day
 
 
 def test_today_strategy_reads_materialized_preview(monkeypatch) -> None:
@@ -434,31 +434,26 @@ def test_today_strategy_reads_materialized_preview(monkeypatch) -> None:
     assert strategy["data"] == payload
 
 
-def test_today_strategy_fallback_preview_is_cached(monkeypatch) -> None:
+def test_today_strategy_does_not_compute_preview_without_snapshot(monkeypatch) -> None:
     ensure_schemas()
     conn = get_conn()
-    _seed(conn)
-    day = "2026-01-07"
+    day = _seed(conn)
+    next_day = "2026-01-07"
     with conn:
-        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (day,))
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (next_day,))
 
     api = get_allweather_api()
-    real_preview = api.preview
-    calls: list[int] = []
 
-    def _counting(*args, **kwargs):
-        request = args[0]
-        assert request.market.live is False
-        calls.append(1)
-        return real_preview(*args, **kwargs)
+    def _unexpected(*args, **kwargs):
+        raise AssertionError("strategy must not compute preview on the read path")
 
-    monkeypatch.setattr(api, "preview", _counting)
+    monkeypatch.setattr(api, "preview", _unexpected)
     first = today_query.strategy(now=datetime(2026, 1, 7, 10, 0))
     second = today_query.strategy(now=datetime(2026, 1, 7, 10, 0, 5))
 
-    assert first["mode"] == "preview"
+    assert first["mode"] == "official"
     assert second["data"] == first["data"]
-    assert len(calls) == 1
+    assert first["data"]["date"] == day
 
 
 def test_today_macro_uses_intraday_before_settlement() -> None:

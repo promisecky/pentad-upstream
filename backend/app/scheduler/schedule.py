@@ -56,7 +56,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "name": "盘中链路拉取",
         "task_name": "盘中快照",
         "schedule": "交易日 09:15–11:30 / 13:00–15:05，每 15 秒",
-        "schedule_detail": "交易时段每 15 秒抓取；排名快照内部节流为每 60 秒，策略 preview 每次更新",
+        "schedule_detail": "仅由定时任务触发；交易时段每 15 秒抓取；排名快照内部节流为每 60 秒，策略 preview 每次更新",
         "action": "抓取实时行情，计算盘中宏观广度、生成进攻/防御排名快照与全天候策略 preview；不写正式事实表。",
         "tables": ["fact_macro_intraday", "today_snapshot"],
         "python_method": "app.application.snapshot.CaptureIntradaySnapshot.run",
@@ -72,7 +72,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "name": "盘后收盘链路",
         "task_name": "盘后确认",
         "schedule": "交易日 18:30 / 22:30",
-        "schedule_detail": "交易日 18:30 首次结算；22:30 最终覆核并允许重跑",
+        "schedule_detail": "仅收盘后任务触发：18:30 首次结算；22:30 最终覆核并允许重跑",
         "action": "补齐 ETF/指数日线、复权审计、宏观事实与广度、进攻/防御排名和全天候日度，写入数据字典并刷新水位。",
         "tables": [
             "etf_daily",

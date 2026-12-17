@@ -1,6 +1,6 @@
 """盘中 snapshot：批量行情 -> 宏观估算 -> 排名快照（60s）-> 策略 preview。
 
-只写 snapshot 表；不写任何 official 事实表。
+只由交易时段定时任务触发；只写 snapshot 表，不写任何 official 事实表。
 """
 
 from __future__ import annotations
@@ -48,14 +48,13 @@ class CaptureIntradaySnapshot:
     def run(
         self,
         now: datetime | None = None,
-        force: bool = False,
         report: Report = None,
     ) -> dict[str, Any]:
         moment = now or datetime.now()
         day = moment.date().isoformat()
         if not self.calendar.is_trading_day(day):
             return {"skipped": True, "reason": "非交易日"}
-        if not force and not _in_window(moment):
+        if not _in_window(moment):
             return {"skipped": True, "reason": "不在采样窗口"}
 
         codes = list(dict.fromkeys([*self.market.active_codes(), INDEX_CODE]))
@@ -77,8 +76,9 @@ class CaptureIntradaySnapshot:
             if str((quote or {}).get("time") or "").startswith(day)
         }
         ranking_updated = False
-        should_rank = (force or time.monotonic() - self._last_ranking_at >= self.ranking_interval_sec) and bool(
-            live_quotes
+        should_rank = (
+            time.monotonic() - self._last_ranking_at >= self.ranking_interval_sec
+            and bool(live_quotes)
         )
         if should_rank:
             attack, defense = build_intraday_rankings(conn, day, live_quotes)

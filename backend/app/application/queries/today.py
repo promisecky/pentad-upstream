@@ -2,19 +2,16 @@
 
 每个 section 都带 `source` 与 `as_of`，前端据此展示时间语义：
 - macro/rankings 优先盘中 snapshot，缺失时回退最近正式事实
-- strategy 在交易时段优先读盘中物化 preview，缺失时才做 15 秒 TTL 兜底计算；已结算时返回 official
+- strategy 在交易时段读取定时任务物化的 allweather_preview 快照；无快照或已结算时返回最近正式记录
 - holdings 永远来自最近一次正式记录（盘中不变）
 """
 
 from __future__ import annotations
 
-import threading
-import time
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from app.core.db import get_conn
-from app.finance.allweather.api import PreviewRequest
 from app.finance.allweather.api import get_api as get_allweather_api
 from app.finance.allweather.engine.calendar import (
     is_rebalance_node,
@@ -26,22 +23,6 @@ from app.finance.rankings import build as ranking_build
 from app.finance.today.data import repo as today_repo
 from app.finance.today.sampling import intraday
 from app.finance.today.view import settled
-
-# 物化快照缺失时的兜底：同一交易日 15 秒内只算一次，避免读请求重复计算。
-_PREVIEW_FALLBACK_TTL_SEC = 15.0
-_preview_fallback_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-_preview_fallback_lock = threading.Lock()
-
-
-def _cached_fallback_preview(day: str, load: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    with _preview_fallback_lock:
-        cached = _preview_fallback_cache.get(day)
-        if cached is not None and time.monotonic() - cached[0] < _PREVIEW_FALLBACK_TTL_SEC:
-            return cached[1]
-        preview = load()
-        _preview_fallback_cache.clear()
-        _preview_fallback_cache[day] = (time.monotonic(), preview)
-        return preview
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -390,30 +371,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
                 "data": payload,
                 **rebalance,
             }
-
-        macro_result = macro(now=moment)
-        rankings_result = rankings(now=moment)
-
-        def load_preview() -> dict[str, Any]:
-            # 读接口不向上游抓实时价；实时版本由 CaptureIntradaySnapshot 物化。
-            market = dict(macro_result["data"])
-            market["live"] = False
-            request = PreviewRequest.from_payloads(
-                today,
-                market=market,
-                attack_payload=rankings_result.get("attack"),
-                defense_payload=rankings_result.get("defense"),
-            )
-            return get_allweather_api().preview(request).to_dict()
-
-        preview = _cached_fallback_preview(today, load_preview)
-        return {
-            "mode": "preview",
-            "source": "preview",
-            "as_of": preview.get("generated_at"),
-            "data": preview,
-            **rebalance,
-        }
+        # 未到定时快照窗口或尚无物化快照时，不在此处计算 preview；回退最近正式记录。
 
     official_data = get_allweather_api().latest_official(today)
     return {

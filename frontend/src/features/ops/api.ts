@@ -18,8 +18,4 @@ export const runRebuild = (body: {
   use_seed?: boolean;
 }) => postJson<OpsTriggerResponse>('/api/ops/rebuild', body);
 
-export const settleDay = (body: { date?: string }) =>
-  postJson<OpsTriggerResponse>('/api/ops/settle', body);
-
-export const captureSnapshot = () => postJson<OpsTriggerResponse>('/api/ops/snapshot');
 export const fetchOpsSchedule = () => getJson<OpsSchedule>('/api/ops/schedule');

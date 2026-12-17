@@ -129,7 +129,7 @@ Strict three-layer split:
 
 - `/api/today/status` — server time, session, mode (`settled | intraday | pending_settlement | carried`), official/data/snapshot dates.
 - `/api/today/macro` — today's intraday snapshot, else the latest settled/carried macro fact.
-- `/api/today/strategy` — read-only allweather preview on trading days after pre-open; reads the latest `allweather_preview` snapshot written by the intraday capture, falling back to a 15-second TTL read-only preview only when that snapshot is missing. The latest official record when settled or non-trading.
+- `/api/today/strategy` — read-only allweather section on trading days after pre-open; reads the latest `allweather_preview` snapshot written by the scheduled intraday capture. Missing snapshot (or settled/non-trading) falls back to the latest official record; the read path never computes preview or writes tables. Snapshot writes happen only through the scheduled intraday capture; official patches happen only through after-close settlement.
 - `/api/today/holdings` — always the latest official record (date-capped at today), never preview; it is the fixed input for the next strategy step.
 - `/api/today/rankings` — today's intraday ranking snapshots, else the latest settled rankings.
 - `/api/today/official` — the latest persisted allweather record.
@@ -179,12 +179,38 @@ Macro/rankings prefer `today_day` / `today_snapshot`; `CaptureIntradaySnapshot` 
 - 结构体只承载数据与简单派生，不承载 DB/网络 I/O 或隐式全局状态；修改结构时同步更新调用方、测试和边界序列化测试。
 - 对外 JSON/API 字段本身不应因内部结构体化而改变；保持 wire 格式稳定，除非用户明确要求变更接口。
 
-### 4. 重构完成前必须自检
+### 4. 对外接口与业务聚合方法必须写清楚注释（强制）
+
+- 适用范围：`*/api.py` 中的 Protocol / 对外接口、`runtime/*` 与 `application/*` 的用例入口、对外 service 方法、模块 `__init__` 暴露的公共入口，以及带有强业务语义的聚合方法（如重建、结算、预估、排名、宏观计算）。
+- 这类方法不能只靠函数名表达含义；模块、类和方法都必须有清晰的中文 docstring，让读者不看实现也能理解用途。参考 `finance/allweather/api.py`。
+- 每个对外/聚合方法至少写清楚：
+  1. **业务作用与调用场景**：这个方法解决什么问题、什么时候被谁调用；
+  2. **输入语义与关键约束**：参数代表什么，是否有 settled / checkpoint / 区间 / 只读等前置条件；
+  3. **输出含义**：返回什么业务结果，强类型结构与空值/blocked 的语义；
+  4. **副作用与持久化边界**：是否写官方表、只写 snapshot、是否联网，还是纯只读；
+  5. **失败、降级与 blocked 行为**：抛错、返回 `blocked_*`、返回 `None` 还是回退；
+  6. **内部落点**：Protocol 方法对应哪个 runtime 子包/流程（如 pytest 之外的实现位置）。
+- 纯技术/计算辅助函数的注释可以简洁，聚焦公式、单位、rounding 与边界；但业务聚合方法必须完整说明“业务契约”，不能只写“执行 xx”或重复函数名。
+- 修改对外方法的签名、语义、副作用或失败行为时，必须同步更新 docstring；模块级 docstring 说明本模块在分层中的位置和上下游。
+- 自检标准：随机打开一个对外接口文件，不看实现也应能回答“谁调用、做什么、写不写库、失败怎么办”。
+
+### 5. 写入路径唯一（single writer，防止时序问题）
+
+- 同一类事实、snapshot 或 official 记录只能有**一个写入入口 / 一个计算生产者**；定时任务、页面接口、查询读模型都必须复用这条路径，禁止各自实现一份计算写入。
+- 查询接口严格只读：不写数据库、不触发后台写入，也不在请求路径里做与物化快照并行的兜底重算。缺少物化数据时只能读取既有快照或回退只读 official 数据。
+- 盘中 snapshot 只由定时任务触发；盘后 official patch 只由收盘任务基于最终 settled 数据执行；两者不得提供手动写表入口。
+- 所有写入任务通过 `TaskRunner` 串行提交，保持幂等；禁止多个任务/线程同时写同一数据或按时间窗口并发触发同一事实。
+- 改造或新增功能前先确认写入链路是否已经存在；如果发现第二处写入/计算路径，必须先合并或删除，再提交变更。
+- 自检：搜索相关表的所有写入点与计算调用，确认只有一个生产者；读接口里不能出现 `save_*`、写事务或重复的计算兜底。
+
+### 6. 重构完成前必须自检
 
 - 运行 `cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest -q`。
 - 行为保持型重构（引擎、preview、读模型、计算层）必须用同一输入对比改前改后输出字段，或补充针对性测试；除明确需求外不改变策略规则、8 位小数 rounding、`reason` / `data_note`、排序与 JSON 字段语义。
 - 检查所有调用方、Protocol、application 用例、测试是否已迁移；保留兼容导出时确认旧路径仍可用。
-- 确认主方法、子方法、数据结构、边界适配四层职责在代码中可直接找到；同步更新相关中文注释、docstring、docs 与 CLAUDE.md。
+- 确认只有一条写入/计算路径；读接口未触发写入，也未做与定时物化并行的兜底重算。
+- 确认主方法、子方法、数据结构、边界适配四层职责在代码中可直接找到；对外接口和业务聚合方法的 docstring 已写清业务语义、输入输出、副作用与失败行为。
+- 同步更新相关中文注释、docstring、docs 与 CLAUDE.md。
 - 不要等用户提醒以上规范；默认主动执行，并在完成汇报中简述结构与验证结果。
 
 ## UI/UX review rules (同理心 · 自我检阅 · 第一印象 · 前端美学)

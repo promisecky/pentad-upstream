@@ -41,10 +41,6 @@ class RebuildBody(BaseModel):
     use_seed: bool = True
 
 
-class SettleBody(BaseModel):
-    date: Optional[str] = None  # noqa: UP045
-
-
 def _submit(name: str, task: str, fn: TaskFn) -> dict[str, Any]:
     application = get_application()
     key = f"{name}:manual:{datetime.now().strftime('%Y%m%d%H%M%S')}"
@@ -140,22 +136,3 @@ def rebuild(body: RebuildBody) -> dict[str, Any]:
         use_seed=body.use_seed,
     )
     return _submit("rebuild", "全量重建", lambda report: application.rebuild.run(request, report))
-
-
-@router.post("/settle")
-def settle(body: SettleBody) -> dict[str, Any]:
-    application = get_application()
-    day = body.date or application.calendar.last_trading_day(datetime.now().date().isoformat())
-    if not day:
-        raise HTTPException(status_code=400, detail="没有可用交易日")
-    return _submit("settle", "盘后确认", lambda report: application.settlement.run(day, report=report))
-
-
-@router.post("/snapshot")
-def snapshot() -> dict[str, Any]:
-    application = get_application()
-    return _submit(
-        "snapshot",
-        "盘中快照",
-        lambda report: application.snapshot.run(force=True, report=report),
-    )

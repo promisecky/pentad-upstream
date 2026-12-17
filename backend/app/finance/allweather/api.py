@@ -1,4 +1,11 @@
-"""全天候模块对外接口。"""
+"""全天候模块对外接口（应用层与 runtime 实现之间的 Protocol 边界）。
+
+上层（application / API / scheduler）只依赖本文件的 `AllWeatherAPI` 协议方法；
+具体实现由 `runtime/service.py::AllWeatherService` 提供，并在 runtime 内部分派到：
+- `runtime/pipeline.py`：历史重建与盘后单日官方落库；
+- `runtime/preview/`：盘中只读预估（复用同一个 `step_day`，不写官方表）；
+- `runtime/official.py`：正式日度记录读取。
+"""
 
 from __future__ import annotations
 
@@ -8,21 +15,47 @@ from app.finance.allweather.runtime.preview import PreviewRequest, PreviewResult
 
 
 class AllWeatherAPI(Protocol):
-    """全天候日度：历史回填、单日补算与今日只读预估。"""
+    """全天候日度用例接口：历史重建、盘后单日落库、盘中预估与正式记录读取。"""
 
-    def run(self, start: str, end: str | None = None, reset: bool = False) -> dict[str, Any]: ...
+    def run(self, start: str, end: str | None = None, reset: bool = False) -> dict[str, Any]:
+        """按交易日区间运行全天候 pipeline，并写入/更新官方日度表。
 
-    def run_day_if_stale(self, day: str) -> dict[str, Any]: ...
+        - `start..end`：只处理区间内的交易日；
+        - `reset=False`：从已有 checkpoint 之后增量续跑，不重算已有日期；
+        - `reset=True`：先删除区间内旧记录再全量重算（区间结束日不得早于已有最新日）；
+        - 返回本次运行摘要（起止日、天数、调仓/blocked/degraded 计数与最新状态）。
+        """
+        ...
 
-    def preview(self, request: PreviewRequest) -> PreviewResult: ...
+    def run_day_if_stale(self, day: str) -> dict[str, Any]:
+        """盘后官方确认单日，并覆盖写入当日官方日度表。
 
-    def latest_official(self, day: str | None = None) -> dict[str, Any] | None: ...
+        要求 `day` 不早于已有最新日期、`facts.settled(day)` 已通过、且前一交易日
+        checkpoint 连续；任一条件不满足时抛 `AllWeatherDataError`。返回当日
+        `state / nav / is_rebalance / data_status` 摘要。
+        """
+        ...
+
+    def preview(self, request: PreviewRequest) -> PreviewResult:
+        """盘中只读预估单日：复用 `step_day`，不写官方 `allweather_*` 表。
+
+        入参由外部快照经 `PreviewRequest.from_payloads(...)` 构造；返回强类型
+        `PreviewResult`，需要 JSON 时由调用方显式调用 `to_dict()`。交易日历缺失或
+        上一 checkpoint 缺失/不连续时返回 `blocked_*` 的 `PreviewResult`，不抛异常。
+        """
+        ...
+
+    def latest_official(self, day: str | None = None) -> dict[str, Any] | None:
+        """只读返回截至 `day`（含）的最新一条正式记录（含持仓/收益明细）；无记录返回 None。"""
+        ...
 
 
+# 进程内单例；首次调用时才导入具体实现，避免 finance 模块初始化顺序耦合。
 _API: AllWeatherAPI | None = None
 
 
 def get_api() -> AllWeatherAPI:
+    """返回进程内的 `AllWeatherService` 单例（以 Protocol 形式暴露给上层）。"""
     global _API
     if _API is None:
         from app.finance.allweather.runtime.service import AllWeatherService
