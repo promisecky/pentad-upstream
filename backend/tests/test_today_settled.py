@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from app.api.routers import today as today_router
 from app.application.queries import records as records_query
 from app.application.queries import today as today_query
+from app.application.queries import today_overview, today_rebalance
+from app.application.queries.today import common as today_common
 from app.composition import ensure_schemas
 from app.core.db import get_conn
 from app.finance.allweather import ALLWEATHER_RULE_VERSION
@@ -207,18 +208,32 @@ def test_rankings_and_market_from_settled_facts() -> None:
     assert market["live"] is False
 
 
-def test_today_api_falls_back_to_settled_facts_without_snapshot() -> None:
+def test_today_sections_expose_sources_and_holdings() -> None:
     ensure_schemas()
     day = _seed(get_conn())
+    moment = datetime(2026, 1, 5, 10, 0)
 
-    payload = today_router.today_snapshot()
+    status = today_query.status(now=moment)
+    assert status["mode"] == "settled"
+    assert status["official_date"] == day
 
-    assert payload["trade_date"] == day
-    assert payload["day_slot"] is None
-    assert payload["allweather"] is None
-    assert payload["market"]["live"] is False
-    assert payload["market"]["breadth60"] == 1.0
-    assert payload["rankings"]["attack"]["payload"]["rows"][0]["code"] == "510300"
+    macro = today_query.macro(now=moment)
+    assert macro["source"] == "settled"
+    assert macro["data"]["breadth60"] == 1.0
+    assert macro["data"]["live"] is False
+
+    rankings = today_query.rankings(now=moment)
+    assert rankings["source"] == "settled"
+    assert rankings["attack"]["payload"]["rows"][0]["code"] == "510300"
+    attack_row = rankings["attack"]["payload"]["rows"][0]
+    assert attack_row["held"] is True and attack_row["held_weight"] == 0.5
+    assert attack_row["selected"] is True
+    defense_row = rankings["defense"]["payload"]["rows"][0]
+    assert defense_row["held"] is True and defense_row["selected"] is True
+
+    official = today_query.official(now=moment)
+    assert official["source"] == "official"
+    assert len(official["data"]["positions"]) == 2
 
 
 def test_allweather_preview_uses_engine_without_writing() -> None:
@@ -294,10 +309,10 @@ def test_today_official_contract_uses_pnl_and_latest_date() -> None:
     conn = get_conn()
     day = _seed(conn)
 
-    payload = today_router.today_snapshot()
-    official = payload["official"]
+    section = today_query.official(now=datetime(2026, 1, 5, 10, 0))
+    official = section["data"]
 
-    assert payload["dates"]["official_date"] == day
+    assert section["source"] == "official"
     assert official["date"] == day
     assert official["is_rebalance"] is True
     assert official["is_due"] is True
@@ -308,38 +323,6 @@ def test_today_official_contract_uses_pnl_and_latest_date() -> None:
     assert official["reason_text"] == "进攻组合定期换仓"
     assert official["positions"][0]["stale"] is False
     assert official["trades"][0]["stale"] is False
-
-
-def test_today_sections_expose_sources_and_holdings() -> None:
-    ensure_schemas()
-    day = _seed(get_conn())
-    moment = datetime(2026, 1, 5, 10, 0)
-
-    status = today_query.status(now=moment)
-    assert status["mode"] == "settled"
-    assert status["official_date"] == day
-
-    macro = today_query.macro(now=moment)
-    assert macro["source"] == "settled"
-    assert macro["data"]["breadth60"] == 1.0
-    assert macro["data"]["live"] is False
-
-    rankings = today_query.rankings(now=moment)
-    assert rankings["source"] == "settled"
-    assert rankings["attack"]["payload"]["rows"][0]["code"] == "510300"
-    attack_row = rankings["attack"]["payload"]["rows"][0]
-    assert attack_row["held"] is True and attack_row["held_weight"] == 0.5
-    assert attack_row["selected"] is True
-    defense_row = rankings["defense"]["payload"]["rows"][0]
-    assert defense_row["held"] is True and defense_row["selected"] is True
-    assert rankings["is_rebalance_day"] is True
-
-    holdings = today_query.holdings(now=moment)
-    assert holdings["source"] == "official"
-    assert len(holdings["data"]["positions"]) == 2
-
-    strategy = today_query.strategy(now=moment)
-    assert strategy["mode"] == "official"
 
 
 def test_today_sections_expose_next_rebalance(monkeypatch) -> None:
@@ -370,18 +353,20 @@ def test_today_sections_expose_next_rebalance(monkeypatch) -> None:
             earlier = [day for day in dates if day <= on_or_before]
             return earlier[-1] if earlier else None
 
-    monkeypatch.setattr(today_query, "get_calendar_api", lambda: _Calendar())
+    calendar_api = _Calendar()
+    monkeypatch.setattr(today_common, "get_calendar_api", lambda: calendar_api)
+    monkeypatch.setattr(today_rebalance, "get_calendar_api", lambda: calendar_api)
 
-    strategy = today_query.strategy(now=datetime(2026, 1, 5, 20, 0))
-    assert strategy["mode"] == "official"
-    assert strategy["is_rebalance_day"] is False
-    assert strategy["next_rebalance_date"] == "2026-01-09"
-    assert strategy["trading_days_to_rebalance"] == 4
+    overview = today_overview.overview(now=datetime(2026, 1, 5, 20, 0))
+    assert overview["strategy"]["mode"] == "official"
+    assert overview["calendar"]["is_rebalance_day"] is False
+    assert overview["calendar"]["next_rebalance_date"] == "2026-01-09"
+    assert overview["calendar"]["trading_days_to_rebalance"] == 4
 
-    node = today_query.official(now=datetime(2026, 1, 9, 10, 0))
+    node = today_overview.overview(now=datetime(2026, 1, 9, 10, 0))["calendar"]
     assert node["is_rebalance_day"] is True
 
-    sunday = today_query.official(now=datetime(2026, 1, 4, 10, 0))
+    sunday = today_overview.overview(now=datetime(2026, 1, 4, 10, 0))["calendar"]
     assert sunday["is_rebalance_day"] is False
     assert sunday["next_rebalance_date"] == "2026-01-09"
     assert sunday["trading_days_to_rebalance"] is None
@@ -402,7 +387,8 @@ def test_today_strategy_without_snapshot_falls_back_to_official() -> None:
 
     strategy = today_query.strategy(now=moment)
     assert strategy["mode"] == "official"
-    assert strategy["data"]["date"] == day
+    assert strategy["preview"] is None
+    assert today_query.official(now=moment)["data"]["date"] == day
 
 
 def test_today_strategy_reads_materialized_preview(monkeypatch) -> None:
@@ -431,13 +417,13 @@ def test_today_strategy_reads_materialized_preview(monkeypatch) -> None:
     assert strategy["mode"] == "preview"
     assert strategy["source"] == "preview"
     assert strategy["as_of"] == "2026-01-06 10:00:15"
-    assert strategy["data"] == payload
+    assert strategy["preview"] == payload
 
 
 def test_today_strategy_does_not_compute_preview_without_snapshot(monkeypatch) -> None:
     ensure_schemas()
     conn = get_conn()
-    day = _seed(conn)
+    _seed(conn)
     next_day = "2026-01-07"
     with conn:
         conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (next_day,))
@@ -452,8 +438,9 @@ def test_today_strategy_does_not_compute_preview_without_snapshot(monkeypatch) -
     second = today_query.strategy(now=datetime(2026, 1, 7, 10, 0, 5))
 
     assert first["mode"] == "official"
-    assert second["data"] == first["data"]
-    assert first["data"]["date"] == day
+    assert first["preview"] is None
+    assert second["mode"] == "official"
+    assert second["preview"] is None
 
 
 def test_today_macro_uses_intraday_before_settlement() -> None:
@@ -549,6 +536,26 @@ def test_today_segment_current_mode_uses_last_rebalance() -> None:
     assert abs(segment["portfolio_return"] - 0.02) < 1e-9
     assert abs(segment["by_code"]["510300"]["return"] - 0.03) < 1e-9
     assert abs(segment["by_code"]["511010"]["return"] - 0.002) < 1e-9
+
+
+def test_today_overview_and_context_shapes() -> None:
+    ensure_schemas()
+    day = _seed(get_conn())
+    moment = datetime(2026, 1, 5, 10, 0)
+
+    overview = today_overview.overview(now=moment)
+    assert set(overview) == {"status", "calendar", "macro", "strategy", "official", "rebalance"}
+    assert overview["official"]["data"]["date"] == day
+    assert overview["strategy"]["mode"] == "official"
+    assert overview["strategy"]["preview"] is None
+    assert "is_rebalance_day" not in overview["rebalance"]
+    assert "server_now" not in overview["rebalance"]
+
+    context = today_overview.context(now=moment)
+    assert set(context) == {"rankings", "segment"}
+    assert "is_rebalance_day" not in context["rankings"]
+    assert context["segment"]["latest_day_was_rebalance"] is True
+    assert "is_rebalance_day" not in context["segment"]
 
 
 def test_records_overview_returns_nav_and_hs300_series() -> None:

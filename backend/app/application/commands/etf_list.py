@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.application.tasks import Report
+from app.application.runtime.tasks import Report
 from app.finance.api import MarketDataAPI
 
 

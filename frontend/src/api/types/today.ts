@@ -194,16 +194,6 @@ export interface TodayAllweatherPreview {
   generated_at?: string | null;
 }
 
-export interface TodayDaySlot {
-  phase: string;
-  status: string;
-  event_status?: string | null;
-  snapshot_at: string;
-  finalized_at?: string | null;
-  settled_at?: string | null;
-  last_error?: string | null;
-}
-
 export interface TodayOfficial {
   date: string;
   state_before: string;
@@ -272,33 +262,42 @@ export interface TodayMacroSection {
   data: TodayMarket;
 }
 
+/** 今日固定调仓节点信息；统一由 /api/today 的 calendar section 提供。 */
+export interface TodayCalendar {
+  is_rebalance_day: boolean;
+  next_rebalance_date: string | null;
+  trading_days_to_rebalance: number | null;
+}
+
+/** 策略依据：进攻/防御排名快照（/api/today/context）。 */
 export interface TodayRankingsSection {
   source: 'intraday' | 'settled' | 'mixed' | 'missing' | string;
   as_of: string | null;
   official_date: string | null;
-  is_rebalance_day?: boolean;
-  next_rebalance_date?: string | null;
-  trading_days_to_rebalance?: number | null;
   attack: TodaySnapshot<TodayRankingPayload> | null;
   defense: TodaySnapshot<TodayRankingPayload> | null;
 }
 
+/** /api/today 返回的策略视图元信息；preview 模式携带预估 payload，official 模式复用 official.data。 */
+export interface TodayStrategyOverview {
+  mode: 'preview' | 'official';
+  source: string;
+  as_of: string | null;
+  preview: TodayAllweatherPreview | null;
+}
+
+/** 组件使用的已解析策略 section（official 模式 data 指向 official.data）。 */
 export interface TodayStrategySection {
   mode: 'preview' | 'official';
   source: string;
   as_of: string | null;
-  is_rebalance_day?: boolean;
-  next_rebalance_date?: string | null;
-  trading_days_to_rebalance?: number | null;
   data: TodayAllweatherPreview | TodayOfficial | null;
 }
 
+/** 最新已落库正式记录；同时供当前持仓与策略 official 模式使用。 */
 export interface TodayOfficialSection {
   source: 'official';
   as_of: string | null;
-  is_rebalance_day?: boolean;
-  next_rebalance_date?: string | null;
-  trading_days_to_rebalance?: number | null;
   data: TodayOfficial | null;
 }
 
@@ -381,11 +380,7 @@ export interface TodayRebalanceData {
 export interface TodayRebalanceSection {
   source: 'official' | 'preview' | 'calendar' | 'none';
   as_of: string | null;
-  server_now: string;
   data: TodayRebalanceData;
-  is_rebalance_day: boolean;
-  next_rebalance_date: string | null;
-  trading_days_to_rebalance: number | null;
 }
 
 export interface TodaySegmentPoint {
@@ -400,7 +395,8 @@ export interface TodaySegment {
   start_date: string | null;
   end_date: string | null;
   trading_days: number;
-  is_rebalance_day: boolean;
+  /** 最近已结算日是否为换仓日；表示已落库历史，不等同于今日固定节点。 */
+  latest_day_was_rebalance: boolean;
   portfolio_return: number | null;
   portfolio_nav_start: number | null;
   portfolio_nav_end: number | null;
@@ -408,23 +404,18 @@ export interface TodaySegment {
   warnings?: string[];
 }
 
-export interface TodayPayload {
-  today?: string | null;
-  trade_date: string;
-  dates?: {
-    data_date: string;
-    preview_date?: string | null;
-    official_date?: string | null;
-  } | null;
-  market: TodayMarket;
-  rankings: {
-    attack: TodaySnapshot<TodayRankingPayload> | null;
-    defense: TodaySnapshot<TodayRankingPayload> | null;
-  };
-  allweather?: TodayAllweatherPreview | null;
-  day_slot?: TodayDaySlot | null;
-  official?: TodayOfficial | null;
-  cadence: { ranking_sec: number };
-  retention_days: number;
-  snapshots: Record<string, string[]>;
+/** 今日页实时总览（/api/today）：15 秒刷新节奏。 */
+export interface TodayOverview {
+  status: TodayStatus;
+  calendar: TodayCalendar;
+  macro: TodayMacroSection;
+  strategy: TodayStrategyOverview;
+  official: TodayOfficialSection;
+  rebalance: TodayRebalanceSection;
+}
+
+/** 策略依据上下文（/api/today/context）：60 秒刷新节奏。 */
+export interface TodayContext {
+  rankings: TodayRankingsSection;
+  segment: TodaySegment;
 }

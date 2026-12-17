@@ -12,8 +12,8 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.application.rebuild import RebuildRequest
-from app.application.tasks import TaskBusyError, TaskFn
+from app.application.commands.rebuild import RebuildRequest
+from app.application.runtime.tasks import TaskBusyError, TaskFn
 from app.composition import get_application
 from app.scheduler import loop as scheduler_loop
 from app.scheduler.schedule import schedule_payload

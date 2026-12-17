@@ -5,15 +5,14 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import allweather as allweather_api
-from app.api.routers import calendar as calendar_api
-from app.api.routers import etfs as etfs_api
-from app.api.routers import macro as macro_api
-from app.api.routers import macro_live as macro_live_api
-from app.api.routers import ops as ops_api
-from app.api.routers import rankings as rankings_api
-from app.api.routers import records as records_api
-from app.api.routers import today as today_api
+from app.api.routers.dictionary import allweather as allweather_api
+from app.api.routers.dictionary import calendar as calendar_api
+from app.api.routers.dictionary import etfs as etfs_api
+from app.api.routers.dictionary import macro as macro_api
+from app.api.routers.dictionary import rankings as rankings_api
+from app.api.routers.ops import endpoints as ops_api
+from app.api.routers.pages import records as records_api
+from app.api.routers.pages import today as today_api
 from app.composition import build_application, build_services, ensure_schemas
 from app.scheduler import loop as scheduler_loop
 
@@ -51,7 +50,6 @@ def health() -> dict:
 app.include_router(calendar_api.router)
 app.include_router(etfs_api.router)
 app.include_router(macro_api.router)
-app.include_router(macro_live_api.router)
 app.include_router(rankings_api.router)
 app.include_router(today_api.router)
 app.include_router(allweather_api.router)

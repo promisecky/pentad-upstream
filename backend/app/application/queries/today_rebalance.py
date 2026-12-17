@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from app.application.queries.today import _rebalance_fields
+from app.application.queries.today import rebalance_calendar
 from app.core.db import get_conn
 from app.finance.allweather.api import get_api as get_allweather_api
 from app.finance.allweather.reasons import reason_text
@@ -197,23 +197,17 @@ class RebalanceData:
 
 @dataclass(frozen=True)
 class TodayRebalanceSection:
+    """换仓 section；调仓日历字段由今日总览的 calendar 统一提供。"""
+
     source: str
     as_of: str | None
-    server_now: str
     data: RebalanceData
-    is_rebalance_day: bool
-    next_rebalance_date: str | None
-    trading_days_to_rebalance: int | None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "source": self.source,
             "as_of": self.as_of,
-            "server_now": self.server_now,
             "data": self.data.to_dict(),
-            "is_rebalance_day": self.is_rebalance_day,
-            "next_rebalance_date": self.next_rebalance_date,
-            "trading_days_to_rebalance": self.trading_days_to_rebalance,
         }
 
 
@@ -454,19 +448,9 @@ def _section(
     *,
     source: str,
     as_of: str | None,
-    moment: datetime,
     data: RebalanceData,
-    calendar_fields: dict[str, Any],
 ) -> TodayRebalanceSection:
-    return TodayRebalanceSection(
-        source=source,
-        as_of=as_of,
-        server_now=moment.strftime("%Y-%m-%d %H:%M:%S"),
-        data=data,
-        is_rebalance_day=bool(calendar_fields.get("is_rebalance_day")),
-        next_rebalance_date=calendar_fields.get("next_rebalance_date"),
-        trading_days_to_rebalance=calendar_fields.get("trading_days_to_rebalance"),
-    )
+    return TodayRebalanceSection(source=source, as_of=as_of, data=data)
 
 
 def _official_today(
@@ -498,10 +482,8 @@ def _preview_today(
 
 
 def _latest_official_rebalance_section(
-    moment: datetime,
     today: str,
     api: Any,
-    calendar_fields: dict[str, Any],
 ) -> TodayRebalanceSection:
     latest = api.latest_rebalance(today)
     if not isinstance(latest, Mapping):
@@ -515,9 +497,7 @@ def _latest_official_rebalance_section(
         return _section(
             source="none",
             as_of=None,
-            moment=moment,
             data=data,
-            calendar_fields=calendar_fields,
         )
     view = _view_from_payload(latest)
     data = _data_from_view(
@@ -530,9 +510,7 @@ def _latest_official_rebalance_section(
     return _section(
         source="official",
         as_of=_as_of_payload(latest, view.date),
-        moment=moment,
         data=data,
-        calendar_fields=calendar_fields,
     )
 
 
@@ -558,9 +536,7 @@ def _resolve_section(
             return _section(
                 source="official",
                 as_of=_as_of_payload(official_today, today),
-                moment=moment,
                 data=data,
-                calendar_fields=calendar_fields,
             )
         if view.is_due:
             data = _data_from_view(
@@ -573,13 +549,9 @@ def _resolve_section(
             return _section(
                 source="official",
                 as_of=_as_of_payload(official_today, today),
-                moment=moment,
                 data=data,
-                calendar_fields=calendar_fields,
             )
-        return _latest_official_rebalance_section(
-            moment, today, api, calendar_fields
-        )
+        return _latest_official_rebalance_section(today, api)
 
     trading_day = get_calendar_api().is_trading_day(today)
     fixed_node = bool(calendar_fields.get("is_rebalance_day"))
@@ -602,9 +574,7 @@ def _resolve_section(
                 return _section(
                     source="preview",
                     as_of=_as_of_payload(payload, snapshot_at),
-                    moment=moment,
                     data=data,
-                    calendar_fields=calendar_fields,
                 )
             if view.is_due:
                 phase = _window_phase(
@@ -620,13 +590,9 @@ def _resolve_section(
                 return _section(
                     source="preview",
                     as_of=_as_of_payload(payload, snapshot_at),
-                    moment=moment,
                     data=data,
-                    calendar_fields=calendar_fields,
                 )
-            return _latest_official_rebalance_section(
-                moment, today, api, calendar_fields
-            )
+            return _latest_official_rebalance_section(today, api)
         if fixed_node:
             phase = _window_phase(moment, is_today_rebalance=True, settled=False)
             data = _data_from_view(
@@ -639,18 +605,24 @@ def _resolve_section(
             return _section(
                 source="calendar",
                 as_of=None,
-                moment=moment,
                 data=data,
-                calendar_fields=calendar_fields,
             )
-    return _latest_official_rebalance_section(moment, today, api, calendar_fields)
+    return _latest_official_rebalance_section(today, api)
 
 
-def rebalance(now: datetime | None = None) -> dict[str, Any]:
-    """今日页换仓 section（只读）：定时 preview / 正式换仓 / 最近正式换仓。"""
+def rebalance(
+    now: datetime | None = None,
+    *,
+    calendar_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """今日页换仓 section（只读）：定时 preview / 正式换仓 / 最近正式换仓。
+
+    ``calendar_fields`` 可由总览聚合层传入，避免重复计算调仓日历；只影响内部
+    固定节点判断，不在本 section 输出（日历字段统一在总览的 ``calendar``）。
+    """
     moment = now or datetime.now()
     today = moment.date().isoformat()
     conn = get_conn()
-    calendar_fields = _rebalance_fields(today)
-    section = _resolve_section(moment, today, conn, calendar_fields)
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    section = _resolve_section(moment, today, conn, fields)
     return section.to_dict()

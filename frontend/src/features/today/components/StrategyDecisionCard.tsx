@@ -2,6 +2,7 @@ import { Alert, Card, Empty, Space, Tag, Typography } from 'antd';
 import { Link } from 'react-router-dom';
 import type {
   TodayAllweatherPreview,
+  TodayCalendar,
   TodayOfficial,
   TodaySegment,
   TodayStatus,
@@ -53,12 +54,14 @@ export default function StrategyDecisionCard({
   section,
   segment,
   status,
+  calendar,
   loading,
   error,
 }: {
   section?: TodayStrategySection;
   segment?: TodaySegment;
   status?: TodayStatus;
+  calendar?: TodayCalendar;
   loading?: boolean;
   error?: unknown;
 }) {
@@ -92,8 +95,8 @@ export default function StrategyDecisionCard({
     : isRebalance
       ? (segment?.mode === 'closed' ? segment.start_date : official?.last_rebalance_date)
       : official?.last_rebalance_date;
-  const next = section.next_rebalance_date;
-  const remaining = section.trading_days_to_rebalance;
+  const next = calendar?.next_rebalance_date;
+  const remaining = calendar?.trading_days_to_rebalance;
   const segmentReturns = !isPreview && !isRebalance && (segment?.trading_days ?? 0) > 1;
   const rows = buildMergedRows(payload, segment, { isRebalance, segmentReturns });
   // 正式记录和盘中换仓的明细已由下方「当前持仓 / 换仓情况」两卡完整展示；
@@ -115,7 +118,7 @@ export default function StrategyDecisionCard({
     })),
   ];
   const period = segmentLine(segment, isRebalance);
-  const todayIsRebalance = Boolean(section.is_rebalance_day);
+  const todayIsRebalance = Boolean(calendar?.is_rebalance_day);
   const isLiveToday =
     status?.mode === 'intraday' ||
     status?.mode === 'pending_settlement' ||

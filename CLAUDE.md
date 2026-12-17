@@ -87,9 +87,9 @@ VITE_APP_BASE=/pentad/ npm run build   # subpath deployment
 The backend is layered. Keep these directions:
 
 - `finance/` is the internal financial implementation: market data, macro, rankings, allweather engine, today snapshots. It must not import `application/`, `api/`, or `scheduler/`.
-- `application/` contains self-explanatory use cases: `RefreshCalendar`, `BackfillShares`, `RebuildAllData`, `CaptureIntradaySnapshot`, `SettleTradingDay`, plus `tasks.py` (TaskRunner), `status.py`, and `seed.py` (warm-start snapshot build/restore).
+- `application/` is grouped by responsibility: `commands/` holds write/refresh use cases (`RefreshCalendar`, `RefreshEtfList`, `ManageEtfCategories`, `BackfillShares`, `SettleTradingDay`, `CaptureIntradaySnapshot`, `RebuildAllData`), `queries/` holds read-only models (`today/` package with `common`, `status`, `macro`, `rankings`, `allweather`, `segment`; plus `today_rebalance.py`, `today_overview.py`, `records.py`), `runtime/` holds `tasks.py` (TaskRunner), `watermarks.py` and `status.py`, and `seed/` holds warm-start snapshot build/restore (`SeedStore`, `build`).
 - `scheduler/` is only timing: `plan.py` decides what is due, `loop.py` submits jobs to the TaskRunner. It must not import `finance/` internals.
-- `api/routers/` is HTTP: parse params, call application use cases for writes and `finance/*` read models for read-only queries, return JSON.
+- `api/routers/` is HTTP, split into `dictionary/` (read-only data-dictionary resources: calendar/etfs/macro/rankings/allweather), `pages/` (today/records page read models) and `ops/` (status/schedule/manual triggers): parse params, call application use cases for writes and `finance/*` read models for read-only queries, return JSON.
 - Only `app/composition.py` wires the layers. `ensure_schemas()` order is core → calendar → finance → allweather → today → ops.
 - In-process services are still module-level singletons (`get_*_api()`); the application layer injects them into use cases.
 
@@ -125,16 +125,9 @@ Strict three-layer split:
 
 ### Today API semantics
 
-`/api/today` remains a legacy aggregate. The Today page uses section endpoints; most return `{source, as_of, data}`:
-
-- `/api/today/status` — server time, session, mode (`settled | intraday | pending_settlement | carried`), official/data/snapshot dates.
-- `/api/today/macro` — today's intraday snapshot, else the latest settled/carried macro fact.
-- `/api/today/strategy` — read-only allweather section on trading days after pre-open; reads the latest `allweather_preview` snapshot written by the scheduled intraday capture. Missing snapshot (or settled/non-trading) falls back to the latest official record; the read path never computes preview or writes tables. Snapshot writes happen only through the scheduled intraday capture; official patches happen only through after-close settlement.
-- `/api/today/holdings` — always the latest official record (date-capped at today), never preview; it is the fixed input for the next strategy step.
-- `/api/today/rebalance` — read-only rebalance section: on a rebalance day before settlement it reads the scheduled `allweather_preview` snapshot and returns `simulated_today` (never persisted); after settlement it returns `official_today`; otherwise the latest historical official rebalance. Server-side `window.phase` distinguishes `pre_window`, the 14:30–15:00 execution prompt window (`execution_window`), `closed_waiting`, and `settled`; it never writes tables.
-- `/api/today/rankings` — today's intraday ranking snapshots, else the latest settled rankings.
-- `/api/today/official` — the latest persisted allweather record.
-- `/api/today/segment` — read-only interval stats from the last rebalance day strictly before the latest official day. `mode=closed` when that latest day is a rebalance day (the prior segment just ended; the new segment has 0 days); `mode=current` otherwise. `by_code` uses qfq close at the segment start/end. No state-machine or snapshot writes.
+The Today page is read-only and uses only two section endpoints:
+- `GET /api/today` — 15s live overview aggregate: `status` (server time, session, mode `settled | intraday | pending_settlement | carried`, dates, sampling), `calendar` (today's `is_rebalance_day`, `next_rebalance_date`, `trading_days_to_rebalance` — single owner of this metadata), `macro` (today's intraday snapshot, else latest settled/carried macro fact), `strategy` (`mode=preview` carries the `allweather_preview` payload in `preview`; `mode=official` has `preview=null` and the component reuses `official.data`), `official` (latest official allweather record, date-capped at today, never preview; used by holdings and strategy official fallback), and `rebalance` (rebalance section without duplicated calendar fields: on a rebalance day before settlement it reads the scheduled `allweather_preview` snapshot and returns `simulated_today`; after settlement `official_today`; otherwise the latest historical official rebalance; `window.phase` distinguishes `pre_window`, `execution_window` 14:30–15:00, `closed_waiting`, `settled`). The read path never computes preview or writes tables; snapshot writes happen only through scheduled intraday capture and official patches only through after-close settlement.
+- `GET /api/today/context` — 60s strategy-evidence aggregate: `rankings` (today's intraday ranking snapshots, else latest settled rankings, annotated with held/selected) and `segment` (read-only interval stats from the last rebalance day strictly before the latest official day; `latest_day_was_rebalance` describes the latest settled day, not today's calendar node; `mode=closed` when that latest day is a rebalance day else `mode=current`; `by_code` uses qfq close at the segment start/end).
 
 ### Records API
 

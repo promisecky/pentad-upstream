@@ -1,27 +1,7 @@
 import { getJson } from '@/api/client';
-import type {
-  TodayMacroSection,
-  TodayOfficialSection,
-  TodayRankingsSection,
-  TodayRebalanceSection,
-  TodaySegment,
-  TodayStatus,
-  TodayStrategySection,
-} from '@/api/types/today';
+import type { TodayContext, TodayOverview } from '@/api/types/today';
 
-/** 今日页按数据来源拆分的 section API；每个 section 自带来源与时间口径。 */
-export const fetchTodayStatus = () => getJson<TodayStatus>('/api/today/status');
+/** 今日页两个只读接口：15 秒实时总览 + 60 秒策略依据上下文。 */
+export const fetchTodayOverview = () => getJson<TodayOverview>('/api/today');
 
-export const fetchTodayMacro = () => getJson<TodayMacroSection>('/api/today/macro');
-
-export const fetchTodayStrategy = () => getJson<TodayStrategySection>('/api/today/strategy');
-
-export const fetchTodayHoldings = () => getJson<TodayOfficialSection>('/api/today/holdings');
-
-export const fetchTodayRebalance = () => getJson<TodayRebalanceSection>('/api/today/rebalance');
-
-export const fetchTodayRankings = () => getJson<TodayRankingsSection>('/api/today/rankings');
-
-export const fetchTodayOfficial = () => getJson<TodayOfficialSection>('/api/today/official');
-
-export const fetchTodaySegment = () => getJson<TodaySegment>('/api/today/segment');
+export const fetchTodayContext = () => getJson<TodayContext>('/api/today/context');

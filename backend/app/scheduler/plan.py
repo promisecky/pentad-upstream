@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Callable, Protocol
 
-from app.application.tasks import Report, TaskRunner
+from app.application.runtime.tasks import Report, TaskRunner
 
 SETTLEMENT_TIMES = ((18, 30), (22, 30))
 SNAPSHOT_INTERVAL_SEC = 15

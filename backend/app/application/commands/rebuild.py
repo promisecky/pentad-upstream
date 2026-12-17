@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
 
+from app.application.runtime.watermarks import refresh_watermarks
 from app.application.seed import SeedStore
-from app.application.watermarks import refresh_watermarks
 from app.core.db import get_conn
 from app.finance.allweather.api import AllWeatherAPI
 from app.finance.api import MacroAPI, MarketDataAPI, RankingAPI

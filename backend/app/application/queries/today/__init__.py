@@ -1,0 +1,34 @@
+"""今日页读模型子包：把 snapshot / official 拆成独立 section。
+
+目录结构：
+- common.py：服务端时间、交易日与固定调仓日历字段；
+- status.py：交易时段、行情模式与快照采样状态；
+- macro.py：宏观广度/沪深300 section；
+- rankings.py：进攻/防御排名 section；
+- allweather.py：最新正式记录与今日策略视图；
+- segment.py：最近换仓区间统计。
+
+每个 section 都带 `source` 与 `as_of`，前端据此展示时间语义：
+- macro/rankings 优先盘中 snapshot，缺失时回退最近正式事实；
+- strategy 在交易时段读取定时任务物化的 allweather_preview 快照；无快照或已结算时由 official 回退；
+- official 永远来自最近一次正式记录（盘中不变，供当前持仓与策略正式回退共用）。
+"""
+
+from __future__ import annotations
+
+from app.application.queries.today.allweather import official, strategy
+from app.application.queries.today.common import rebalance_calendar
+from app.application.queries.today.macro import macro
+from app.application.queries.today.rankings import rankings
+from app.application.queries.today.segment import segment
+from app.application.queries.today.status import status
+
+__all__ = [
+    "macro",
+    "official",
+    "rankings",
+    "rebalance_calendar",
+    "segment",
+    "status",
+    "strategy",
+]

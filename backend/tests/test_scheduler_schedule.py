@@ -60,8 +60,8 @@ def test_schedule_has_five_jobs_and_next_times() -> None:
     assert jobs["snapshot"]["next_run_at"] == "2026-12-15 09:15:00"
     assert jobs["settlement"]["next_run_at"] == "2026-12-15 18:30:00"
     assert jobs["settlement"]["cycle_seconds"] == 72000
-    assert jobs["etf_list"]["python_method"] == "app.application.etf_list.RefreshEtfList.run"
-    assert jobs["calendar"]["python_method"] == "app.application.calendar.RefreshCalendar.run"
+    assert jobs["etf_list"]["python_method"] == "app.application.commands.etf_list.RefreshEtfList.run"
+    assert jobs["calendar"]["python_method"] == "app.application.commands.calendar.RefreshCalendar.run"
     assert "trade_calendar" in jobs["calendar"]["tables"]
 
 

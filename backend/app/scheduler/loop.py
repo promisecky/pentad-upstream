@@ -8,7 +8,7 @@ from __future__ import annotations
 import threading
 from datetime import datetime
 
-from app.application.tasks import TaskBusyError
+from app.application.runtime.tasks import TaskBusyError
 from app.core.config import ENABLE_SCHEDULER
 from app.core.filelock import FileLockHandle, acquire_scheduler_lock
 from app.scheduler.plan import SchedulerApp, due_jobs

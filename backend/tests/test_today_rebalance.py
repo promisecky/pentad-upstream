@@ -6,8 +6,8 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from app.application.queries import today as today_query
 from app.application.queries import today_rebalance
+from app.application.queries.today import common as today_common
 from app.composition import ensure_schemas
 from app.finance.allweather.reasons import reason_text
 from app.finance.allweather.runtime import official
@@ -55,7 +55,7 @@ def _setup(monkeypatch) -> sqlite3.Connection:
     monkeypatch.setattr(today_rebalance, "get_conn", lambda: conn)
     monkeypatch.setattr(today_rebalance, "get_allweather_api", lambda: _AllWeather(conn))
     monkeypatch.setattr(today_rebalance, "get_calendar_api", lambda: calendar)
-    monkeypatch.setattr(today_query, "get_calendar_api", lambda: calendar)
+    monkeypatch.setattr(today_common, "get_calendar_api", lambda: calendar)
     return conn
 
 
@@ -302,7 +302,7 @@ def test_non_node_defense_switch_is_simulated_today(monkeypatch) -> None:
     assert section["data"]["mode"] == "simulated_today"
     assert section["data"]["rebalance_kind"] == "defense_switch"
     assert section["data"]["is_due"] is False
-    assert section["is_rebalance_day"] is False
+    assert "is_rebalance_day" not in section
     assert section["data"]["window"]["phase"] == "pre_window"
     conn.close()
 

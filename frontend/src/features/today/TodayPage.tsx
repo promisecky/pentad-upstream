@@ -5,15 +5,7 @@ import RankingsSection from '@/features/today/components/RankingsSection';
 import RebalanceCard from '@/features/today/components/RebalanceCard';
 import StrategyDecisionCard from '@/features/today/components/StrategyDecisionCard';
 import TodayStatusBar from '@/features/today/components/TodayStatusBar';
-import {
-  useTodayHoldings,
-  useTodayMacro,
-  useTodayRankings,
-  useTodayRebalance,
-  useTodaySegment,
-  useTodayStatus,
-  useTodayStrategy,
-} from '@/features/today/useToday';
+import { useTodayContext, useTodayOverview } from '@/features/today/useToday';
 
 /**
  * 今日页按用户问题组织，而不是按接口组织：
@@ -24,15 +16,22 @@ import {
  * 5. 排名依据（常驻展示，与策略结论同屏对照）。
  */
 export default function TodayData() {
-  const status = useTodayStatus();
-  const macro = useTodayMacro();
-  const strategy = useTodayStrategy();
-  const segment = useTodaySegment();
-  const holdings = useTodayHoldings();
-  const rebalance = useTodayRebalance();
-  const rankings = useTodayRankings();
+  const overview = useTodayOverview();
+  const context = useTodayContext();
+  const data = overview.data;
+  const calendar = data?.calendar;
+  const segment = context.data?.segment;
 
-  const held = holdings.data?.data?.positions?.map((position) => ({
+  const strategySection = data
+    ? {
+        mode: data.strategy.mode,
+        source: data.strategy.source,
+        as_of: data.strategy.as_of,
+        data: data.strategy.mode === 'preview' ? data.strategy.preview : data.official.data,
+      }
+    : undefined;
+
+  const held = data?.official.data?.positions?.map((position) => ({
     code: position.code,
     name: position.name,
     weight: position.weight,
@@ -40,37 +39,47 @@ export default function TodayData() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <TodayStatusBar status={status.data} loading={status.isLoading} error={status.error} />
-      <MacroSnapshotCard section={macro.data} loading={macro.isLoading} error={macro.error} />
+      <TodayStatusBar
+        status={data?.status}
+        loading={overview.isLoading}
+        error={overview.error}
+      />
+      <MacroSnapshotCard
+        section={data?.macro}
+        loading={overview.isLoading}
+        error={overview.error}
+      />
       <StrategyDecisionCard
-        section={strategy.data}
-        segment={segment.data}
-        status={status.data}
-        loading={strategy.isLoading}
-        error={strategy.error}
+        section={strategySection}
+        segment={segment}
+        status={data?.status}
+        calendar={calendar}
+        loading={overview.isLoading}
+        error={overview.error}
       />
       <Row gutter={[16, 16]} align="stretch">
         <Col xs={24} xl={12}>
           <HoldingsCard
-            section={holdings.data}
-            loading={holdings.isLoading}
-            error={holdings.error}
+            section={data?.official}
+            loading={overview.isLoading}
+            error={overview.error}
           />
         </Col>
         <Col xs={24} xl={12}>
           <RebalanceCard
-            section={rebalance.data}
-            loading={rebalance.isLoading}
-            error={rebalance.error}
+            section={data?.rebalance}
+            loading={overview.isLoading}
+            error={overview.error}
           />
         </Col>
       </Row>
       <RankingsSection
-        section={rankings.data}
-        segment={segment.data}
+        section={context.data?.rankings}
+        segment={segment}
+        calendar={calendar}
         held={held}
-        loading={rankings.isLoading}
-        error={rankings.error}
+        loading={context.isLoading}
+        error={context.error}
       />
     </Space>
   );

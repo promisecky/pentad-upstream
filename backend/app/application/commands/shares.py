@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
-from app.application.watermarks import set_watermark
+from app.application.runtime.watermarks import set_watermark
 from app.core.db import get_conn
 from app.finance.api import MarketDataAPI
 from app.finance.calendar.api import CalendarAPI

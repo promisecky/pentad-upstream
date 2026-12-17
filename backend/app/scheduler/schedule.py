@@ -14,7 +14,7 @@ from app.scheduler.plan import (
 
 SCHEDULE_SCHEDULER_ENTRY = (
     "app.scheduler.plan.due_jobs → app.scheduler.loop._loop → "
-    "app.application.tasks.TaskRunner.submit"
+    "app.application.runtime.tasks.TaskRunner.submit"
 )
 
 _JOBS: tuple[dict[str, Any], ...] = (
@@ -29,7 +29,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
             "连续缺席且超过宽限期的标的标记为退市。不直接回填行情与份额。"
         ),
         "tables": ["etfs"],
-        "python_method": "app.application.etf_list.RefreshEtfList.run",
+        "python_method": "app.application.commands.etf_list.RefreshEtfList.run",
         "python_impl": [
             "app.finance.marketdata.service.MarketDataService.refresh_universe",
             "app.finance.marketdata.jobs.refresh_etf_list",
@@ -44,7 +44,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "schedule_detail": "每日 00:10 刷新；失败后按调度冷却每 10 分钟重试",
         "action": "刷新源端交易日历并全量替换 trade_calendar，成功时更新 calendar 水位。",
         "tables": ["trade_calendar", "pipeline_watermark"],
-        "python_method": "app.application.calendar.RefreshCalendar.run",
+        "python_method": "app.application.commands.calendar.RefreshCalendar.run",
         "python_impl": [
             "app.finance.calendar.internal.service.CalendarService.refresh",
             "app.finance.calendar.internal.repository.replace_all",
@@ -59,7 +59,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "schedule_detail": "仅由定时任务触发；交易时段每 15 秒抓取；排名快照内部节流为每 60 秒，策略 preview 每次更新",
         "action": "抓取实时行情，计算盘中宏观广度、生成进攻/防御排名快照与全天候策略 preview；不写正式事实表。",
         "tables": ["fact_macro_intraday", "today_snapshot"],
-        "python_method": "app.application.snapshot.CaptureIntradaySnapshot.run",
+        "python_method": "app.application.commands.snapshot.CaptureIntradaySnapshot.run",
         "python_impl": [
             "app.finance.today.sampling.intraday.compute",
             "app.finance.rankings.build.build_intraday_rankings",
@@ -92,7 +92,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
             "allweather_trade_ledger",
             "pipeline_watermark",
         ],
-        "python_method": "app.application.settlement.SettleTradingDay.run",
+        "python_method": "app.application.commands.settlement.SettleTradingDay.run",
         "python_impl": [
             "app.finance.marketdata.service.MarketDataService.ensure_daily",
             "app.finance.marketdata.service.MarketDataService.ensure_index",
@@ -111,7 +111,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "schedule_detail": "每日 00:10 补上一个交易日；强制重拉最近 2 个交易日，幂等 upsert",
         "action": "补全上一交易日全市场 ETF 份额，更新 shares 水位。",
         "tables": ["etf_shares", "pipeline_watermark"],
-        "python_method": "app.application.shares.BackfillShares.run",
+        "python_method": "app.application.commands.shares.BackfillShares.run",
         "python_impl": [
             "app.finance.marketdata.service.MarketDataService.ensure_shares",
             "app.finance.marketdata.jobs.backfill_shares",

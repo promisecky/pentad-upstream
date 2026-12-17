@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 SEED_FORMAT = 2
-SEED_DIR = Path(__file__).resolve().parents[2] / "seed"
+SEED_DIR = Path(__file__).resolve().parents[3] / "seed"
 BATCH_ROWS = 5000
 # CSV 里必须区分 NULL 与空字符串：旧数据有 NOT NULL 的 TEXT 列写入了 ""。
 NULL_MARKER = "\\N"

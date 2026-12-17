@@ -6,6 +6,7 @@ import type { CoreFactor, DefenseCandidate } from '@/api/types';
 import type {
   TodayRankingPayload,
   TodayRankingRow,
+  TodayCalendar,
   TodayRankingsSection,
   TodaySegment,
   TodaySnapshot,
@@ -212,12 +213,14 @@ function DefenseDetail({
 export default function RankingsSection({
   section,
   segment,
+  calendar,
   held,
   loading,
   error,
 }: {
   section?: TodayRankingsSection;
   segment?: TodaySegment;
+  calendar?: TodayCalendar;
   held?: RankingHeldChip[];
   loading?: boolean;
   error?: unknown;
@@ -227,8 +230,8 @@ export default function RankingsSection({
   const attackPayload = attackSnapshot?.payload;
   const defensePayload = defenseSnapshot?.payload;
   const showSegment = Boolean(segment?.start_date && (segment.trading_days ?? 0) > 1);
-  const isRebalanceDay = Boolean(section?.is_rebalance_day);
-  const nextRebalanceDate = section?.next_rebalance_date ?? null;
+  const isRebalanceDay = Boolean(calendar?.is_rebalance_day);
+  const nextRebalanceDate = calendar?.next_rebalance_date ?? null;
 
   const heldWeights = useMemo(() => {
     const map = new Map<string, number | null>();
@@ -426,8 +429,8 @@ export default function RankingsSection({
 
   const nextHint = nextRebalanceDate
     ? `下次调仓 ${nextRebalanceDate}${
-        section.trading_days_to_rebalance != null
-          ? `（还剩 ${section.trading_days_to_rebalance} 个交易日）`
+        calendar?.trading_days_to_rebalance != null
+          ? `（还剩 ${calendar.trading_days_to_rebalance} 个交易日）`
           : ''
       }`
     : '';

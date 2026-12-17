@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 
-from app.application.tasks import TaskBusyError, TaskRunner
+from app.application.runtime.tasks import TaskBusyError, TaskRunner
 from app.composition import ensure_schemas
 
 

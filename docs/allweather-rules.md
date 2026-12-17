@@ -313,7 +313,7 @@ next_path_exposure[D] = round(prev_path_exposure
   - `theme_share_growth20` → 250 日因果分位 → `R_T <= 0.80` 不罚分、过热线性降至 `0.50` → 3 日因果平滑，得到策略结果 `theme_risk_multiplier`（0.5–1.0）；
   - 上述参数属于策略层、可调整；宏观事实层不保存分位、映射结果或策略乘数。
 - 宏观事实回填 `app/finance/macro/build.py` 计算并写入两列原始事实；全天候 `FactsRepository` 读取宏观事实并在策略层计算 `overlay_exposure` / `theme_risk_multiplier`；旧库/旧种子字段为空或当日尚未结算时按实时口径兜底；
-- 盘中采样 `fact_macro_intraday` 同步记录盘中估算的 `hs300_vol20`（T-1 指数收盘 + 当日实时价）与 `theme_share_growth20`（最新已披露 T-1 份额），只作为盘中宏观事实快照，不覆盖收盘 `fact_macro_daily`；`/api/today/macro` 与宏观实时接口会随盘中快照返回这两列；
+- 盘中采样 `fact_macro_intraday` 同步记录盘中估算的 `hs300_vol20`（T-1 指数收盘 + 当日实时价）与 `theme_share_growth20`（最新已披露 T-1 份额），只作为盘中宏观事实快照，不覆盖收盘 `fact_macro_daily`；`/api/today` 的 `macro` section 与 `/api/macro/daily` 会返回这两列；
 - `allweather_state_daily.theme_risk_multiplier`（REAL，旧库经 `ensure_schema()` 迁移）记录策略当日实际使用值；
 - 记录页/全天候日详情/今日预估接口返回策略结果字段；`/api/records/overview` 与 `/api/allweather/days` 包含它；宏观事实分页接口 `/api/macro/daily` 返回两列原始事实。
 
@@ -329,7 +329,7 @@ next_path_exposure[D] = round(prev_path_exposure
 | `app/finance/allweather/data/facts.py` | 读取宏观事实原始因子，在策略层装成 `DayFacts.overlay_vol20` / `theme_risk_multiplier` |
 | `app/finance/allweather/engine/step.py` | 编排节点目标按 `overlay_exposure × theme_risk_multiplier` 缩放并记录 |
 | `app/finance/allweather/data/store.py` | 全天候状态新列建表/迁移/落库 |
-| `app/finance/allweather/runtime/preview.py` / `official.py` / `app/application/queries/records.py` / `app/api/routers/allweather.py` / `app/api/routers/macro.py` | 读取与输出字段 |
+| `app/finance/allweather/runtime/preview.py` / `official.py` / `app/application/queries/records.py` / `app/api/routers/dictionary/allweather.py` / `app/api/routers/dictionary/macro.py` | 读取与输出字段 |
 
 #### 验证摘要（v5，含 1 日份额滞后）
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from app.application.tasks import TaskRunner
-from app.application.watermarks import effective_watermarks
+from app.application.runtime.tasks import TaskRunner
+from app.application.runtime.watermarks import effective_watermarks
 from app.core.db import get_conn
 
 

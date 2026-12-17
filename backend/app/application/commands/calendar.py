@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from app.application.watermarks import set_watermark
+from app.application.runtime.watermarks import set_watermark
 from app.core.db import get_conn
 from app.finance.calendar.api import CalendarAPI
 

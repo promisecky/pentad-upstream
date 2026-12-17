@@ -75,13 +75,13 @@ class DefenseDay:
 class DayFacts:
     """一个交易日 D 的全部输入事实；engine 不再访问数据库。"""
 
-    date: str
-    calendar: tuple[str, ...]
-    macro: MacroDay | None
-    attack: AttackDay | None
-    defense: DefenseDay | None
-    quotes: Mapping[str, Quote]
-    names: Mapping[str, str | None]
-    qfq_revision: str | None = None
-    overlay_vol20: float | None = None
-    theme_risk_multiplier: float = 1.0
+    date: str  # 当前计算交易日 D（YYYY-MM-DD）
+    calendar: tuple[str, ...]  # 升序完整交易日历；用于固定节点判断与换仓间隔计算
+    macro: MacroDay | None  # 当日宏观事实视图；None 表示缺失，carried=True 表示沿用最近已确认值
+    attack: AttackDay | None  # 当日进攻排名事实（状态/排名/分数）；None 视为排名缺失
+    defense: DefenseDay | None  # 当日防御排名事实（候选/入选标记/波动率）；None 视为排名缺失
+    quotes: Mapping[str, Quote]  # 代码→收盘行情；覆盖持仓、排名候选与国债，缺失时用最近收盘并标记 stale
+    names: Mapping[str, str | None]  # 代码→ETF 名称；用于换仓、成交与分析展示
+    qfq_revision: str | None = None  # 行情/排名所依据的前复权版本；写入日度结果供一致性校验
+    overlay_vol20: float | None = None  # D 日沪深300 20日年化波动率；用于更新次日暴露路径，缺失按默认 1.0
+    theme_risk_multiplier: float = 1.0  # 行业/主题份额过热结构乘数（0~1，策略层产物）；固定节点进攻缩放，缺省 1.0

@@ -98,9 +98,16 @@ backend/
       api.py       金融内部服务 Protocol
       schema.py    L1/L2/L4 建表
       universe.py  标的池过滤
-    application/   业务用例：日历/份额/重建/盘后确认/盘中快照/状态
+    application/   业务用例与读模型
+      commands/    写用例：日历/ETF/份额/盘后确认/盘中快照/重建
+      queries/     只读读模型：记录/今日/换仓
+      runtime/     任务执行器/数据水位/Ops 状态
+      seed/        预热种子导出与恢复
     scheduler/     薄调度：时间表 + 轮询线程
-    api/routers/   HTTP 适配：calendar/etfs/macro/rankings/today/allweather/ops
+    api/routers/   HTTP 适配
+      dictionary/  数据字典只读资源：calendar/etfs/macro/rankings/allweather
+      pages/       页面读接口：today/records
+      ops/         运维状态、定时任务与手动触发
     composition.py 组合根
     main.py        FastAPI 入口
   tests/           冒烟 + 应用/调度/任务测试
@@ -191,9 +198,9 @@ npm run build        # tsc + vite build
 
 - `/api/calendar/meta|month|year`
 - `/api/etfs`、`/api/etfs/coverage`、`/api/etfs/quotes`、`/api/etfs/{code}/history|kline|macd-states|shares`
-- `/api/macro/daily|overview`、`/api/macro/live`
+- `/api/macro/daily|overview`
 - `/api/rankings/meta|days|factors|runs`、`/api/rankings`
-- `/api/today`（旧聚合）、`/api/today/status|macro|strategy|holdings|rebalance|rankings|official|segment|snapshots`（今日页分段读模型）
+- `/api/today`（今日页实时总览：status / calendar / macro / strategy / official / rebalance）、`/api/today/context`（排名快照与最近换仓区间统计）
 - `/api/allweather/days`、`/api/allweather/days/{date}`
 - `/api/ops/status|tasks`、`/api/ops/calendar/refresh|shares/backfill|rebuild|settle|snapshot`
 - `/api/health`
