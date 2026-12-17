@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
+  Button,
   Card,
   Col,
   DatePicker,
@@ -16,20 +17,23 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import type { ECharts } from 'echarts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { fmtSignedPct, returnColor } from '@/shared/format';
 import RecordDayModal from './RecordDayModal';
 import RecordsDangerPanel from './RecordsDangerPanel';
+import RecordsRangePanel from './RecordsRangePanel';
 import RecordsSegmentsCard from './RecordsSegmentsCard';
 import {
   RECORDS_REGIMES,
   RECORDS_REGIME_ORDER,
   buildRecordsChartOption,
   recordsChartHeight,
+  recordsPlotBand,
 } from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
-import { findDangerEpisodes } from './recordsDanger';
+import { DANGER_MERGE_GAP_DAYS, findDangerEpisodes } from './recordsDanger';
+import { computeRangeStats, type RangeSelection } from './recordsRange';
 import { useRecordsOverview } from './useRecords';
 
 type Range = '1y' | '3y' | 'all' | 'custom' | `saved:${string}`;
@@ -98,8 +102,15 @@ export default function RecordsPage() {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const chartResizeObserver = useRef<ResizeObserver | null>(null);
+  const chartRef = useRef<ECharts | null>(null);
+  const chartElementRef = useRef<HTMLDivElement | null>(null);
+  const rangeBandRef = useRef<HTMLDivElement | null>(null);
+  const rangeModeRef = useRef(false);
+  const rangeSelectionRef = useRef<RangeSelection | null>(null);
+  const rangeDragRef = useRef<{ anchorIndex: number; currentIndex: number } | null>(null);
   const [chartWidth, setChartWidth] = useState<number | null>(null);
   const chartContainerRef = useCallback((node: HTMLDivElement | null) => {
+    chartElementRef.current = node;
     chartResizeObserver.current?.disconnect();
     chartResizeObserver.current = null;
     if (!node) return;
@@ -117,6 +128,8 @@ export default function RecordsPage() {
   const [customStart, setCustomStart] = useState<string | null>(null);
   const [savedRanges, setSavedRanges] = useState<SavedRange[]>(loadSavedRanges);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [rangeMode, setRangeMode] = useState(false);
+  const [rangeSelection, setRangeSelection] = useState<RangeSelection | null>(null);
 
   useEffect(() => {
     try {
@@ -198,6 +211,101 @@ export default function RecordsPage() {
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+  const plotBand = useMemo(() => recordsPlotBand(chartHeight, isMobile), [chartHeight, isMobile]);
+  const rangeStats = useMemo(() => computeRangeStats(rows, rangeSelection), [rows, rangeSelection]);
+
+  const hideRangeBand = useCallback(() => {
+    if (rangeBandRef.current) rangeBandRef.current.style.display = 'none';
+  }, []);
+
+  const syncBandPixels = useCallback((startIndex: number, endIndex: number) => {
+    const chart = chartRef.current;
+    const band = rangeBandRef.current;
+    const currentRows = rowsRef.current;
+    if (!chart || !band || !currentRows.length) {
+      if (band) band.style.display = 'none';
+      return;
+    }
+    const start = Math.max(0, Math.min(startIndex, endIndex));
+    const end = Math.min(currentRows.length - 1, Math.max(startIndex, endIndex));
+    const toPixel = (date: string): number | null => {
+      const pixel = chart.convertToPixel({ xAxisIndex: 1 }, date);
+      const value = Array.isArray(pixel) ? pixel[0] : pixel;
+      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    };
+    const x1 = toPixel(currentRows[start].date);
+    if (x1 == null) {
+      band.style.display = 'none';
+      return;
+    }
+    let x2: number | null = null;
+    if (end < currentRows.length - 1) x2 = toPixel(currentRows[end + 1].date);
+    if (x2 == null) {
+      const xEnd = toPixel(currentRows[end].date);
+      if (xEnd == null) {
+        band.style.display = 'none';
+        return;
+      }
+      const previous = end > 0 ? toPixel(currentRows[end - 1].date) : null;
+      const step = previous != null ? Math.abs(xEnd - previous) : 2;
+      x2 = xEnd + Math.max(step, 2);
+    }
+    const width = chart.getWidth() || chartElementRef.current?.clientWidth || 0;
+    const left = Math.max(0, Math.min(width, Math.min(x1, x2)));
+    const right = Math.max(0, Math.min(width, Math.max(x1, x2)));
+    if (right - left < 0.5) {
+      band.style.display = 'none';
+      return;
+    }
+    band.style.display = 'block';
+    band.style.left = `${left}px`;
+    band.style.width = `${right - left}px`;
+  }, []);
+
+  const syncSelectionBand = useCallback(() => {
+    if (!rangeModeRef.current) {
+      hideRangeBand();
+      return;
+    }
+    const selection = rangeSelectionRef.current;
+    if (!selection) {
+      hideRangeBand();
+      return;
+    }
+    const currentRows = rowsRef.current;
+    const startIndex = currentRows.findIndex((row) => row.date === selection.startDate);
+    const endIndex = currentRows.findIndex((row) => row.date === selection.endDate);
+    if (startIndex < 0 || endIndex < 0) {
+      hideRangeBand();
+      return;
+    }
+    syncBandPixels(startIndex, endIndex);
+  }, [hideRangeBand, syncBandPixels]);
+
+  useEffect(() => {
+    if (!rangeMode || !rangeSelection) {
+      hideRangeBand();
+      return;
+    }
+    const hasStart = rows.some((row) => row.date === rangeSelection.startDate);
+    const hasEnd = rows.some((row) => row.date === rangeSelection.endDate);
+    if (!hasStart || !hasEnd) {
+      hideRangeBand();
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => syncSelectionBand());
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    rangeMode,
+    rangeSelection,
+    rows,
+    chartHeight,
+    chartWidth,
+    isMobile,
+    hideRangeBand,
+    syncSelectionBand,
+  ]);
+
   const option = useMemo(
     () =>
       data
@@ -239,9 +347,101 @@ export default function RecordsPage() {
       : null;
   const selectedRow = selectedDate ? rows.find((row) => row.date === selectedDate) : undefined;
 
+  const toggleRangeMode = () => {
+    const next = !rangeMode;
+    rangeModeRef.current = next;
+    setRangeMode(next);
+    if (next) {
+      chartRef.current?.dispatchAction({ type: 'hideTip' });
+      return;
+    }
+    rangeDragRef.current = null;
+    rangeSelectionRef.current = null;
+    setRangeSelection(null);
+    hideRangeBand();
+  };
+
+  const clearRangeSelection = () => {
+    rangeDragRef.current = null;
+    rangeSelectionRef.current = null;
+    setRangeSelection(null);
+    hideRangeBand();
+  };
+
+  const indexFromClientX = (clientX: number): number | null => {
+    const chart = chartRef.current;
+    const container = chartElementRef.current;
+    const currentRows = rowsRef.current;
+    if (!chart || !container || !currentRows.length) return null;
+    const bounds = container.getBoundingClientRect();
+    const converted: unknown = chart.convertFromPixel({ xAxisIndex: 1 }, clientX - bounds.left);
+    const raw = Array.isArray(converted) ? converted[0] : converted;
+    if (typeof raw === 'string') {
+      const index = currentRows.findIndex((row) => row.date === raw);
+      return index >= 0 ? index : null;
+    }
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return Math.max(0, Math.min(currentRows.length - 1, Math.round(raw)));
+    }
+    return null;
+  };
+
+  const handleRangePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!rangeModeRef.current || event.button !== 0) return;
+    const index = indexFromClientX(event.clientX);
+    if (index == null) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    chartRef.current?.dispatchAction({ type: 'hideTip' });
+    rangeDragRef.current = { anchorIndex: index, currentIndex: index };
+    syncBandPixels(index, index);
+  };
+
+  const handleRangePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = rangeDragRef.current;
+    if (!drag) return;
+    const index = indexFromClientX(event.clientX);
+    if (index == null) return;
+    drag.currentIndex = index;
+    syncBandPixels(drag.anchorIndex, index);
+  };
+
+  const handleRangePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = rangeDragRef.current;
+    if (!drag) return;
+    rangeDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const index = indexFromClientX(event.clientX) ?? drag.currentIndex;
+    const startIndex = Math.min(drag.anchorIndex, index);
+    const endIndex = Math.max(drag.anchorIndex, index);
+    const currentRows = rowsRef.current;
+    const startDate = currentRows[startIndex]?.date;
+    const endDate = currentRows[endIndex]?.date;
+    if (!startDate || !endDate) {
+      syncSelectionBand();
+      return;
+    }
+    const selection = { startDate, endDate };
+    rangeSelectionRef.current = selection;
+    setRangeSelection(selection);
+    syncBandPixels(startIndex, endIndex);
+  };
+
+  const handleRangePointerCancel = () => {
+    rangeDragRef.current = null;
+    syncSelectionBand();
+  };
+
   /** 折线本身很难点中；用 zrender 把任意网格内的点击换算成日期。 */
   const onChartReady = (chart: ECharts) => {
+    chartRef.current = chart;
+    chart.on('datazoom', () => {
+      syncSelectionBand();
+    });
     chart.getZr().on('click', (event) => {
+      if (rangeModeRef.current) return;
       const point = [event.offsetX, event.offsetY];
       for (const gridIndex of [0, 1, 2]) {
         if (!chart.containPixel({ gridIndex }, point)) continue;
@@ -257,6 +457,7 @@ export default function RecordsPage() {
         break;
       }
     });
+    syncSelectionBand();
   };
 
   return (
@@ -282,6 +483,7 @@ export default function RecordsPage() {
               onChange={(value) => {
                 setRange(String(value) as Range);
                 setCustomStart(null);
+                clearRangeSelection();
               }}
             />
             <div className="records-toolbar__start">
@@ -305,6 +507,7 @@ export default function RecordsPage() {
                     setCustomStart(null);
                     setRange('3y');
                   }
+                  clearRangeSelection();
                 }}
               />
               {range === 'custom' && customStart && !customIsSaved ? (
@@ -423,6 +626,14 @@ export default function RecordsPage() {
               <Typography.Text type="secondary">
                 {data.start} → {data.end} · {data.count} 个交易日
               </Typography.Text>
+              <Button
+                size="small"
+                type={rangeMode ? 'primary' : 'default'}
+                onClick={toggleRangeMode}
+                title="进入后可在图表上按住鼠标拖动，选择起止日期统计区间表现"
+              >
+                {rangeMode ? '退出区间统计' : '区间统计'}
+              </Button>
               {RECORDS_REGIME_ORDER.map((key) => (
                 <Tag key={key} color={RECORDS_REGIMES[key].color} style={{ marginInlineEnd: 0 }}>
                   {RECORDS_REGIMES[key].label}
@@ -430,23 +641,39 @@ export default function RecordsPage() {
               ))}
               <Typography.Text type="secondary">背景 = 执行口径（熊市 / 恐慌出清 / 其余宏观象限）；竖线 = 状态切换</Typography.Text>
             </Space>
+            <RecordsRangePanel active={rangeMode} stats={rangeStats} onClear={clearRangeSelection} />
             {option ? (
-              <div ref={chartContainerRef}>
+              <div ref={chartContainerRef} className="records-chart-wrap">
                 <ThemedECharts
                   option={option}
                   style={{ height: chartHeight }}
                   notMerge
                   onChartReady={onChartReady}
                 />
+                <div
+                  className="records-range-layer"
+                  style={{ top: plotBand.top, height: plotBand.height }}
+                >
+                  <div ref={rangeBandRef} className="records-range-band" />
+                  {rangeMode ? (
+                    <div
+                      className="records-range-capture"
+                      onPointerDown={handleRangePointerDown}
+                      onPointerMove={handleRangePointerMove}
+                      onPointerUp={handleRangePointerUp}
+                      onPointerCancel={handleRangePointerCancel}
+                    />
+                  ) : null}
+                </div>
               </div>
             ) : (
               <Empty description="该区间暂无足够的净值数据" />
             )}
             <RecordsDangerPanel episodes={dangerEpisodes} />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              上格：沪深300 / MA250 偏离、breadth60 与 10日均上涨ETF占比（蓝虚线 35% 为恐慌出清线）；中格：全天候与沪深300累计净值（红框 = 熊市区间）；下格：回撤。
+              上格：沪深300 / MA250 偏离、breadth60 与 10日均上涨ETF占比（蓝虚线 35% 为恐慌出清线）；中格：全天候与沪深300累计净值（红框 = 熊市区间，相邻间隔 ≤{DANGER_MERGE_GAP_DAYS} 个交易日的熊市合并为一段）；下格：回撤。
               超过 10 个交易日的区间必标时长与沪深300最大回撤，较短区间尽量标注；
-              悬停红色区间可看本段熊市时长，全部区间见上方明细。
+              悬停红色区间可看本段熊市时长、实际熊市天数与沪深300最大回撤，全部区间见上方明细。
               悬停查看当日 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
             </Typography.Text>
           </Space>

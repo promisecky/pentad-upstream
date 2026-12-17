@@ -231,6 +231,12 @@ function layoutRecordsChart(height: number, isMobile: boolean): RecordsChartLayo
   };
 }
 
+/** 区间统计拖选覆盖层对应的纵向绘图区（从上格顶部到下格回撤底部）。 */
+export function recordsPlotBand(height: number, isMobile: boolean): { top: number; height: number } {
+  const layout = layoutRecordsChart(height, isMobile);
+  return { top: layout.topTop, height: layout.drawdownBottom - layout.topTop };
+}
+
 /** 根据危险区间标签车道数计算记录图表高度，保证净值曲线区域仍有足够空间。 */
 export function recordsChartHeight(
   isMobile: boolean,
@@ -259,23 +265,40 @@ export function recordsChartHeight(
 function dangerTooltipHtml(
   episode: DangerEpisode | undefined,
   index: number,
+  row: RecordsOverviewRow,
 ): string {
   if (!episode) return '';
+  const merged = episode.segments > 1;
   const duration = `${episode.partialStart ? '≥' : ''}${episode.days} 个交易日${episode.ongoing ? '+' : ''}`;
-  return [
-    `<div class="records-tooltip__danger">`,
-    `<div class="records-tooltip__danger-head">`,
-    `<span>熊市区间</span>`,
-    `<span>${escapeHtml(episode.startDate)} → ${escapeHtml(episode.endDate)}</span>`,
-    `</div>`,
+  const currentDay = index - episode.startIndex + 1;
+  const gapNote = row.regime === 'bear' ? '' : '（当日非熊市）';
+  const rows = [
     `<div class="records-tooltip__danger-row">`,
-    `<span>本段熊市</span>`,
-    `<span>${duration} · 当前第 ${index - episode.startIndex + 1} 天</span>`,
+    `<span>${merged ? '合并区间' : '本段熊市'}</span>`,
+    `<span>${duration} · 当前第 ${currentDay} 天${gapNote}</span>`,
     `</div>`,
+  ];
+  if (merged) {
+    rows.push(
+      `<div class="records-tooltip__danger-row">`,
+      `<span>实际熊市</span>`,
+      `<span>${episode.bearDays} 个交易日 · ${episode.segments} 段</span>`,
+      `</div>`,
+    );
+  }
+  rows.push(
     `<div class="records-tooltip__danger-row">`,
     `<span>沪深300最大回撤</span>`,
     `<span>${signedPctText(episode.hs300Drawdown)}</span>`,
     `</div>`,
+  );
+  return [
+    `<div class="records-tooltip__danger">`,
+    `<div class="records-tooltip__danger-head">`,
+    `<span>${merged ? '熊市区间 · 合并展示' : '熊市区间'}</span>`,
+    `<span>${escapeHtml(episode.startDate)} → ${escapeHtml(episode.endDate)}</span>`,
+    `</div>`,
+    ...rows,
     `</div>`,
   ].join('');
 }
@@ -314,7 +337,6 @@ function tooltipHtml(
     metricHtml('沪深300累计', signedPctText(hs300Cumulative), toneClass(hs300Cumulative)),
     metricHtml('当日收益', signedPctText(row.day_return), toneClass(row.day_return)),
     metricHtml('本段收益', signedPctText(row.segment_return), toneClass(row.segment_return)),
-    metricHtml('回撤', signedPctText(row.drawdown), toneClass(row.drawdown)),
     metricHtml('收盘持仓', `${row.positions_count} 只`),
     metricHtml('现金', pctText(row.cash_weight, 2)),
     metricHtml('暴露路径信号', pctText(row.overlay_exposure, 2)),
@@ -332,7 +354,7 @@ function tooltipHtml(
       ? `<span class="records-tooltip__regime" style="color:${regimeMeta.color}">${regimeMeta.label}</span>`
       : '',
     `</div>`,
-    dangerTooltipHtml(dangerEpisode, index),
+    dangerTooltipHtml(dangerEpisode, index, row),
     `<div class="records-tooltip__metrics">${metrics.join('')}</div>`,
     `<div class="records-tooltip__section">`,
     `<span>盘前持仓 · 当日贡献</span>`,
@@ -347,6 +369,17 @@ function tooltipHtml(
       `10日均上涨ETF ${pctText(row.up_ratio_ma10, 1)} · ` +
       `沪深300 ${row.hs300_close == null ? '—' : row.hs300_close.toFixed(2)} / MA250 ${row.hs300_ma250 == null ? '—' : row.hs300_ma250.toFixed(2)}`,
     `<div class="records-tooltip__hint">点击查看当日持仓、归因与成交</div>`,
+    `<div class="records-tooltip__drawdown">`,
+    `<div class="records-tooltip__drawdown-title">当前回撤</div>`,
+    `<div class="records-tooltip__drawdown-row">`,
+    `<span>策略回撤</span>`,
+    `<span class="${toneClass(row.drawdown)}">${signedPctText(row.drawdown)}</span>`,
+    `</div>`,
+    `<div class="records-tooltip__drawdown-row">`,
+    `<span>沪深300回撤</span>`,
+    `<span class="${toneClass(row.hs300_drawdown)}">${signedPctText(row.hs300_drawdown)}</span>`,
+    `</div>`,
+    `</div>`,
     `</div>`,
     `</div>`,
   ].join('');

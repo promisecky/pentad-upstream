@@ -38,10 +38,23 @@ def _latest_state(conn: sqlite3.Connection, day: str | None) -> sqlite3.Row | No
     ).fetchone()
 
 
-def latest_official(conn: sqlite3.Connection, day: str | None = None) -> dict[str, Any] | None:
-    state = _latest_state(conn, day)
-    if state is None:
-        return None
+def _latest_rebalance_state(
+    conn: sqlite3.Connection, day: str | None
+) -> sqlite3.Row | None:
+    if day:
+        return conn.execute(
+            "SELECT * FROM allweather_state_daily WHERE is_rebalance=1 AND date <= ? "
+            "ORDER BY date DESC LIMIT 1",
+            (day,),
+        ).fetchone()
+    return conn.execute(
+        "SELECT * FROM allweather_state_daily WHERE is_rebalance=1 "
+        "ORDER BY date DESC LIMIT 1"
+    ).fetchone()
+
+
+def _official_payload(conn: sqlite3.Connection, state: sqlite3.Row) -> dict[str, Any]:
+    """把一个 allweather_state_daily 行展开成今日页/记录页使用的正式记录。"""
     date = str(state["date"])[:10]
     held_returns = {
         str(item["code"]): item["day_return"]
@@ -160,3 +173,19 @@ def latest_official(conn: sqlite3.Connection, day: str | None = None) -> dict[st
         "positions": positions,
         "trades": trades,
     }
+
+
+def latest_official(conn: sqlite3.Connection, day: str | None = None) -> dict[str, Any] | None:
+    """只读返回截至 day（含）的最新一条正式记录（含持仓/收益/交易明细）。"""
+    state = _latest_state(conn, day)
+    if state is None:
+        return None
+    return _official_payload(conn, state)
+
+
+def latest_rebalance(conn: sqlite3.Connection, day: str | None = None) -> dict[str, Any] | None:
+    """只读返回截至 day（含）最近一次实际换仓日（is_rebalance=1）的正式记录。"""
+    state = _latest_rebalance_state(conn, day)
+    if state is None:
+        return None
+    return _official_payload(conn, state)

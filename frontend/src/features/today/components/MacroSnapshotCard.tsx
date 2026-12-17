@@ -24,6 +24,7 @@ const THEME_GROWTH_COLOR = '#eb2f96';
 function percentRange(
   values: Array<number | null>,
   guide?: number | null,
+  clampToPercent = true,
 ): { min: number; max: number; guideVisible: boolean } {
   const clean = values.filter((value): value is number => value != null && Number.isFinite(value));
   if (!clean.length) return { min: 0, max: 100, guideVisible: false };
@@ -39,9 +40,11 @@ function percentRange(
   const all = guideVisible && guide != null ? [...clean, guide] : clean;
   const lowAll = Math.min(...all);
   const highAll = Math.max(...all);
+  const min = Math.floor(lowAll - pad);
+  const max = Math.ceil(highAll + pad);
   return {
-    min: Math.max(0, Math.floor(lowAll - pad)),
-    max: Math.min(100, Math.ceil(highAll + pad)),
+    min: clampToPercent ? Math.max(0, min) : min,
+    max: clampToPercent ? Math.min(100, max) : max,
     guideVisible,
   };
 }
@@ -225,7 +228,8 @@ export default function MacroSnapshotCard({
       return null;
     }
     const volRange = percentRange(volData);
-    const growthRange = percentRange(growthData);
+    // 主题份额增长20日可为负值，不能按 0~100% 截断，否则负值数据会落到坐标轴之外。
+    const growthRange = percentRange(growthData, null, false);
     const labelSize = isMobile ? 9 : 10;
     return {
       animation: false,

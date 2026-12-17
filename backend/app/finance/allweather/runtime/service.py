@@ -21,3 +21,6 @@ class AllWeatherService:
 
     def latest_official(self, day: str | None = None) -> dict[str, Any] | None:
         return official.latest_official(get_conn(), day)
+
+    def latest_rebalance(self, day: str | None = None) -> dict[str, Any] | None:
+        return official.latest_rebalance(get_conn(), day)

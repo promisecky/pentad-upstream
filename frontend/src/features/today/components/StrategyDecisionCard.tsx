@@ -96,6 +96,9 @@ export default function StrategyDecisionCard({
   const remaining = section.trading_days_to_rebalance;
   const segmentReturns = !isPreview && !isRebalance && (segment?.trading_days ?? 0) > 1;
   const rows = buildMergedRows(payload, segment, { isRebalance, segmentReturns });
+  // 正式记录和盘中换仓的明细已由下方「当前持仓 / 换仓情况」两卡完整展示；
+  // 主卡仅在盘中非换仓日保留预估持仓明细（否则该明细没有其它展示位置）。
+  const showDetailTable = isPreview && !isRebalance;
   const showAction = isRebalance || (payload.trades?.length ?? 0) > 0;
   const positionsCount = preview ? (preview.positions?.length ?? 0) : official?.positions_count;
   const priceLabel =
@@ -236,23 +239,25 @@ export default function StrategyDecisionCard({
         }
       />
 
-      <div style={{ marginTop: 16 }}>
-        <MergedTable
-          rows={rows}
-          isRebalance={isRebalance}
-          showAction={showAction}
-          showSegment={segmentReturns}
-          blocked={blocked}
-          unavailable={unavailable}
-          priceLabel={priceLabel}
-          positionsCount={positionsCount}
-          cashWeight={payload.cash_weight}
-          cashWeightStart={payload.cash_weight_start}
-          contributionSum={payload.contribution_sum}
-          dayReturn={payload.day_return}
-          turnover={payload.turnover}
-        />
-      </div>
+      {showDetailTable ? (
+        <div style={{ marginTop: 16 }}>
+          <MergedTable
+            rows={rows}
+            isRebalance={isRebalance}
+            showAction={showAction}
+            showSegment={segmentReturns}
+            blocked={blocked}
+            unavailable={unavailable}
+            priceLabel={priceLabel}
+            positionsCount={positionsCount}
+            cashWeight={payload.cash_weight}
+            cashWeightStart={payload.cash_weight_start}
+            contributionSum={payload.contribution_sum}
+            dayReturn={payload.day_return}
+            turnover={payload.turnover}
+          />
+        </div>
+      ) : null}
       <Warnings warnings={warnings} />
     </Card>
   );

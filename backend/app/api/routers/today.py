@@ -10,6 +10,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 
 from app.application.queries import today as today_query
+from app.application.queries import today_rebalance as today_rebalance_query
 
 router = APIRouter(prefix="/api/today", tags=["today"])
 
@@ -38,6 +39,12 @@ def today_strategy() -> dict[str, Any]:
 @router.get("/holdings")
 def today_holdings() -> dict[str, Any]:
     return today_query.holdings()
+
+
+@router.get("/rebalance")
+def today_rebalance() -> dict[str, Any]:
+    """换仓情况 section：今日模拟/正式换仓或最近一次正式换仓（只读）。"""
+    return today_rebalance_query.rebalance()
 
 
 @router.get("/rankings")

@@ -70,9 +70,17 @@
 年化且无风险利率按 0，卡玛为区间年化收益除以最大回撤绝对值。
 
 记录页红色背景与虚线框按执行口径标出引擎判定的熊市区间（危险象限叠加 35%/30% 恐慌出清滞回，
-普通危险象限但未判熊的日子显示灰色“恐慌出清”背景）：超过 10 个交易日的区间必标交易天数与沪深300
-区间内最大回撤，较短区间按空间尽量标注；悬停熊市区间内的日期会在浮层展示本段熊市时长与
-当前第几天。下方“熊市区间”明细列出全部区间，`≥` 表示起点早于所选区间，`+` 表示截至最新仍在进行。
+普通危险象限但未判熊的日子显示灰色“恐慌出清”背景）：相邻熊市段之间非熊市间隔不超过 5 个交易日时
+合并为一个展示区间（仅影响红框、标签与下方明细分组，不改变每日 `regime` 与底层背景），合并区间
+的跨度包含短暂间隔，实际熊市天数与原始段数在悬停浮层/明细提示中保留。超过 10 个交易日的区间必标
+交易天数与沪深300区间内最大回撤，较短区间按空间尽量标注；悬停熊市区间内的日期会在浮层展示本段
+熊市时长、实际熊市天数与当前第几天，卡片底部同时展示当日策略回撤与沪深300回撤（与下方回撤曲线的悬停点一致）。
+下方“熊市区间”明细列出全部展示区间，`≥` 表示起点早于所选区间，
+`+` 表示截至最新仍在进行。
+
+图表上方的“区间统计”按钮用于进入拖选模式：在图表上按住鼠标拖动选择开始和结束日期，页面按起始日收盘
+为基准显示区间交易日数、全天候策略涨跌幅、沪深300涨跌幅及相对收益（纯前端按已加载日级记录计算，只读）；
+再次点击“退出区间统计”或“清除”可移除选区并恢复正常点击日期查看明细。
 
 ## 目录
 
@@ -185,7 +193,7 @@ npm run build        # tsc + vite build
 - `/api/etfs`、`/api/etfs/coverage`、`/api/etfs/quotes`、`/api/etfs/{code}/history|kline|macd-states|shares`
 - `/api/macro/daily|overview`、`/api/macro/live`
 - `/api/rankings/meta|days|factors|runs`、`/api/rankings`
-- `/api/today`（旧聚合）、`/api/today/status|macro|strategy|holdings|rankings|official|segment|snapshots`（今日页分段读模型）
+- `/api/today`（旧聚合）、`/api/today/status|macro|strategy|holdings|rebalance|rankings|official|segment|snapshots`（今日页分段读模型）
 - `/api/allweather/days`、`/api/allweather/days/{date}`
 - `/api/ops/status|tasks`、`/api/ops/calendar/refresh|shares/backfill|rebuild|settle|snapshot`
 - `/api/health`

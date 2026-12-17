@@ -302,6 +302,92 @@ export interface TodayOfficialSection {
   data: TodayOfficial | null;
 }
 
+export type TodayRebalanceMode =
+  | 'official_today'
+  | 'simulated_today'
+  | 'planned_today'
+  | 'latest_official'
+  | 'empty';
+
+export type TodayRebalanceWindowPhase =
+  | 'not_rebalance_day'
+  | 'pre_window'
+  | 'execution_window'
+  | 'closed_waiting'
+  | 'settled';
+
+export type TodayRebalanceKind = 'scheduled' | 'defense_switch' | 'immediate' | null;
+
+export interface TodayRebalanceWindow {
+  phase: TodayRebalanceWindowPhase;
+  start: string;
+  end: string;
+}
+
+export interface TodayRebalanceTrade {
+  seq: number;
+  code: string;
+  name?: string | null;
+  action: string;
+  prev_weight: number;
+  target_weight: number;
+  delta_weight: number;
+  price?: number | null;
+  price_date?: string | null;
+  stale?: boolean | null;
+  reason?: string | null;
+  reason_text?: string | null;
+  day_return?: number | null;
+}
+
+export interface TodayRebalancePosition {
+  code: string;
+  name?: string | null;
+  sleeve?: string | null;
+  weight: number;
+  close?: number | null;
+  price_date?: string | null;
+  stale?: boolean | null;
+  entry_date?: string | null;
+  day_return?: number | null;
+}
+
+export interface TodayRebalanceData {
+  mode: TodayRebalanceMode;
+  date: string | null;
+  is_today: boolean;
+  is_due: boolean;
+  is_rebalance: boolean;
+  rebalance_kind: TodayRebalanceKind;
+  reason: string | null;
+  reason_text: string | null;
+  state_before: string | null;
+  state: string | null;
+  regime: string | null;
+  nav: number | null;
+  day_return: number | null;
+  contribution_sum: number | null;
+  cash_weight_start: number | null;
+  cash_weight: number | null;
+  turnover: number | null;
+  trade_count: number;
+  trades: TodayRebalanceTrade[];
+  positions: TodayRebalancePosition[];
+  pnl: AllweatherPnlRow[];
+  warnings: AllweatherWarning[];
+  window: TodayRebalanceWindow;
+}
+
+export interface TodayRebalanceSection {
+  source: 'official' | 'preview' | 'calendar' | 'none';
+  as_of: string | null;
+  server_now: string;
+  data: TodayRebalanceData;
+  is_rebalance_day: boolean;
+  next_rebalance_date: string | null;
+  trading_days_to_rebalance: number | null;
+}
+
 export interface TodaySegmentPoint {
   close_start: number;
   close_end: number;

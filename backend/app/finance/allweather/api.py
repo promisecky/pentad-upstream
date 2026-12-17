@@ -49,6 +49,10 @@ class AllWeatherAPI(Protocol):
         """只读返回截至 `day`（含）的最新一条正式记录（含持仓/收益明细）；无记录返回 None。"""
         ...
 
+    def latest_rebalance(self, day: str | None = None) -> dict[str, Any] | None:
+        """只读返回截至 `day`（含）最近一次实际换仓日（`is_rebalance=1`）的正式记录；无记录返回 None。"""
+        ...
+
 
 # 进程内单例；首次调用时才导入具体实现，避免 finance 模块初始化顺序耦合。
 _API: AllWeatherAPI | None = None

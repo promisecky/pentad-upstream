@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import {
+  fetchTodayHoldings,
   fetchTodayMacro,
   fetchTodayOfficial,
   fetchTodayRankings,
+  fetchTodayRebalance,
   fetchTodaySegment,
   fetchTodayStatus,
   fetchTodayStrategy,
@@ -33,6 +35,26 @@ export function useTodayStrategy() {
   return useQuery({
     queryKey: ['today', 'strategy'],
     queryFn: fetchTodayStrategy,
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+  });
+}
+
+/** 当前持仓：始终读最新正式落库日，盘中不随预估变化。 */
+export function useTodayHoldings() {
+  return useQuery({
+    queryKey: ['today', 'holdings'],
+    queryFn: fetchTodayHoldings,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+}
+
+/** 换仓情况：盘中读定时 preview 快照，盘后/历史读正式记录；15 秒同频刷新。 */
+export function useTodayRebalance() {
+  return useQuery({
+    queryKey: ['today', 'rebalance'],
+    queryFn: fetchTodayRebalance,
     refetchInterval: 15_000,
     staleTime: 10_000,
   });
