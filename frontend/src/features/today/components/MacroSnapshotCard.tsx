@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Empty, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Card, Col, Empty, Grid, Row, Space, Statistic, Tag, Tooltip, Typography } from 'antd';
 import type { EChartsOption } from 'echarts';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
@@ -13,6 +13,36 @@ const SOURCE_META: Record<string, { text: string; color: string }> = {
   carried: { text: '沿用正式数据', color: 'gold' },
   missing: { text: '缺失', color: 'red' },
 };
+
+const BREADTH_COLOR = '#13c2c2';
+const UP_RATIO_COLOR = '#1677ff';
+const HS300_COLOR = '#722ed1';
+
+/** 每条百分比曲线按自身波动区间缩放；参考线离数据太远时不撑大坐标轴。 */
+function percentRange(
+  values: Array<number | null>,
+  guide?: number | null,
+): { min: number; max: number; guideVisible: boolean } {
+  const clean = values.filter((value): value is number => value != null && Number.isFinite(value));
+  if (!clean.length) return { min: 0, max: 100, guideVisible: false };
+  const low = Math.min(...clean);
+  const high = Math.max(...clean);
+  const span = Math.max(high - low, 2);
+  const pad = Math.max(span * 0.15, 0.3);
+  const guideVisible =
+    guide != null &&
+    Number.isFinite(guide) &&
+    guide >= low - span * 0.5 &&
+    guide <= high + span * 0.5;
+  const all = guideVisible && guide != null ? [...clean, guide] : clean;
+  const lowAll = Math.min(...all);
+  const highAll = Math.max(...all);
+  return {
+    min: Math.max(0, Math.floor(lowAll - pad)),
+    max: Math.min(100, Math.ceil(highAll + pad)),
+    guideVisible,
+  };
+}
 
 /** 今日宏观：盘中广度/沪深300 采样，或最近一期正式宏观事实。 */
 export default function MacroSnapshotCard({
@@ -33,35 +63,72 @@ export default function MacroSnapshotCard({
     market.threshold != null &&
     market.breadth60 < market.threshold;
 
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
+
   const chartOption = useMemo<EChartsOption | null>(() => {
     const points = market?.points ?? [];
     if (points.length < 2) return null;
     const thresholdPct =
       market?.threshold == null ? null : Number((market.threshold * 100).toFixed(2));
+    const breadthData = points.map((point) =>
+      point.breadth60 == null ? null : Number((point.breadth60 * 100).toFixed(2)),
+    );
+    const upRatioData = points.map((point) =>
+      point.up_ratio_ma10 == null ? null : Number((point.up_ratio_ma10 * 100).toFixed(2)),
+    );
+    const breadthRange = percentRange(breadthData, thresholdPct);
+    const upRatioRange = percentRange(upRatioData, 35);
+    const labelSize = isMobile ? 9 : 10;
     return {
       animation: false,
       tooltip: { trigger: 'axis', confine: true },
-      legend: { top: 0, data: ['breadth60', '10日均上涨', '沪深300'], itemGap: 10 },
-      grid: { left: 48, right: 64, top: 36, bottom: 36 },
+      legend: {
+        top: 0,
+        data: ['breadth60', '10日均上涨', '沪深300'],
+        itemGap: isMobile ? 6 : 10,
+        textStyle: { fontSize: isMobile ? 9 : 10, color: '#8c8c8c' },
+      },
+      grid: {
+        left: isMobile ? 72 : 92,
+        right: isMobile ? 50 : 60,
+        top: 40,
+        bottom: 34,
+      },
       xAxis: {
         type: 'category',
         data: points.map((point) => point.time),
-        axisLabel: { fontSize: 10, color: '#8c8c8c' },
+        axisLabel: { fontSize: labelSize, color: '#8c8c8c' },
       },
       yAxis: [
         {
           type: 'value',
-          min: 0,
-          max: 100,
-          interval: 20,
-          axisLabel: { formatter: '{value}%', fontSize: 10 },
+          min: breadthRange.min,
+          max: breadthRange.max,
+          splitNumber: 4,
+          axisLabel: { formatter: '{value}%', fontSize: labelSize, color: BREADTH_COLOR },
+          axisLine: { show: true, lineStyle: { color: BREADTH_COLOR, opacity: 0.35 } },
+          axisTick: { show: false },
           splitLine: { lineStyle: { color: '#f0f0f0' } },
         },
         {
           type: 'value',
+          position: 'left',
+          offset: isMobile ? 36 : 46,
+          min: upRatioRange.min,
+          max: upRatioRange.max,
+          splitNumber: 4,
+          axisLabel: { formatter: '{value}%', fontSize: labelSize, color: UP_RATIO_COLOR },
+          axisLine: { show: true, lineStyle: { color: UP_RATIO_COLOR, opacity: 0.35 } },
+          axisTick: { show: false },
+          splitLine: { show: false },
+        },
+        {
+          type: 'value',
+          position: 'right',
           name: '沪深300',
           scale: true,
-          axisLabel: { fontSize: 10 },
+          axisLabel: { fontSize: labelSize, color: HS300_COLOR },
           splitLine: { show: false },
         },
       ],
@@ -70,24 +137,27 @@ export default function MacroSnapshotCard({
         {
           name: 'breadth60',
           type: 'line',
+          yAxisIndex: 0,
           showSymbol: false,
-          data: points.map((point) =>
-            point.breadth60 == null ? null : Number((point.breadth60 * 100).toFixed(2)),
-          ),
-          lineStyle: { width: 1.4, color: '#13c2c2' },
-          itemStyle: { color: '#13c2c2' },
+          data: breadthData,
+          lineStyle: { width: 1.6, color: BREADTH_COLOR },
+          itemStyle: { color: BREADTH_COLOR },
+          tooltip: {
+            valueFormatter: (value: unknown) =>
+              value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toFixed(2)}%`,
+          },
           markLine:
-            thresholdPct == null
+            thresholdPct == null || !breadthRange.guideVisible
               ? undefined
               : {
                   silent: true,
                   symbol: 'none',
-                  lineStyle: { color: '#13c2c2', type: 'dashed', width: 1 },
+                  lineStyle: { color: BREADTH_COLOR, type: 'dashed', width: 1, opacity: 0.8 },
                   label: {
                     formatter: `阈值 ${thresholdPct.toFixed(0)}%`,
                     position: 'insideEndTop',
-                    color: '#13c2c2',
-                    fontSize: 10,
+                    color: BREADTH_COLOR,
+                    fontSize: labelSize,
                   },
                   data: [{ yAxis: thresholdPct }],
                 },
@@ -95,37 +165,46 @@ export default function MacroSnapshotCard({
         {
           name: '10日均上涨',
           type: 'line',
+          yAxisIndex: 1,
           showSymbol: false,
-          data: points.map((point) =>
-            point.up_ratio_ma10 == null ? null : Number((point.up_ratio_ma10 * 100).toFixed(2)),
-          ),
-          lineStyle: { width: 1.4, color: '#1677ff' },
-          itemStyle: { color: '#1677ff' },
-          markLine: {
-            silent: true,
-            symbol: 'none',
-            lineStyle: { color: '#1677ff', type: 'dashed', width: 1, opacity: 0.7 },
-            label: {
-              formatter: '35%',
-              position: 'insideStartTop',
-              color: '#1677ff',
-              fontSize: 10,
-            },
-            data: [{ yAxis: 35 }],
+          data: upRatioData,
+          lineStyle: { width: 1.6, color: UP_RATIO_COLOR },
+          itemStyle: { color: UP_RATIO_COLOR },
+          tooltip: {
+            valueFormatter: (value: unknown) =>
+              value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toFixed(2)}%`,
           },
+          markLine: upRatioRange.guideVisible
+            ? {
+                silent: true,
+                symbol: 'none',
+                lineStyle: { color: UP_RATIO_COLOR, type: 'dashed', width: 1, opacity: 0.7 },
+                label: {
+                  formatter: '35%',
+                  position: 'insideStartTop',
+                  color: UP_RATIO_COLOR,
+                  fontSize: labelSize,
+                },
+                data: [{ yAxis: 35 }],
+              }
+            : undefined,
         },
         {
           name: '沪深300',
           type: 'line',
-          yAxisIndex: 1,
+          yAxisIndex: 2,
           showSymbol: false,
           data: points.map((point) => point.hs300_price),
-          lineStyle: { width: 1.4, color: '#722ed1' },
-          itemStyle: { color: '#722ed1' },
+          lineStyle: { width: 1.6, color: HS300_COLOR },
+          itemStyle: { color: HS300_COLOR },
+          tooltip: {
+            valueFormatter: (value: unknown) =>
+              value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2),
+          },
         },
       ],
     };
-  }, [market]);
+  }, [isMobile, market]);
 
   if (error) {
     return <Alert type="error" showIcon message="今日宏观加载失败" description={String(error)} />;
@@ -225,7 +304,9 @@ export default function MacroSnapshotCard({
           <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0', fontSize: 12 }}>
             breadth60 = 权益 ETF 中收盘价高于 MA59 的占比
             {market.threshold == null ? '' : `，当前阈值 ${fmtPct(market.threshold)}`}；
-            10日均上涨ETF占比为当日上涨 ETF 占比的 10 日均值，常态约 50%。
+            10日均上涨ETF占比为当日上涨 ETF 占比的 10 日均值，常态约 50%（35% 为恐慌出清参考线）。
+            <br />
+            图中两条百分比曲线各自按自身波动区间缩放，轴标签颜色与曲线一致；右轴为沪深300，阈值接近当前区间时以虚线标出。
           </Typography.Paragraph>
           <div style={{ marginTop: 8 }}>
             {chartOption ? (
