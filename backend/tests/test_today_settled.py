@@ -10,6 +10,7 @@ from app.application.queries import today as today_query
 from app.composition import ensure_schemas
 from app.core.db import get_conn
 from app.finance.allweather import ALLWEATHER_RULE_VERSION
+from app.finance.allweather.api import PreviewRequest
 from app.finance.allweather.api import get_api as get_allweather_api
 from app.finance.rankings import build
 from app.finance.today.data.store import save_snapshot
@@ -240,11 +241,13 @@ def test_allweather_preview_uses_engine_without_writing() -> None:
     before = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in tables}
 
     preview = get_allweather_api().preview(
-        day,
-        market=settled.market(conn, day),
-        attack_payload=rankings["attack"],
-        defense_payload=rankings["defense"],
-    )
+        PreviewRequest.from_payloads(
+            day,
+            market=settled.market(conn, day),
+            attack_payload=rankings["attack"],
+            defense_payload=rankings["defense"],
+        )
+    ).to_dict()
 
     assert preview["status"] == "ok"
     assert preview["facts_mode"] == "preview"
@@ -268,11 +271,13 @@ def test_preview_pnl_uses_start_of_day_holdings() -> None:
     before = conn.execute("SELECT COUNT(*) FROM allweather_position_daily").fetchone()[0]
 
     preview = get_allweather_api().preview(
-        preview_day,
-        market=market,
-        attack_payload=rankings["attack"],
-        defense_payload=rankings["defense"],
-    )
+        PreviewRequest.from_payloads(
+            preview_day,
+            market=market,
+            attack_payload=rankings["attack"],
+            defense_payload=rankings["defense"],
+        )
+    ).to_dict()
 
     assert preview["pnl"]
     assert {row["code"] for row in preview["pnl"]} == {"510300", "511010"}
@@ -442,7 +447,8 @@ def test_today_strategy_fallback_preview_is_cached(monkeypatch) -> None:
     calls: list[int] = []
 
     def _counting(*args, **kwargs):
-        assert kwargs["market"]["live"] is False
+        request = args[0]
+        assert request.market.live is False
         calls.append(1)
         return real_preview(*args, **kwargs)
 

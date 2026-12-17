@@ -8,7 +8,7 @@ from app.composition import ensure_schemas
 from app.finance.allweather.data.facts import FactsRepository
 from app.finance.allweather.engine.models import ATTACK, BEAR, BULL, DEFENSE, MacroDay
 from app.finance.allweather.engine.regime import classify_regime
-from app.finance.allweather.runtime.preview import _macro_for_snapshot
+from app.finance.allweather.runtime.preview import PreviewMarketInput, _macro_for_snapshot
 
 
 def _macro(*, risk: bool, up10: float | None) -> MacroDay:
@@ -79,7 +79,9 @@ def test_preview_macro_uses_intraday_snapshot_up_ratio_ma10() -> None:
         "flat": 0,
         "up_ratio_ma10": 0.29,
     }
-    macro, source = _macro_for_snapshot(conn, "2026-01-10", market, repo)
+    macro, source = _macro_for_snapshot(
+        conn, "2026-01-10", PreviewMarketInput.from_payload(market), repo
+    )
     assert source == "intraday_projected"
     assert macro is not None
     assert macro.risk_condition is True

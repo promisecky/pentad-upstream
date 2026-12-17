@@ -266,7 +266,7 @@ next_path_exposure[D] = round(prev_path_exposure
 | `app/finance/allweather/data/facts.py` | 读取沪深300收盘价、计算 `vol20` 与冷启动路径 |
 | `app/finance/allweather/data/store.py` | 新字段建表/迁移/落库/断点读取 |
 | `app/finance/allweather/runtime/pipeline.py` | 冷启动初始化 overlay 路径 |
-| `app/finance/allweather/runtime/preview.py` | 盘中预估薄编排：`preview_facts.py` 组装 `DayFacts` → `step_day` → `preview_payload.py` 输出 payload；沿用最近已结算波动率并输出字段 |
+| `app/finance/allweather/runtime/preview/` | 盘中预估子包：`runner.py` 主流程编排 `facts.py`（类型化 `PreviewRequest` → `DayFacts`）→ `step_day` → `payload.py` 输出 `PreviewResult`；`models.py` 固化请求/结果结构，仅在 `from_payloads` / `to_dict` 边界转换 dict；沿用最近已结算波动率并输出字段 |
 | `app/finance/allweather/runtime/official.py` | 最近正式记录输出字段 |
 | `app/application/queries/records.py` | 记录页读模型输出字段 |
 

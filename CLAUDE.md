@@ -120,7 +120,7 @@ Strict three-layer split:
 
 - `engine/` is pure and DB-free. `step_day(prev_state, DayFacts)` is the only entry: mark prior holdings to close → classify regime from macro → decide the attack/defense/cash transition (fixed 5-trading-day nodes anchored at `CORE_ANCHOR`, switch to defense in a bear regime) → update the attack exposure overlay from hs300 20-day realized volatility (`<=20%` → 100%, linear to 20% at `35%`, daily cut 20pp / restore 10pp, T uses T−1 signal, floor 20%) → build target from same-day ranking facts → execute at close. The overlay exposure path is updated daily from the volatility signal, but only applied when a fixed 5-trading-day node enters or rotates the attack sleeve: attack target weights are scaled by the current path exposure with the remainder in cash; between nodes no overlay trades occur, so holdings drift naturally and `overlay_adjust` is no longer produced in v4; defense/cash targets are unaffected. In v5 a second market-level structural overlay (`theme_risk_multiplier`, 0.5–1.0) is computed from the 20-trading-day size-weighted share growth of industry/theme ETFs (shares lagged one day, 250-day causal rank, threshold 0.80 → linear cut to 0.50, 3-day smoothing) and multiplied into the attack target scaling at fixed nodes; it does not affect stock selection, defense or the volatility path signal. Bear switches are immediate and do not move later nodes; initial buys also wait for a fixed node. All rules are pure functions and round weights to 8 decimals so full rebuilds and resumptions match. Regime: bull unless the danger quadrant (`risk_condition`: HS300 below MA250 and breadth60 < 30%) holds and the 10-day average of up-ETF ratio (`up_ratio_ma10`) clears the panic-exhaustion threshold: >35% when entering defense from attack/cash, and >30% when already in defense (hysteresis band 35/30 to avoid boundary whipsaws); at or below the active threshold the day is treated as non-bear/panic exhaustion, so the engine does not open defense at capitulation lows and only exits defense at a fixed node on deeper panic or when danger clears.
 - `data/facts.py` adapts SQLite facts into `DayFacts` and raises `AllWeatherDataError` on inconsistent data (missing date, rule version, row counts, shares timing) instead of continuing with bad inputs.
-- `runtime/pipeline.py` enforces checkpoint continuity and refuses runs that start mid-history or truncate existing history. `runtime/preview.py` orchestrates `preview_facts.py` (intraday checkpoint + `DayFacts` assembly) → the exact same `step_day` → `preview_payload.py` (display payload), and never writes official tables. `runtime/official.py` reads settled records.
+- `runtime/pipeline.py` enforces checkpoint continuity and refuses runs that start mid-history or truncate existing history. `runtime/preview/` is the intraday preview subpackage: `runner.py` orchestrates `facts.py` (intraday checkpoint + typed `PreviewRequest` → `DayFacts`) → the exact same `step_day` → `payload.py` (typed `PreviewResult`), and never writes official tables; `models.py` defines the frozen dataclasses and keeps dicts only at the `PreviewRequest.from_payloads` / `PreviewResult.to_dict` JSON boundaries. `runtime/official.py` reads settled records.
 - Rule version constants (`ALLWEATHER_RULE_VERSION`, `ATTACK_RULE_VERSION`, `DEFENSE_RULE_VERSION`) are persisted with results and validated on read. Bump the relevant constant when changing engine or scoring rules.
 
 ### Today API semantics
@@ -151,6 +151,42 @@ Macro/rankings prefer `today_day` / `today_snapshot`; `CaptureIntradaySnapshot` 
 - All HTTP goes through `src/api/client.ts` (`getJson` / `postJson`, `BASE_URL`, `cache: no-store`, 20s default / 60s heavy timeout); domain types live in `src/api/types/`.
 - Vite dev server is port 5177 and proxies `/api` to 8003; `VITE_APP_BASE` supports subpath deployment.
 
+## Backend code style SOP（默认执行，无需提醒）
+
+适用于 `backend/` 的结构调整与重构；除非任务明确要求改变规则或外部协议，否则每次改动默认遵守并自检。
+
+### 1. 文件与子包拆分
+
+- 单一模块只承担一类职责；当一个模块同时包含数据结构、输入组装、输出序列化和主流程编排时，拆成子包：
+  `models.py`（数据结构）、`facts.py` / `inputs.py`（输入适配）、`payload.py` / `outputs.py`（输出适配）、`runner.py` / `step.py`（主流程）、`__init__.py`（只做导出与兼容）。
+- 参考现有实现：`engine/`（纯规则分层）与 `runtime/preview/`（盘中预估子包）。
+- 移动或重命名模块时，同步更新所有调用方和测试；需要兼容旧导入时只保留薄 re-export 层，不保留逻辑副本。
+- 保持分层依赖方向：`engine/` 纯函数不碰数据库、网络或运行时；runtime/application 负责事实与边界适配；禁止循环依赖。
+
+### 2. 主方法 + 子方法（可读性优先）
+
+- 对外唯一入口应是薄主方法（如 `step_day`、`build_today_preview`），只按执行顺序调用子方法；打开主方法即可读懂完整流程，步骤注释/文档与规则文档一致。
+- 每个子方法只负责一个阶段，命名表达意图（如 `_mark_day`、`_load_previous_state`、`_execute_rebalance`），并按执行顺序排列；避免 100 行以上的单函数和把多阶段逻辑塞回主方法。
+- 阶段结果用有字段名的私有 frozen dataclass 或明确返回类型表达，不用裸 tuple 或临时 dict 传递复杂上下文。
+- 主方法只做编排与串联，业务规则、边界判断和展示加工分别落在对应子方法中。
+
+### 3. 用结构体表达对象，不拿 dict 当对象
+
+- 内部输入、输出、请求、响应、中间状态统一使用 `@dataclass(frozen=True)`（或项目已有等价强类型结构），字段要有明确类型；禁止用 `dict[str, Any]` 在内部传递业务对象。
+- `dict` 只允许出现在外部边界：HTTP JSON、SQLite/快照 JSON、第三方 payload、配置对象。边界转换必须集中且显式：
+  - 入口：`Model.from_payload(...)` / `from_payloads(...)` 或明确的 adapter 函数；
+  - 出口：`Model.to_dict()` 或明确的 serializer，字段名、空值语义和既有 wire contract 必须保持不变。
+- 结构体只承载数据与简单派生，不承载 DB/网络 I/O 或隐式全局状态；修改结构时同步更新调用方、测试和边界序列化测试。
+- 对外 JSON/API 字段本身不应因内部结构体化而改变；保持 wire 格式稳定，除非用户明确要求变更接口。
+
+### 4. 重构完成前必须自检
+
+- 运行 `cd backend && .venv/bin/ruff check . && .venv/bin/python -m pytest -q`。
+- 行为保持型重构（引擎、preview、读模型、计算层）必须用同一输入对比改前改后输出字段，或补充针对性测试；除明确需求外不改变策略规则、8 位小数 rounding、`reason` / `data_note`、排序与 JSON 字段语义。
+- 检查所有调用方、Protocol、application 用例、测试是否已迁移；保留兼容导出时确认旧路径仍可用。
+- 确认主方法、子方法、数据结构、边界适配四层职责在代码中可直接找到；同步更新相关中文注释、docstring、docs 与 CLAUDE.md。
+- 不要等用户提醒以上规范；默认主动执行，并在完成汇报中简述结构与验证结果。
+
 ## UI/UX review rules (同理心 · 自我检阅 · 第一印象 · 前端美学)
 
 Every frontend change is reviewed against these before it is considered done:
@@ -164,6 +200,7 @@ Every frontend change is reviewed against these before it is considered done:
 
 ## Conventions
 
+- 后端结构化、强类型与主方法/子方法规范默认按上面的 **Backend code style SOP** 执行，无需再次提醒。
 - Code comments, docstrings, UI copy, and commit messages are Chinese; keep new text in Chinese.
 - Python targets 3.9, so every module uses `from __future__ import annotations`. Ruff: line length 120, rules `E,F,I,UP,B`, first-party `app`.
 - Dates are `YYYY-MM-DD` strings; timestamps are `YYYY-MM-DD HH:MM:SS`. "Day" always means trading day.

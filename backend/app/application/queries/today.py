@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from app.core.db import get_conn
+from app.finance.allweather.api import PreviewRequest
 from app.finance.allweather.api import get_api as get_allweather_api
 from app.finance.allweather.engine.calendar import (
     is_rebalance_node,
@@ -397,12 +398,13 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
             # 读接口不向上游抓实时价；实时版本由 CaptureIntradaySnapshot 物化。
             market = dict(macro_result["data"])
             market["live"] = False
-            return get_allweather_api().preview(
+            request = PreviewRequest.from_payloads(
                 today,
                 market=market,
                 attack_payload=rankings_result.get("attack"),
                 defense_payload=rankings_result.get("defense"),
             )
+            return get_allweather_api().preview(request).to_dict()
 
         preview = _cached_fallback_preview(today, load_preview)
         return {

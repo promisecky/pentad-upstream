@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from app.finance.allweather.runtime.preview import PreviewRequest, PreviewResult
+
 
 class AllWeatherAPI(Protocol):
     """全天候日度：历史回填、单日补算与今日只读预估。"""
@@ -12,14 +14,7 @@ class AllWeatherAPI(Protocol):
 
     def run_day_if_stale(self, day: str) -> dict[str, Any]: ...
 
-    def preview(
-        self,
-        day: str,
-        *,
-        market: dict[str, Any] | None,
-        attack_payload: dict[str, Any] | None,
-        defense_payload: dict[str, Any] | None,
-    ) -> dict[str, Any]: ...
+    def preview(self, request: PreviewRequest) -> PreviewResult: ...
 
     def latest_official(self, day: str | None = None) -> dict[str, Any] | None: ...
 

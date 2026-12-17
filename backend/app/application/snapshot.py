@@ -11,7 +11,7 @@ from typing import Any, Callable, Optional
 
 from app.core.config import SNAPSHOT_RANKING_INTERVAL_SEC
 from app.core.db import get_conn
-from app.finance.allweather.api import AllWeatherAPI
+from app.finance.allweather.api import AllWeatherAPI, PreviewRequest
 from app.finance.api import MarketDataAPI
 from app.finance.calendar.api import CalendarAPI
 from app.finance.rankings.build import build_intraday_rankings
@@ -99,18 +99,20 @@ class CaptureIntradaySnapshot:
                 defense = defense_snapshot["payload"] if defense_snapshot else None
 
         preview = self.allweather.preview(
-            day,
-            market=macro,
-            attack_payload=attack,
-            defense_payload=defense,
+            PreviewRequest.from_payloads(
+                day,
+                market=macro,
+                attack_payload=attack,
+                defense_payload=defense,
+            )
         )
-        save_snapshot(conn, today_repo.PREVIEW_KIND, day, snapshot_at, preview)
+        save_snapshot(conn, today_repo.PREVIEW_KIND, day, snapshot_at, preview.to_dict())
         if report:
-            report(f"策略 preview={preview.get('status')}")
+            report(f"策略 preview={preview.status}")
         return {
             "trade_date": day,
             "as_of": snapshot_at,
             "macro": macro,
             "ranking_updated": ranking_updated,
-            "strategy_status": preview.get("status"),
+            "strategy_status": preview.status,
         }
