@@ -405,8 +405,12 @@ export default function RankingsSection({
   const segmentLabel = showSegment ? '本段涨跌' : undefined;
   const segmentMeta =
     showSegment && segment?.start_date ? ` · 区间 ${segment.start_date}→${segment.end_date}` : '';
-  /** 换仓竖线和区间起点一致：最近交易日是换仓日时取上一次换仓日。 */
-  const segmentStartDate = segment?.start_date ?? null;
+  /** 换仓竖线标记最近一次换仓日：最新结算日若为换仓日取区间终点，否则取区间起点。 */
+  const latestRebalanceDate = segment
+    ? segment.latest_day_was_rebalance
+      ? segment.end_date
+      : segment.start_date
+    : null;
 
   if (error) {
     return <Alert type="error" showIcon message="当前排名加载失败" description={String(error)} />;
@@ -480,7 +484,7 @@ export default function RankingsSection({
           emptyText="暂无进攻排名快照"
           rowClassName={(row) => (row.isHeld ? 'ranking-row-held' : '')}
           expandedRowRender={(row) => (
-            <AttackDetail row={row} rebalanceDate={segmentStartDate} />
+            <AttackDetail row={row} rebalanceDate={latestRebalanceDate} />
           )}
           footer={attackFooter}
         />
@@ -524,7 +528,7 @@ export default function RankingsSection({
               row={row}
               cap={corrCap}
               names={defenseNameByCode}
-              rebalanceDate={segmentStartDate}
+              rebalanceDate={latestRebalanceDate}
             />
           )}
           footer={defenseFooter}
