@@ -1,7 +1,19 @@
-import { Alert, Card, Empty, Space, Tag, Typography } from 'antd';
-import type { TodayAllweatherPreview, TodayRebalanceSection } from '@/api/types/today';
+import { Alert, Card, Empty, Space, Tag, Tooltip, Typography } from 'antd';
+import type {
+  TodayAllweatherPreview,
+  TodayOfficial,
+  TodayRebalanceSection,
+  TodayStrategySection,
+} from '@/api/types/today';
 import { fmtNum } from '@/shared/format';
-import { pnlUnavailable, stateTagColor, stateText } from './allweatherView';
+import {
+  officialVerdict,
+  pnlUnavailable,
+  previewVerdict,
+  reasonLabel,
+  stateTagColor,
+  stateText,
+} from './allweatherView';
 import MergedTable from './MergedTable';
 import { buildMergedRows } from './mergedRows';
 
@@ -16,6 +28,35 @@ const KIND_COLOR: Record<string, string> = {
   defense_switch: 'orange',
   immediate: 'purple',
 };
+
+const VERDICT_COLOR: Record<string, string> = {
+  success: 'green',
+  info: 'blue',
+  warning: 'orange',
+};
+
+/** 今日操作结论做成紧凑标签，放在换仓卡标题旁；悬停仍可看原因与说明。 */
+function verdictTag(strategy?: TodayStrategySection) {
+  if (!strategy?.data) return null;
+  const verdict =
+    strategy.mode === 'preview'
+      ? previewVerdict(strategy.data as TodayAllweatherPreview)
+      : officialVerdict(strategy.data as TodayOfficial);
+  const detail = (
+    <>
+      {reasonLabel(strategy.data)}
+      <br />
+      {verdict.detail}
+    </>
+  );
+  return (
+    <Tooltip title={detail}>
+      <Tag color={VERDICT_COLOR[verdict.tone] ?? 'default'} style={{ marginInlineEnd: 0 }}>
+        {verdict.title}
+      </Tag>
+    </Tooltip>
+  );
+}
 
 function cardTitle(section: TodayRebalanceSection): string {
   const { mode, window } = section.data;
@@ -162,10 +203,12 @@ function emptyText(section: TodayRebalanceSection): string {
  */
 export default function RebalanceCard({
   section,
+  strategy,
   loading,
   error,
 }: {
   section?: TodayRebalanceSection;
+  strategy?: TodayStrategySection;
   loading?: boolean;
   error?: unknown;
 }) {
@@ -200,6 +243,7 @@ export default function RebalanceCard({
       title={
         <Space wrap size={8}>
           <Typography.Text strong>{cardTitle(section)}</Typography.Text>
+          {verdictTag(strategy)}
           {isOfficial ? <Tag color="green">已落库</Tag> : null}
           {isSimulated ? <Tag color="orange">实时模拟 · 不落库</Tag> : null}
           {data.mode === 'planned_today' && section.source === 'preview' ? (

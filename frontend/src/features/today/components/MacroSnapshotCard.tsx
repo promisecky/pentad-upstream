@@ -18,13 +18,11 @@ const BREADTH_COLOR = '#13c2c2';
 const UP_RATIO_COLOR = '#1677ff';
 const HS300_COLOR = '#722ed1';
 const VOL20_COLOR = '#faad14';
-const THEME_GROWTH_COLOR = '#eb2f96';
 
 /** 每条百分比曲线按自身波动区间缩放；参考线离数据太远时不撑大坐标轴。 */
 function percentRange(
   values: Array<number | null>,
   guide?: number | null,
-  clampToPercent = true,
 ): { min: number; max: number; guideVisible: boolean } {
   const clean = values.filter((value): value is number => value != null && Number.isFinite(value));
   if (!clean.length) return { min: 0, max: 100, guideVisible: false };
@@ -40,11 +38,9 @@ function percentRange(
   const all = guideVisible && guide != null ? [...clean, guide] : clean;
   const lowAll = Math.min(...all);
   const highAll = Math.max(...all);
-  const min = Math.floor(lowAll - pad);
-  const max = Math.ceil(highAll + pad);
   return {
-    min: clampToPercent ? Math.max(0, min) : min,
-    max: clampToPercent ? Math.min(100, max) : max,
+    min: Math.max(0, Math.floor(lowAll - pad)),
+    max: Math.min(100, Math.ceil(highAll + pad)),
     guideVisible,
   };
 }
@@ -82,21 +78,25 @@ export default function MacroSnapshotCard({
     const upRatioData = points.map((point) =>
       point.up_ratio_ma10 == null ? null : Number((point.up_ratio_ma10 * 100).toFixed(2)),
     );
+    const volData = points.map((point) =>
+      point.hs300_vol20 == null ? null : Number((point.hs300_vol20 * 100).toFixed(2)),
+    );
     const breadthRange = percentRange(breadthData, thresholdPct);
     const upRatioRange = percentRange(upRatioData, 35);
+    const volRange = percentRange(volData);
     const labelSize = isMobile ? 9 : 10;
     return {
       animation: false,
       tooltip: { trigger: 'axis', confine: true },
       legend: {
         top: 0,
-        data: ['breadth60', '10日均上涨', '沪深300'],
+        data: ['breadth60', '10日均上涨', '沪深300', 'HS300 Vol20'],
         itemGap: isMobile ? 6 : 10,
         textStyle: { fontSize: isMobile ? 9 : 10, color: '#8c8c8c' },
       },
       grid: {
         left: isMobile ? 72 : 92,
-        right: isMobile ? 50 : 60,
+        right: isMobile ? 78 : 92,
         top: 40,
         bottom: 34,
       },
@@ -134,6 +134,18 @@ export default function MacroSnapshotCard({
           name: '沪深300',
           scale: true,
           axisLabel: { fontSize: labelSize, color: HS300_COLOR },
+          splitLine: { show: false },
+        },
+        {
+          type: 'value',
+          position: 'right',
+          offset: isMobile ? 36 : 46,
+          min: volRange.min,
+          max: volRange.max,
+          splitNumber: 4,
+          axisLabel: { formatter: '{value}%', fontSize: labelSize, color: VOL20_COLOR },
+          axisLine: { show: true, lineStyle: { color: VOL20_COLOR, opacity: 0.35 } },
+          axisTick: { show: false },
           splitLine: { show: false },
         },
       ],
@@ -207,79 +219,10 @@ export default function MacroSnapshotCard({
               value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2),
           },
         },
-      ],
-    };
-  }, [isMobile, market]);
-
-  const factorChartOption = useMemo<EChartsOption | null>(() => {
-    const points = market?.points ?? [];
-    const volData = points.map((point) =>
-      point.hs300_vol20 == null ? null : Number((point.hs300_vol20 * 100).toFixed(2)),
-    );
-    const growthData = points.map((point) =>
-      point.theme_share_growth20 == null
-        ? null
-        : Number((point.theme_share_growth20 * 100).toFixed(2)),
-    );
-    if (
-      points.length < 2 ||
-      (!volData.some((value) => value != null) && !growthData.some((value) => value != null))
-    ) {
-      return null;
-    }
-    const volRange = percentRange(volData);
-    // 主题份额增长20日可为负值，不能按 0~100% 截断，否则负值数据会落到坐标轴之外。
-    const growthRange = percentRange(growthData, null, false);
-    const labelSize = isMobile ? 9 : 10;
-    return {
-      animation: false,
-      tooltip: { trigger: 'axis', confine: true },
-      legend: {
-        top: 0,
-        data: ['HS300 Vol20', '主题份额增长20日'],
-        itemGap: isMobile ? 6 : 10,
-        textStyle: { fontSize: isMobile ? 9 : 10, color: '#8c8c8c' },
-      },
-      grid: {
-        left: isMobile ? 72 : 92,
-        right: isMobile ? 50 : 60,
-        top: 36,
-        bottom: 30,
-      },
-      xAxis: {
-        type: 'category',
-        data: points.map((point) => point.time),
-        axisLabel: { fontSize: labelSize, color: '#8c8c8c' },
-      },
-      yAxis: [
-        {
-          type: 'value',
-          min: volRange.min,
-          max: volRange.max,
-          splitNumber: 3,
-          axisLabel: { formatter: '{value}%', fontSize: labelSize, color: VOL20_COLOR },
-          axisLine: { show: true, lineStyle: { color: VOL20_COLOR, opacity: 0.35 } },
-          axisTick: { show: false },
-          splitLine: { lineStyle: { color: '#f0f0f0' } },
-        },
-        {
-          type: 'value',
-          position: 'right',
-          min: growthRange.min,
-          max: growthRange.max,
-          splitNumber: 3,
-          axisLabel: { formatter: '{value}%', fontSize: labelSize, color: THEME_GROWTH_COLOR },
-          axisLine: { show: true, lineStyle: { color: THEME_GROWTH_COLOR, opacity: 0.35 } },
-          axisTick: { show: false },
-          splitLine: { show: false },
-        },
-      ],
-      dataZoom: [{ type: 'inside' }],
-      series: [
         {
           name: 'HS300 Vol20',
           type: 'line',
-          yAxisIndex: 0,
+          yAxisIndex: 3,
           showSymbol: false,
           data: volData,
           lineStyle: { width: 1.6, color: VOL20_COLOR },
@@ -287,21 +230,6 @@ export default function MacroSnapshotCard({
           tooltip: {
             valueFormatter: (value: unknown) =>
               value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toFixed(2)}%`,
-          },
-        },
-        {
-          name: '主题份额增长20日',
-          type: 'line',
-          yAxisIndex: 1,
-          showSymbol: false,
-          data: growthData,
-          lineStyle: { width: 1.6, color: THEME_GROWTH_COLOR },
-          itemStyle: { color: THEME_GROWTH_COLOR },
-          tooltip: {
-            valueFormatter: (value: unknown) =>
-              value == null || !Number.isFinite(Number(value))
-                ? '—'
-                : `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(2)}%`,
           },
         },
       ],
@@ -412,26 +340,12 @@ export default function MacroSnapshotCard({
                 value={market.hs300_vol20 == null ? '—' : fmtPct(market.hs300_vol20)}
               />
             </Col>
-            <Col xs={12} md={3}>
-              <Statistic
-                title={
-                  <Tooltip title="行业/主题 ETF 20日规模加权总份额增长率（T-1/T-21 份额的原始事实）；策略层再计算过热分位与结构乘数。">
-                    <span>主题份额增长20日</span>
-                  </Tooltip>
-                }
-                value={
-                  market.theme_share_growth20 == null
-                    ? '—'
-                    : fmtSignedPct(market.theme_share_growth20)
-                }
-              />
-            </Col>
           </Row>
           <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0', fontSize: 12 }}>
             breadth60 = 权益 ETF 中收盘价高于 MA59 的占比
             {market.threshold == null ? '' : `，当前阈值 ${fmtPct(market.threshold)}`}；
             10日均上涨ETF占比为当日上涨 ETF 占比的 10 日均值，常态约 50%（35% 为恐慌出清参考线）。
-            HS300 Vol20 与主题份额增长20日为宏观事实原始值，策略层据此计算暴露路径与结构乘数。
+            HS300 Vol20 为宏观事实原始值（盘中按实时价估算），策略层据此更新暴露路径；主题份额增长20日为日线级事实，仅在宏观事实日线中查看。
             <br />
             图中两条百分比曲线各自按自身波动区间缩放，轴标签颜色与曲线一致；右轴为沪深300，阈值接近当前区间时以虚线标出。
           </Typography.Paragraph>
@@ -445,14 +359,6 @@ export default function MacroSnapshotCard({
               />
             )}
           </div>
-          {factorChartOption && (
-            <div style={{ marginTop: 14 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                宏观事实因子走势
-              </Typography.Text>
-              <ThemedECharts option={factorChartOption} style={{ height: 180 }} notMerge />
-            </div>
-          )}
         </>
       )}
     </Card>

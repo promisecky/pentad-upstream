@@ -17,7 +17,6 @@ export interface TodayMarketPoint {
   hs300_price: number | null;
   hs300_pct: number | null;
   hs300_vol20?: number | null;
-  theme_share_growth20?: number | null;
 }
 
 export interface TodayMarket {
@@ -38,8 +37,6 @@ export interface TodayMarket {
   hs300: { price: number | null; pct: number | null } | null;
   /** 沪深300 20日已实现年化波动率（盘中估算 / 收盘正式事实）。 */
   hs300_vol20?: number | null;
-  /** 行业/主题 ETF 20日规模加权份额增长率原始事实。 */
-  theme_share_growth20?: number | null;
   points: TodayMarketPoint[];
   is_previous?: boolean;
   threshold?: number | null;
@@ -404,7 +401,7 @@ export interface TodaySegment {
   warnings?: string[];
 }
 
-/** 今日页实时总览（/api/today）：15 秒刷新节奏。 */
+/** 今日页实时总览（/api/today）：60 秒刷新节奏。 */
 export interface TodayOverview {
   status: TodayStatus;
   calendar: TodayCalendar;

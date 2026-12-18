@@ -86,7 +86,7 @@ def test_snapshot_next_tick_and_active_task_mapping() -> None:
     assert job["status"] == "running"
     assert job["active"]["id"] == "t1"
     assert job["active_elapsed_sec"] == 5
-    assert job["next_run_at"] == "2026-12-15 10:00:10"
+    assert job["next_run_at"] == "2026-12-15 10:00:55"
     assert jobs["calendar"]["status"] == "idle"
 
 

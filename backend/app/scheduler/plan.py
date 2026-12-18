@@ -2,7 +2,7 @@
 
 - 日历：每日 00:10
 - 份额：每日 00:10（补上一个交易日，T+1）
-- 盘中快照：交易日 09:15–11:30 / 13:00–15:05，每 15 秒
+- 盘中快照：交易日 09:15–11:30 / 13:00–15:05，每 60 秒（行情/宏观/排名/策略同批写入）
 - 盘后确认：交易日 18:30 / 22:30（22:30 覆盖 18:30 未完成或需要最终重跑）
 
 重建不在这里：它是手动冷启动。
@@ -15,9 +15,9 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Protocol
 
 from app.application.runtime.tasks import Report, TaskRunner
+from app.core.config import SNAPSHOT_INTERVAL_SEC
 
 SETTLEMENT_TIMES = ((18, 30), (22, 30))
-SNAPSHOT_INTERVAL_SEC = 15
 RETRY_COOLDOWN_SEC = 600
 
 
@@ -111,7 +111,7 @@ def due_jobs(
                     )
                 )
 
-    # 4) 盘中快照：交易时段每 15 秒；宏观每次算，排名由用例内部节流到 60 秒
+    # 4) 盘中快照：交易时段每 60 秒统一执行一轮，一次抓取同批写入宏观/排名/策略
     if app.calendar.is_trading_day(today) and _snapshot_window(now):
         elapsed = (
             None if last_snapshot_at is None else (now - last_snapshot_at).total_seconds()

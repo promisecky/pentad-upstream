@@ -46,7 +46,6 @@ def empty_market(day: str) -> dict[str, Any]:
         "median_pct": None,
         "hs300": None,
         "hs300_vol20": None,
-        "theme_share_growth20": None,
         "is_previous": day != datetime.now().strftime("%Y-%m-%d"),
         "is_trading": False,
         "is_trading_day": False,
@@ -241,9 +240,6 @@ def _points(conn: sqlite3.Connection, day: str) -> list[dict[str, Any]]:
                 "hs300_price": row["hs300_price"],
                 "hs300_pct": row["hs300_pct"],
                 "hs300_vol20": row["hs300_vol20"] if "hs300_vol20" in row.keys() else None,
-                "theme_share_growth20": (
-                    row["theme_share_growth20"] if "theme_share_growth20" in row.keys() else None
-                ),
             }
         )
     return out
@@ -287,9 +283,6 @@ def market(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
             "pct": _hs300_pct(conn, day),
         },
         "hs300_vol20": row["hs300_vol20"] if "hs300_vol20" in row.keys() else None,
-        "theme_share_growth20": (
-            row["theme_share_growth20"] if "theme_share_growth20" in row.keys() else None
-        ),
         "is_previous": day != today,
         "is_trading": False,
         "is_trading_day": False,

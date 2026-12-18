@@ -70,6 +70,7 @@ export default function TodayData() {
         <Col xs={24} xl={12}>
           <RebalanceCard
             section={data?.rebalance}
+            strategy={strategySection}
             loading={overview.isLoading}
             error={overview.error}
           />

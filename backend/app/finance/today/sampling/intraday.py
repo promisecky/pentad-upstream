@@ -1,4 +1,4 @@
-"""今日实时广度：用物化快照的 ma59 阈值 + 全市场实时现价，按 15 秒采样。
+"""今日实时广度：用物化快照的 ma59 阈值 + 全市场实时现价，随统一盘中快照每 60 秒采样。
 
 口径：现价 > 前 59 个收盘均值，等价于“若今日按现价收盘，收盘价高于 MA60”。
 这只是盘中估算，不覆盖官方收盘 breadth60；points 落库用于画今日走势。
@@ -12,8 +12,8 @@ from datetime import datetime
 from typing import Any
 
 from app.core import clock as data_clock
+from app.core.config import SNAPSHOT_INTERVAL_SEC
 from app.core.contracts import BREADTH_THRESHOLD
-from app.finance.allweather.data.theme_flow import build_theme_share_growth_series
 from app.finance.allweather.engine.factors.volatility import compute_vol20_series
 from app.finance.api import get_market_api
 from app.finance.data import store as analytics_repo
@@ -22,8 +22,8 @@ from app.finance.macro.indicator import (
     projected_up_ratio_ma10,
 )
 
-SAMPLE_INTERVAL_SEC = 15
-_CACHE_SEC = 20
+SAMPLE_INTERVAL_SEC = SNAPSHOT_INTERVAL_SEC
+_CACHE_SEC = SNAPSHOT_INTERVAL_SEC
 _INDEX_CODE = "000300"
 SESSION_START = (9, 15)  # 9:15 前仍展示上一交易日盘中走势
 SESSION_END = (15, 5)  # 收盘后 5 分钟，留出最后一笔现价
@@ -79,19 +79,6 @@ def _intraday_hs300_vol20(conn: Any, today: str, live_price: float | None) -> fl
     return None
 
 
-def _today_theme_share_growth20(conn: Any, today: str) -> float | None:
-    """盘中原始事实：用最新已披露份额（T-1）计算当日行业/主题 ETF 20日规模加权份额增长。"""
-    calendar = [
-        str(row[0])[:10]
-        for row in conn.execute("SELECT date FROM trade_calendar ORDER BY date")
-    ]
-    if today not in calendar:
-        return None
-    growth = build_theme_share_growth_series(conn, calendar)
-    value = growth.get(today)
-    return None if value is None else round(float(value), 8)
-
-
 def _empty_state(today: str, as_of: str | None) -> dict[str, Any]:
     return {
         "trade_date": today,
@@ -110,7 +97,6 @@ def _empty_state(today: str, as_of: str | None) -> dict[str, Any]:
         "median_pct": None,
         "hs300": None,
         "hs300_vol20": None,
-        "theme_share_growth20": None,
     }
 
 
@@ -136,7 +122,6 @@ def _state_from_point(today: str, as_of: str | None, point: dict[str, Any]) -> d
             else None
         ),
         "hs300_vol20": point.get("hs300_vol20"),
-        "theme_share_growth20": point.get("theme_share_growth20"),
     }
 
 
@@ -160,7 +145,6 @@ def _series(conn: Any, today: str) -> list[dict[str, Any]]:
                 "hs300_price": row["hs300_price"],
                 "hs300_pct": row["hs300_pct"],
                 "hs300_vol20": row.get("hs300_vol20"),
-                "theme_share_growth20": row.get("theme_share_growth20"),
             }
         )
     return out
@@ -192,7 +176,7 @@ def compute(
     force: bool = False,
     quotes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """抓一次全市场现价并落一个采样点；同一分钟内复用缓存。
+    """抓一次全市场现价并落一个采样点；同一采样周期内复用缓存。
 
     quotes 可由编排层批量抓取后传入，避免宏观/排名各拉一次行情。
     """
@@ -261,7 +245,6 @@ def compute(
         up_ratio_ma10 = projected_up_ratio_ma10(conn, today, current_ratio)
         hs_price = float(hs["price"]) if hs is not None and hs.get("price") else None
         hs300_vol20 = _intraday_hs300_vol20(conn, today, hs_price)
-        theme_share_growth20 = _today_theme_share_growth20(conn, today)
         state = {
             "trade_date": today,
             "as_of": as_of,
@@ -283,7 +266,6 @@ def compute(
                 else None
             ),
             "hs300_vol20": hs300_vol20,
-            "theme_share_growth20": theme_share_growth20,
         }
         analytics_repo.insert_macro_intraday(
             conn,
@@ -302,7 +284,6 @@ def compute(
                 "hs300_pct": hs.get("pct") if hs is not None else None,
                 "up_ratio_ma10": up_ratio_ma10,
                 "hs300_vol20": hs300_vol20,
-                "theme_share_growth20": theme_share_growth20,
             },
         )
         _last = {**state, "_cached_at": time.time(), "_sampled_at_ms": data_clock.now_ms(now)}

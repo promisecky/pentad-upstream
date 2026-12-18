@@ -10,12 +10,12 @@ import sqlite3
 import zlib
 from typing import Any
 
-from app.core.config import SNAPSHOT_RANKING_INTERVAL_SEC
+from app.core.config import SNAPSHOT_INTERVAL_SEC
 
 PREVIEW_KIND = "allweather_preview"
 RETENTION_DAYS = 30
-# 快照节奏与 application/commands/snapshot.py 共用同一个配置，页面只读取该值做展示。
-RANKING_INTERVAL_SEC = SNAPSHOT_RANKING_INTERVAL_SEC
+# 盘中排名与快照同频（60 秒一轮），页面只读取该值做展示。
+RANKING_INTERVAL_SEC = SNAPSHOT_INTERVAL_SEC
 
 
 def _decode(blob: bytes) -> dict[str, Any]:

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 
 from app.finance.allweather.data.facts import FactsRepository
 from app.finance.allweather.data.store import load_checkpoint
@@ -29,6 +30,7 @@ from app.finance.allweather.runtime.preview.models import (
     PreviewBlocked,
     PreviewInput,
     PreviewMarketInput,
+    PreviewQuote,
     PreviewRankingPayload,
     PreviewRequest,
 )
@@ -58,6 +60,7 @@ def build_preview_input(
         attack,
         defense,
         fetch_live=request.market.live,
+        live_quotes=request.quotes,
     )
     facts = _build_day_facts(
         repository,
@@ -258,12 +261,23 @@ def _quotes(
     defense: DefenseDay,
     *,
     fetch_live: bool,
+    live_quotes: Mapping[str, PreviewQuote] | None = None,
 ) -> dict[str, Quote]:
     codes = {holding.code for holding in state.holdings}
     codes.update(row.code for row in attack.ranks[:15])
     codes.update(row.code for row in defense.candidates if row.selected)
     codes.add(TREASURY_CODE)
     quotes = repository.quotes_for(day, codes)
+    if live_quotes is not None:
+        # 编排层传入的统一行情批次优先：同批价格同时供宏观、排名与 preview 使用，
+        # 不再在这里二次请求实时行情。
+        for code, item in live_quotes.items():
+            if str(code) not in codes:
+                continue
+            stamp = item.time or ""
+            if stamp.startswith(day) and item.price > 0:
+                quotes[str(code)] = Quote(str(code), float(item.price), day, False)
+        return quotes
     if not fetch_live:
         return quotes
     try:

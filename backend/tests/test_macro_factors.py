@@ -240,7 +240,7 @@ def test_macro_intraday_store_and_settled_market_include_raw_factors() -> None:
     macro = settled_view.market(conn, "2026-01-05")
     assert macro["up_ratio_ma10"] == 0.35
     assert macro["hs300_vol20"] == 0.18
-    assert macro["theme_share_growth20"] == -0.012
+    assert "theme_share_growth20" not in macro
     conn.close()
 
 
@@ -289,7 +289,7 @@ def test_build_up_ratio_ma10_map_uses_ten_day_window_min_five() -> None:
     assert result["2026-01-06"] == 0.35
 
 
-def test_intraday_factor_helpers(monkeypatch) -> None:
+def test_intraday_factor_helpers() -> None:
     from app.finance.today.sampling import intraday as intraday_mod
 
     conn = _base_conn()
@@ -314,12 +314,6 @@ def test_intraday_factor_helpers(monkeypatch) -> None:
         rel_tol=0,
         abs_tol=1e-8,
     )
-    monkeypatch.setattr(
-        intraday_mod,
-        "build_theme_share_growth_series",
-        lambda _conn, _calendar: {today: 0.123456789},
-    )
-    assert intraday_mod._today_theme_share_growth20(conn, today) == 0.12345679
     conn.close()
 
 
@@ -350,7 +344,11 @@ def test_intraday_snapshot_persists_up_ratio_ma10() -> None:
     }
     state = intraday_mod.compute(conn, now=datetime(2026, 1, 15, 10, 0), force=True, quotes=quotes)
     assert state["up_ratio_ma10"] == 0.37
+    assert "theme_share_growth20" not in state
     points = macro_store.list_macro_intraday(conn, today)
     assert points and points[-1]["up_ratio_ma10"] == 0.37
-    assert intraday_mod._series(conn, today)[-1]["up_ratio_ma10"] == 0.37
+    assert points[-1]["theme_share_growth20"] is None
+    series = intraday_mod._series(conn, today)
+    assert series[-1]["up_ratio_ma10"] == 0.37
+    assert "theme_share_growth20" not in series[-1]
     conn.close()

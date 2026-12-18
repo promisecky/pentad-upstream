@@ -274,6 +274,48 @@ def test_allweather_preview_uses_engine_without_writing() -> None:
     assert after == before
 
 
+def test_preview_uses_supplied_quote_batch_without_market_fetch(monkeypatch) -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    rankings = settled.rankings(conn, day)
+    market = settled.market(conn, day)
+    market.update(
+        {
+            "live": True,
+            "quote_as_of": f"{day} 10:00:00",
+        }
+    )
+    quotes = {
+        "510300": {"price": 4.2, "time": f"{day} 10:00:00"},
+        "511010": {"price": 101.0, "time": f"{day} 09:59:58"},
+    }
+    from app.finance.allweather.runtime.preview import facts as preview_facts
+
+    calls: list[str] = []
+
+    class _NoMarket:
+        def quotes(self, codes, timeout: float = 5.0):
+            calls.append("quotes")
+            return {}
+
+    monkeypatch.setattr(preview_facts, "get_market_api", lambda: _NoMarket())
+    preview = get_allweather_api().preview(
+        PreviewRequest.from_payloads(
+            day,
+            market=market,
+            attack_payload=rankings["attack"],
+            defense_payload=rankings["defense"],
+            quotes=quotes,
+        )
+    ).to_dict()
+
+    assert calls == []
+    assert preview["status"] == "ok"
+    assert preview["price_mode"] == "intraday"
+    assert preview["quote_as_of"] == f"{day} 10:00:00"
+
+
 def test_preview_pnl_uses_start_of_day_holdings() -> None:
     ensure_schemas()
     conn = get_conn()

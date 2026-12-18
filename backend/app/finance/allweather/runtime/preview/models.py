@@ -103,13 +103,53 @@ class PreviewRankingPayload:
 
 
 @dataclass(frozen=True)
+class PreviewQuote:
+    """统一盘中行情批次中的单只现价；time 为上游行情时间。"""
+
+    price: float
+    time: str | None = None
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any] | None) -> PreviewQuote | None:
+        if not isinstance(payload, Mapping):
+            return None
+        raw_price = payload.get("price")
+        if (
+            isinstance(raw_price, bool)
+            or not isinstance(raw_price, (int, float))
+            or float(raw_price) <= 0
+        ):
+            return None
+        raw_time = payload.get("time")
+        return cls(
+            price=float(raw_price),
+            time=None if raw_time is None else str(raw_time),
+        )
+
+
+def quotes_from_payload(
+    payload: Mapping[str, Any] | None,
+) -> dict[str, PreviewQuote] | None:
+    """把原始实时行情映射转换为类型化批次；None 表示未提供批次。"""
+    if payload is None:
+        return None
+    quotes: dict[str, PreviewQuote] = {}
+    for code, raw in payload.items():
+        quote = PreviewQuote.from_payload(raw)
+        if quote is not None:
+            quotes[str(code)] = quote
+    return quotes
+
+
+@dataclass(frozen=True)
 class PreviewRequest:
-    """一次盘中预估的完整请求：日期 + 宏观/排名输入快照。"""
+    """一次盘中预估的完整请求：日期 + 宏观/排名输入快照 + 可选统一行情批次。"""
 
     day: str
     market: PreviewMarketInput = field(default_factory=PreviewMarketInput)
     attack: PreviewRankingPayload = field(default_factory=PreviewRankingPayload)
     defense: PreviewRankingPayload = field(default_factory=PreviewRankingPayload)
+    quotes: Mapping[str, PreviewQuote] | None = None
 
     @classmethod
     def from_payloads(
@@ -119,12 +159,14 @@ class PreviewRequest:
         market: Mapping[str, Any] | None = None,
         attack_payload: Mapping[str, Any] | None = None,
         defense_payload: Mapping[str, Any] | None = None,
+        quotes: Mapping[str, Any] | None = None,
     ) -> PreviewRequest:
         return cls(
             day=day,
             market=PreviewMarketInput.from_payload(market),
             attack=PreviewRankingPayload.from_payload(attack_payload),
             defense=PreviewRankingPayload.from_payload(defense_payload),
+            quotes=quotes_from_payload(quotes),
         )
 
 

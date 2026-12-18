@@ -1,4 +1,4 @@
-"""调度时间表：日历/份额独立，盘后只看最新检查点，盘中每 15 秒。"""
+"""调度时间表：日历/份额独立，盘后只看最新检查点，盘中每 60 秒。"""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def test_settlement_only_runs_latest_due_checkpoint():
     assert keys == {"settlement:2026-12-14:22:30"}
 
 
-def test_snapshot_runs_every_15_seconds_in_session():
+def test_snapshot_runs_every_60_seconds_in_session():
     from app.scheduler.plan import due_jobs
 
     app = _App(success={"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"})
@@ -104,9 +104,9 @@ def test_snapshot_runs_every_15_seconds_in_session():
     first = due_jobs(app, datetime(2026, 12, 14, 9, 15), None)
     assert [job.key for job in first] == ["snapshot:2026-12-14T09:15:00"]
 
-    assert due_jobs(app, datetime(2026, 12, 14, 9, 15, 10), datetime(2026, 12, 14, 9, 15)) == []
-    later = due_jobs(app, datetime(2026, 12, 14, 9, 15, 20), datetime(2026, 12, 14, 9, 15))
-    assert [job.key for job in later] == ["snapshot:2026-12-14T09:15:20"]
+    assert due_jobs(app, datetime(2026, 12, 14, 9, 15, 59), datetime(2026, 12, 14, 9, 15)) == []
+    later = due_jobs(app, datetime(2026, 12, 14, 9, 16), datetime(2026, 12, 14, 9, 15))
+    assert [job.key for job in later] == ["snapshot:2026-12-14T09:16:00"]
 
     assert due_jobs(app, datetime(2026, 12, 14, 11, 30), None) == []
     assert [job.key for job in due_jobs(app, datetime(2026, 12, 14, 13, 0), None)] == [

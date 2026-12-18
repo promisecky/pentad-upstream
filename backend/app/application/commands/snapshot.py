@@ -1,15 +1,15 @@
-"""盘中 snapshot：批量行情 -> 宏观估算 -> 排名快照（60s）-> 策略 preview。
+"""盘中 snapshot：统一 60 秒周期内抓取一批行情，同一批数据写入宏观、排名与策略 preview。
 
-只由交易时段定时任务触发；只写 snapshot 表，不写任何 official 事实表。
+只由交易时段定时任务触发；一次只抓一批实时行情，宏观、进攻/防御排名与策略 preview
+全部消费同一批行情，并以同一个行情时间 `quote_as_of` 落入 snapshot 表。只写
+`fact_macro_intraday` / `today_snapshot` 等快照表，不写任何 official 事实表。
 """
 
 from __future__ import annotations
 
-import time
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from app.core.config import SNAPSHOT_RANKING_INTERVAL_SEC
 from app.core.db import get_conn
 from app.finance.allweather.api import AllWeatherAPI, PreviewRequest
 from app.finance.api import MarketDataAPI
@@ -30,26 +30,24 @@ def _in_window(now: datetime) -> bool:
 
 
 class CaptureIntradaySnapshot:
+    """盘中快照用例：每个 60 秒周期一次抓取、同批组装、同批落快照。"""
+
     def __init__(
         self,
         calendar: CalendarAPI,
         market: MarketDataAPI,
         allweather: AllWeatherAPI,
-        ranking_interval_sec: int = SNAPSHOT_RANKING_INTERVAL_SEC,
     ) -> None:
         self.calendar = calendar
         self.market = market
         self.allweather = allweather
-        self.ranking_interval_sec = ranking_interval_sec
-        self._last_ranking_at = 0.0
-        self._last_attack: dict[str, Any] | None = None
-        self._last_defense: dict[str, Any] | None = None
 
     def run(
         self,
         now: datetime | None = None,
         report: Report = None,
     ) -> dict[str, Any]:
+        """执行一轮盘中快照；非交易日、非窗口或行情为空时跳过，不写任何表。"""
         moment = now or datetime.now()
         day = moment.date().isoformat()
         if not self.calendar.is_trading_day(day):
@@ -69,34 +67,26 @@ class CaptureIntradaySnapshot:
         if report:
             report(f"宏观 breadth60={macro.get('breadth60')}")
 
-        snapshot_at = moment.strftime("%Y-%m-%d %H:%M:%S")
         live_quotes = {
             code: quote
             for code, quote in quotes.items()
             if str((quote or {}).get("time") or "").startswith(day)
         }
+        quote_as_of = str(macro.get("quote_as_of") or "").strip()
+        snapshot_at = quote_as_of or moment.strftime("%Y-%m-%d %H:%M:%S")
         ranking_updated = False
-        should_rank = (
-            time.monotonic() - self._last_ranking_at >= self.ranking_interval_sec
-            and bool(live_quotes)
-        )
-        if should_rank:
+        if live_quotes:
             attack, defense = build_intraday_rankings(conn, day, live_quotes)
             save_snapshot(conn, "ranking_attack", day, snapshot_at, attack)
             save_snapshot(conn, "ranking_defense", day, snapshot_at, defense)
-            self._last_attack, self._last_defense = attack, defense
-            self._last_ranking_at = time.monotonic()
             ranking_updated = True
             if report:
                 report(f"盘中排名 attack={len(attack['rows'])} defense={len(defense['rows'])}")
         else:
-            attack = self._last_attack
-            defense = self._last_defense
-            if attack is None or defense is None:
-                attack_snapshot = today_repo.latest(conn, "ranking_attack", day)
-                defense_snapshot = today_repo.latest(conn, "ranking_defense", day)
-                attack = attack_snapshot["payload"] if attack_snapshot else None
-                defense = defense_snapshot["payload"] if defense_snapshot else None
+            attack_snapshot = today_repo.latest(conn, "ranking_attack", day)
+            defense_snapshot = today_repo.latest(conn, "ranking_defense", day)
+            attack = attack_snapshot["payload"] if attack_snapshot else None
+            defense = defense_snapshot["payload"] if defense_snapshot else None
 
         preview = self.allweather.preview(
             PreviewRequest.from_payloads(
@@ -104,6 +94,7 @@ class CaptureIntradaySnapshot:
                 market=macro,
                 attack_payload=attack,
                 defense_payload=defense,
+                quotes=live_quotes,
             )
         )
         save_snapshot(conn, today_repo.PREVIEW_KIND, day, snapshot_at, preview.to_dict())

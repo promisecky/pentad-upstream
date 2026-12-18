@@ -13,11 +13,8 @@ import { fmtNum, fmtPct, fmtSignedPct } from '@/shared/format';
 import { AllweatherSummary, Warnings } from './AllweatherParts';
 import {
   dataSourceText,
-  officialVerdict,
   pnlUnavailable,
-  previewVerdict,
   priceModeText,
-  reasonLabel,
   statusMeta,
 } from './allweatherView';
 
@@ -85,7 +82,6 @@ export default function StrategyDecisionCard({
   const statusCode = preview ? (preview.data_status ?? preview.status) : official?.data_status;
   const dataStatus = statusMeta(statusCode);
   const unavailable = pnlUnavailable(payload.pnl, preview?.price_mode);
-  const verdict = preview ? previewVerdict(preview) : officialVerdict(official!);
   const isRebalance = Boolean(payload.is_rebalance);
   const lastRebalance = preview
     ? (preview.last_rebalance_date_start ?? preview.last_rebalance_date)
@@ -212,20 +208,6 @@ export default function StrategyDecisionCard({
           {period}
         </Typography.Text>
       )}
-
-      <Alert
-        style={{ marginTop: 12 }}
-        type={verdict.tone}
-        showIcon
-        message={verdict.title}
-        description={
-          <>
-            {reasonLabel(payload)}
-            <br />
-            {verdict.detail}
-          </>
-        }
-      />
 
       <Warnings warnings={warnings} />
     </Card>

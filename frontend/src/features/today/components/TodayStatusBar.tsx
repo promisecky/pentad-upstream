@@ -17,15 +17,16 @@ const MODE_META: Record<TodayMode, { text: string; color: string }> = {
 };
 
 function refreshText(status: TodayStatus): string {
-  const sample = `宏观与策略预估每 ${status.sample_interval_sec ?? 15} 秒刷新`;
-  const ranking = `排名快照每 ${status.ranking_interval_sec} 秒生成`;
+  const interval = status.sample_interval_sec ?? 60;
+  const sample = `行情、宏观、排名与策略预估每 ${interval} 秒统一刷新`;
+  const ranking = status.ranking_interval_sec === interval ? '' : `，排名快照每 ${status.ranking_interval_sec} 秒生成`;
   const next =
     status.sampling_active && status.next_sample_at_ms != null
       ? `；下一次采样 ${new Date(status.next_sample_at_ms).toLocaleTimeString('zh-CN', {
           hour12: false,
         })}`
       : '';
-  return `${sample}，${ranking}，已结算数据不再变化${next}。持仓始终取自最近一次正式记录，盘中不变。`;
+  return `${sample}${ranking}，已结算数据不再变化${next}。持仓始终取自最近一次正式记录，盘中不变。`;
 }
 
 /** 今日页顶部时间条：一行回答“现在是什么时段、看到的是哪类数据”。 */
