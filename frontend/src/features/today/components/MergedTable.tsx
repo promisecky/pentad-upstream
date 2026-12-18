@@ -42,6 +42,7 @@ export default function MergedTable({
   blocked = false,
   unavailable = false,
   priceLabel = '收盘',
+  dayLabel = '当日涨跌',
   positionsCount,
   cashWeight,
   cashWeightStart,
@@ -57,6 +58,7 @@ export default function MergedTable({
   blocked?: boolean;
   unavailable?: boolean;
   priceLabel?: string;
+  dayLabel?: string;
   positionsCount?: number | null;
   cashWeight?: number | null;
   cashWeightStart?: number | null;
@@ -101,7 +103,7 @@ export default function MergedTable({
       render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{weightText(row, isRebalance)}</span>,
     },
     {
-      title: '当日涨跌',
+      title: dayLabel,
       width: 100,
       align: 'right',
       render: (_, row) => (
@@ -216,7 +218,7 @@ export default function MergedTable({
         ),
     },
     {
-      title: '当日',
+      title: dayLabel === '当日涨跌' ? '当日' : '换仓日',
       width: 66,
       align: 'right',
       render: (_, row) => (

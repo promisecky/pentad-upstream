@@ -61,6 +61,7 @@ export default function TodayData() {
         <Col xs={24} xl={12}>
           <HoldingsCard
             section={data?.official}
+            preview={data?.strategy.mode === 'preview' ? data.strategy.preview : null}
             loading={overview.isLoading}
             error={overview.error}
           />

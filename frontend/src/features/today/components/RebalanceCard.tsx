@@ -179,6 +179,7 @@ export default function RebalanceCard({
   const kind = data.rebalance_kind;
   const isSimulated = data.mode === 'simulated_today';
   const isOfficial = data.mode === 'official_today' || data.mode === 'latest_official';
+  const isHistoricalOfficial = data.mode === 'latest_official' && !data.is_today;
   const hasRebalanceTable =
     data.mode === 'simulated_today' ||
     data.mode === 'official_today' ||
@@ -245,6 +246,7 @@ export default function RebalanceCard({
               blocked={false}
               unavailable={unavailable}
               priceLabel="收盘"
+              dayLabel={isHistoricalOfficial ? '换仓日涨跌' : '当日涨跌'}
               positionsCount={data.positions.length}
               cashWeight={data.cash_weight}
               cashWeightStart={data.cash_weight_start}
@@ -260,7 +262,9 @@ export default function RebalanceCard({
               ? '盘中定时快照模拟，不作为落库事实；正式结果以收盘后盘后确认为准。'
               : data.mode === 'planned_today'
                 ? '今日尚无可执行的换仓结果；正式持仓与最近换仓见左侧及历史记录。'
-                : `正式换仓记录${data.date ? `（${data.date}）` : ''}。`}
+                : isHistoricalOfficial
+                  ? `正式换仓记录${data.date ? `（${data.date}）` : ''}；当日涨跌与贡献为换仓日当天行情，不代表今日实时涨跌。`
+                  : `正式换仓记录${data.date ? `（${data.date}）` : ''}。`}
           </Typography.Text>
         </>
       )}

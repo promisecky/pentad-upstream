@@ -11,8 +11,6 @@ import type {
 import { DOCS_PATH } from '@/app/routes';
 import { fmtNum, fmtPct, fmtSignedPct } from '@/shared/format';
 import { AllweatherSummary, Warnings } from './AllweatherParts';
-import MergedTable from './MergedTable';
-import { buildMergedRows } from './mergedRows';
 import {
   dataSourceText,
   officialVerdict,
@@ -86,7 +84,6 @@ export default function StrategyDecisionCard({
 
   const statusCode = preview ? (preview.data_status ?? preview.status) : official?.data_status;
   const dataStatus = statusMeta(statusCode);
-  const blocked = statusCode === 'blocked';
   const unavailable = pnlUnavailable(payload.pnl, preview?.price_mode);
   const verdict = preview ? previewVerdict(preview) : officialVerdict(official!);
   const isRebalance = Boolean(payload.is_rebalance);
@@ -97,19 +94,7 @@ export default function StrategyDecisionCard({
       : official?.last_rebalance_date;
   const next = calendar?.next_rebalance_date;
   const remaining = calendar?.trading_days_to_rebalance;
-  const segmentReturns = !isPreview && !isRebalance && (segment?.trading_days ?? 0) > 1;
-  const rows = buildMergedRows(payload, segment, { isRebalance, segmentReturns });
-  // 正式记录和盘中换仓的明细已由下方「当前持仓 / 换仓情况」两卡完整展示；
-  // 主卡仅在盘中非换仓日保留预估持仓明细（否则该明细没有其它展示位置）。
-  const showDetailTable = isPreview && !isRebalance;
-  const showAction = isRebalance || (payload.trades?.length ?? 0) > 0;
-  const positionsCount = preview ? (preview.positions?.length ?? 0) : official?.positions_count;
-  const priceLabel =
-    preview?.price_mode === 'intraday' || preview?.price_mode === 'mixed'
-      ? '现价'
-      : preview?.price_mode === 'carried_close'
-        ? '最近收盘'
-        : '收盘';
+  // 持仓与盈亏明细统一由下方「当前持仓 / 换仓情况」两卡展示，主卡只保留结论与摘要。
   const warnings = [
     ...(payload.warnings ?? []),
     ...(preview?.skipped ?? []).map((item) => ({
@@ -242,25 +227,6 @@ export default function StrategyDecisionCard({
         }
       />
 
-      {showDetailTable ? (
-        <div style={{ marginTop: 16 }}>
-          <MergedTable
-            rows={rows}
-            isRebalance={isRebalance}
-            showAction={showAction}
-            showSegment={segmentReturns}
-            blocked={blocked}
-            unavailable={unavailable}
-            priceLabel={priceLabel}
-            positionsCount={positionsCount}
-            cashWeight={payload.cash_weight}
-            cashWeightStart={payload.cash_weight_start}
-            contributionSum={payload.contribution_sum}
-            dayReturn={payload.day_return}
-            turnover={payload.turnover}
-          />
-        </div>
-      ) : null}
       <Warnings warnings={warnings} />
     </Card>
   );
