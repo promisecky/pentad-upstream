@@ -1,9 +1,10 @@
-import { Alert, Card, Empty, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Card, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type {
   TodayAllweatherPreview,
   TodayOfficialSection,
   TodayPreviewPosition,
+  TodaySegment,
 } from '@/api/types/today';
 import { fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
 import { pnlUnavailable, stateTagColor, stateText } from './allweatherView';
@@ -16,14 +17,19 @@ interface HoldingRow {
   price_date?: string | null;
   stale: boolean;
   dayReturn?: number | null;
+  segmentReturn?: number | null;
   contribution?: number | null;
 }
 
-function buildColumns(priceLabel: string): ColumnsType<HoldingRow> {
-  return [
+function buildColumns(
+  priceLabel: string,
+  segmentLabel?: string,
+  segmentTip?: string,
+): ColumnsType<HoldingRow> {
+  const columns: ColumnsType<HoldingRow> = [
     {
       title: '标的',
-      width: 210,
+      width: 190,
       render: (_, row) => (
         <Space size={4} wrap>
           <Typography.Text strong>{row.code}</Typography.Text>
@@ -37,14 +43,14 @@ function buildColumns(priceLabel: string): ColumnsType<HoldingRow> {
     {
       title: '权重',
       dataIndex: 'weight',
-      width: 88,
+      width: 78,
       align: 'right',
       render: (value: number) => fmtPct(value, 2),
     },
     {
       title: priceLabel,
       dataIndex: 'close',
-      width: 86,
+      width: 80,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <Typography.Text type={row.stale ? 'secondary' : undefined}>{fmtNum(value, 3)}</Typography.Text>
@@ -53,7 +59,7 @@ function buildColumns(priceLabel: string): ColumnsType<HoldingRow> {
     {
       title: '当日涨跌',
       dataIndex: 'dayReturn',
-      width: 100,
+      width: 88,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
@@ -64,7 +70,7 @@ function buildColumns(priceLabel: string): ColumnsType<HoldingRow> {
     {
       title: '贡献(pp)',
       dataIndex: 'contribution',
-      width: 96,
+      width: 88,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
@@ -73,11 +79,78 @@ function buildColumns(priceLabel: string): ColumnsType<HoldingRow> {
       ),
     },
   ];
+  if (segmentLabel) {
+    const title = segmentTip ? (
+      <Tooltip title={segmentTip}>
+        <span>{segmentLabel}</span>
+      </Tooltip>
+    ) : (
+      segmentLabel
+    );
+    columns.splice(4, 0, {
+      title,
+      dataIndex: 'segmentReturn',
+      width: 92,
+      align: 'right',
+      render: (value: number | null | undefined, row) => (
+        <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
+          {row.stale ? '—' : fmtSignedPct(value, 2)}
+        </span>
+      ),
+    });
+  }
+  return columns;
+}
+
+/**
+ * 当前持仓的本段收益：组合按净值、个股按换仓日收盘到最新价；
+ * 最新正式日刚换仓且无盘中预估时，新段尚未开始，返回空。
+ */
+function currentSegmentReturn(
+  segment: TodaySegment | undefined,
+  code: string,
+  price: number | null | undefined,
+  hasLive: boolean,
+): number | null {
+  if (!segment?.start_date || price == null || price === 0) return null;
+  if (segment.mode === 'closed' && !hasLive) return null;
+  const point = segment.by_code[code];
+  const base =
+    segment.mode === 'closed'
+      ? point?.close_end
+      : segment.mode === 'current'
+        ? point?.close_start
+        : null;
+  if (base == null || base === 0) return null;
+  return price / base - 1;
+}
+
+function portfolioSegmentReturn(
+  segment: TodaySegment | undefined,
+  live: TodayAllweatherPreview | null,
+  official: TodayOfficialSection['data'],
+): number | null {
+  if (!segment?.start_date || !official) return null;
+  if (segment.mode === 'closed') {
+    if (!live) return null;
+    const startNav = segment.portfolio_nav_end;
+    if (startNav == null || startNav === 0 || live.nav == null) return null;
+    return live.nav / startNav - 1;
+  }
+  if (segment.mode === 'current') {
+    const startNav = segment.portfolio_nav_start;
+    const nav = live?.nav ?? official.nav;
+    if (startNav == null || startNav === 0 || nav == null) return null;
+    return nav / startNav - 1;
+  }
+  return null;
 }
 
 function holdingRows(
   positions: TodayPreviewPosition[] | undefined,
   pnlRows: TodayAllweatherPreview['pnl'],
+  segment: TodaySegment | undefined,
+  hasLive: boolean,
 ): HoldingRow[] {
   const pnlByCode = new Map((pnlRows ?? []).map((row) => [row.code, row]));
   return (positions ?? [])
@@ -91,6 +164,7 @@ function holdingRows(
         price_date: position.price_date ?? null,
         stale: Boolean(position.stale || pnl?.stale),
         dayReturn: pnl?.day_return ?? position.day_return ?? null,
+        segmentReturn: currentSegmentReturn(segment, position.code, position.close, hasLive),
         contribution: pnl?.contribution ?? null,
       };
     })
@@ -104,11 +178,13 @@ function holdingRows(
 export default function HoldingsCard({
   section,
   preview,
+  segment,
   loading,
   error,
 }: {
   section?: TodayOfficialSection;
   preview?: TodayAllweatherPreview | null;
+  segment?: TodaySegment;
   loading?: boolean;
   error?: unknown;
 }) {
@@ -128,7 +204,23 @@ export default function HoldingsCard({
   const live = preview && !preview.is_rebalance && preview.positions?.length ? preview : null;
   const payload = live ?? official;
   const unavailable = pnlUnavailable(payload.pnl, live?.price_mode ?? null);
-  const rows = holdingRows(payload.positions, payload.pnl);
+  const rows = holdingRows(payload.positions, payload.pnl, segment, Boolean(live));
+  const segmentReturn = unavailable ? null : portfolioSegmentReturn(segment, live, official);
+  const segmentStartDate =
+    segment?.mode === 'closed' ? segment.end_date : (segment?.start_date ?? null);
+  const segmentEndDate = live?.date ?? segment?.end_date ?? null;
+  const segmentRange =
+    segmentStartDate && segmentEndDate ? `${segmentStartDate}→${segmentEndDate}` : null;
+  const segmentStarted = Boolean(
+    segment?.start_date && (segment.mode === 'current' || Boolean(live)),
+  );
+  const segmentTip = !segment?.start_date
+    ? '暂无区间数据。'
+    : !segmentStarted
+      ? '本段尚未开始：最新正式日为换仓日，尚无后续交易日。'
+      : segmentStartDate && segmentEndDate
+        ? `本段收益：从 ${segmentStartDate} 收盘到 ${segmentEndDate} 最新价/收盘的组合净值收益；不是当日收益。`
+        : '本段收益：从最近换仓日收盘到当前/最新收盘的组合净值收益；不是当日收益。';
   const positionsCount = live
     ? rows.length
     : (official.positions_count ?? official.positions?.length ?? rows.length);
@@ -173,21 +265,39 @@ export default function HoldingsCard({
             {unavailable ? '待行情更新' : fmtSignedPct(payload.day_return)}
           </b>
         </span>
+        <Tooltip title={segmentTip}>
+          <span>
+            本段收益{' '}
+            <b style={{ color: segmentReturn == null ? undefined : returnColor(segmentReturn) }}>
+              {segmentReturn == null ? '—' : fmtSignedPct(segmentReturn)}
+            </b>
+            {segmentReturn != null && segmentRange ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {' '}
+                {segmentRange}
+              </Typography.Text>
+            ) : null}
+          </span>
+        </Tooltip>
       </Space>
       <Table<HoldingRow>
         rowKey="code"
         size="small"
         pagination={false}
-        columns={buildColumns(live ? '现价' : '收盘')}
+        columns={buildColumns(
+          live ? '现价' : '收盘',
+          segment?.start_date ? '本段涨跌' : undefined,
+          segmentTip.replace('本段收益', '本段涨跌').replace('组合净值收益', '涨跌'),
+        )}
         dataSource={rows}
-        scroll={{ x: 600 }}
+        scroll={{ x: segment?.start_date ? 640 : 560 }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前空仓（现金 100%）" /> }}
       />
       <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
         {dataStatus === 'blocked'
           ? '该日正式记录存在数据阻断提示。'
           : live
-            ? `持仓来自 ${official.date} 收盘正式记录；现价、当日涨跌与贡献按 ${live.date ?? '今日'} 盘中快照实时更新，不落库。`
+            ? `持仓来自 ${official.date} 收盘正式记录；现价、当日涨跌、本段涨跌与贡献按 ${live.date ?? '今日'} 盘中快照实时更新，不落库。`
             : `当前持仓对标已落库的最新交易日（${official.date}）收盘。`}
       </Typography.Text>
     </Card>

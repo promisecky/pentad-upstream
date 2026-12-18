@@ -62,6 +62,7 @@ export default function TodayData() {
           <HoldingsCard
             section={data?.official}
             preview={data?.strategy.mode === 'preview' ? data.strategy.preview : null}
+            segment={segment}
             loading={overview.isLoading}
             error={overview.error}
           />
