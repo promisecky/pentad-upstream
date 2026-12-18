@@ -42,6 +42,53 @@ const DEFENSE_FORMULA = '防御分 = 五项截面分均值；截面分越高越�
 /** 旧快照没有 corr_cap 时的展示兜底；防御规则上限当前为 0.80。 */
 const CORR_CAP_FALLBACK = 0.8;
 
+interface SegmentDisplay {
+  label?: string;
+  meta: string;
+  returnFor: (code: string, row: TodayRankingRow) => number | null;
+}
+
+/**
+ * 排名行区间涨跌：有更新的排名行情时按最近换仓日现价重算当前段；
+ * 否则回落正式段数据，最新正式日刚换仓时把上一段明确标为“上段涨跌”。
+ */
+function buildSegmentDisplay(
+  segment: TodaySegment | undefined,
+  snapshot: TodaySnapshot<TodayRankingPayload> | null,
+): SegmentDisplay {
+  if (!segment?.start_date) return { meta: '', returnFor: () => null };
+  const snapshotDate = snapshot?.trade_date ?? null;
+  if (snapshotDate && segment.end_date && snapshotDate > segment.end_date) {
+    const startDate = segment.mode === 'closed' ? segment.end_date : segment.start_date;
+    const baseKey = segment.mode === 'closed' ? 'close_end' : 'close_start';
+    return {
+      label: '本段涨跌',
+      meta: startDate ? ` · 区间 ${startDate}→${snapshotDate}` : '',
+      returnFor: (code, row) => {
+        const base = segment.by_code[code]?.[baseKey];
+        const price = row.quote?.price ?? row.last_close;
+        if (base == null || base === 0 || price == null) return null;
+        return price / base - 1;
+      },
+    };
+  }
+  if (segment.mode === 'closed') {
+    return {
+      label: '上段涨跌',
+      meta: ` · 上段区间 ${segment.start_date}→${segment.end_date}`,
+      returnFor: (code) => segment.by_code[code]?.return ?? null,
+    };
+  }
+  if ((segment.trading_days ?? 0) >= 1) {
+    return {
+      label: '本段涨跌',
+      meta: ` · 区间 ${segment.start_date}→${segment.end_date}`,
+      returnFor: (code) => segment.by_code[code]?.return ?? null,
+    };
+  }
+  return { meta: '', returnFor: () => null };
+}
+
 const SOURCE_META: Record<string, { text: string; color: string }> = {
   intraday: { text: '盘中排名', color: 'processing' },
   settled: { text: '正式排名', color: 'green' },
@@ -229,7 +276,14 @@ export default function RankingsSection({
   const defenseSnapshot = section?.defense ?? null;
   const attackPayload = attackSnapshot?.payload;
   const defensePayload = defenseSnapshot?.payload;
-  const showSegment = Boolean(segment?.start_date && (segment.trading_days ?? 0) > 1);
+  const attackSegment = useMemo(
+    () => buildSegmentDisplay(segment, attackSnapshot),
+    [segment, attackSnapshot],
+  );
+  const defenseSegment = useMemo(
+    () => buildSegmentDisplay(segment, defenseSnapshot),
+    [segment, defenseSnapshot],
+  );
   const isRebalanceDay = Boolean(calendar?.is_rebalance_day);
   const nextRebalanceDate = calendar?.next_rebalance_date ?? null;
 
@@ -247,7 +301,7 @@ export default function RankingsSection({
         name: row.name ?? null,
         score: row.attack_score ?? null,
         pct: row.quote?.pct ?? row.last_pct ?? null,
-        segmentPct: showSegment ? (segment?.by_code[row.code]?.return ?? null) : null,
+        segmentPct: attackSegment.returnFor(row.code, row),
         status: row.selected ? 'selected' : 'candidate',
         prevRank: row.prev_rank ?? null,
         currentRank: row.attack_rank ?? null,
@@ -260,7 +314,7 @@ export default function RankingsSection({
         factors: row.core_factors ?? null,
       }))
       .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [attackPayload, segment, showSegment, heldWeights]);
+  }, [attackPayload, attackSegment, heldWeights]);
 
   const defenseRows = useMemo<DefenseFactRow[]>(() => {
     return (defensePayload?.rows ?? [])
@@ -270,7 +324,7 @@ export default function RankingsSection({
         name: row.name ?? null,
         score: row.score ?? null,
         pct: row.quote?.pct ?? row.last_pct ?? null,
-        segmentPct: showSegment ? (segment?.by_code[row.code]?.return ?? null) : null,
+        segmentPct: defenseSegment.returnFor(row.code, row),
         status: row.selected ? 'selected' : 'candidate',
         prevRank: row.prev_rank ?? null,
         currentRank: row.rank ?? null,
@@ -282,7 +336,7 @@ export default function RankingsSection({
         down_excess: row.down_excess ?? null,
       }))
       .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || a.code.localeCompare(b.code));
-  }, [defensePayload, segment, showSegment, heldWeights]);
+  }, [defensePayload, defenseSegment, heldWeights]);
 
   const corrCap = defensePayload?.corr_cap ?? CORR_CAP_FALLBACK;
   const defenseNameByCode = useMemo(
@@ -402,9 +456,6 @@ export default function RankingsSection({
   const attackHeld = held?.map((item) => ({ ...item, rank: attackRankByCode.get(item.code) ?? null }));
   const defenseHeld = held?.map((item) => ({ ...item, rank: defenseRankByCode.get(item.code) ?? null }));
 
-  const segmentLabel = showSegment ? '本段涨跌' : undefined;
-  const segmentMeta =
-    showSegment && segment?.start_date ? ` · 区间 ${segment.start_date}→${segment.end_date}` : '';
   /** 换仓竖线标记最近一次换仓日：最新结算日若为换仓日取区间终点，否则取区间起点。 */
   const latestRebalanceDate = segment
     ? segment.latest_day_was_rebalance
@@ -466,14 +517,14 @@ export default function RankingsSection({
             attackSnapshot
               ? `数据日 ${attackSnapshot.trade_date} · 采集于 ${attackSnapshot.snapshot_at} · 评分池 ${
                   attackPayload?.scored ?? 0
-                } / 全量 ${attackRows.length}${segmentMeta}`
+                } / 全量 ${attackRows.length}${attackSegment.meta}`
               : '暂无排名快照'
           }
           rows={attackRows}
           totalLabel="全量"
           scoreLabel="策略分"
           rankTone={(row) => (row.rank == null ? 'default' : row.rank <= 5 ? 'gold' : 'blue')}
-          segmentLabel={segmentLabel}
+          segmentLabel={attackSegment.label}
           renderStatus={renderAttackStatus}
           progress={attackProgress}
           held={attackHeld}
@@ -508,12 +559,12 @@ export default function RankingsSection({
               <Tag color="blue">候选池</Tag>
             </Space>
           }
-          meta={`${snapshotMeta(defenseSnapshot, '候选池', defenseRows.length)}${segmentMeta}`}
+          meta={`${snapshotMeta(defenseSnapshot, '候选池', defenseRows.length)}${defenseSegment.meta}`}
           rows={defenseRows}
           totalLabel="候选池"
           scoreLabel="防御分"
           rankTone={defenseRankTone}
-          segmentLabel={segmentLabel}
+          segmentLabel={defenseSegment.label}
           renderStatus={renderDefenseStatus}
           progress={defenseProgress}
           held={defenseHeld}
