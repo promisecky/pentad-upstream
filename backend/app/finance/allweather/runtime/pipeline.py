@@ -18,14 +18,13 @@ from app.finance.allweather.data.store import (
     latest_date,
     load_checkpoint,
     save_day,
-    summary,
 )
 from app.finance.allweather.engine.models import DayResult, EngineState, initial_state
 from app.finance.allweather.engine.step import step_day
 from app.finance.rankings.constants import CORE_ANCHOR
 
 
-def _resolve_days(
+def resolve_days(
     facts: FactsRepository,
     start: str | None,
     end: str | None,
@@ -43,7 +42,7 @@ def _resolve_days(
     return days, engine_first, latest
 
 
-def _prepare_state(
+def prepare_state(
     conn: sqlite3.Connection,
     days: list[str],
     first_engine_day: str,
@@ -93,66 +92,14 @@ def run_allweather(
     end: str | None = None,
     reset: bool = False,
 ) -> dict[str, Any]:
-    """按交易日历逐日运行全天候引擎；返回本次运行摘要。"""
-    ensure_schema(conn)
-    facts = FactsRepository(conn)
-    days, first_engine_day, latest = _resolve_days(facts, start, end)
-    requested_start, requested_end = days[0], days[-1]
-    initial_overlay_exposure = facts.overlay_exposure_for_day(days[0])
-    state = _prepare_state(
-        conn,
-        days,
-        first_engine_day,
-        facts.calendar,
-        reset,
-        initial_overlay_exposure=initial_overlay_exposure,
-    )
-    if not days:
-        return {
-            "start": requested_start,
-            "end": requested_end,
-            "days": 0,
-            "rebalances": 0,
-            "blocked": 0,
-            "degraded": 0,
-            "message": "区间已是最新",
-            "store": summary(conn),
-        }
+    """按交易日历运行全天候引擎；统一委托 NumPy 全天候批量任务。
 
-    rebalances = 0
-    blocked = 0
-    degraded = 0
-    last: DayResult | None = None
-    for index, day in enumerate(days, 1):
-        day_facts = facts.load_day(day, state)
-        result = step_day(state, day_facts)
-        save_day(conn, result, ALLWEATHER_RULE_VERSION)
-        state = result.state_after
-        last = result
-        rebalances += 1 if result.is_rebalance else 0
-        blocked += 1 if result.data_status == "blocked" else 0
-        degraded += 1 if result.data_status == "degraded" else 0
-        if index % 100 == 0 or index == len(days):
-            print(
-                f"[ALLWEATHER] {index}/{len(days)} {day} "
-                f"state={result.state} nav={result.nav:.6f} "
-                f"rebalance={int(result.is_rebalance)} blocked={int(result.data_status == 'blocked')}",
-                flush=True,
-            )
+    保留旧入口名以兼容调用方；内部使用 `numpy_tasks.run_allweather_numpy`
+    一次预加载事实、连续 step_day 并批量落库，输出字段与旧实现一致。
+    """
+    from app.finance.allweather.numpy_tasks import run_allweather_numpy
 
-    return {
-        "start": requested_start,
-        "end": requested_end,
-        "days": len(days),
-        "rebalances": rebalances,
-        "blocked": blocked,
-        "degraded": degraded,
-        "last_date": last.date if last else None,
-        "last_state": last.state if last else state.state,
-        "last_nav": last.nav if last else state.nav,
-        "latest_fact_date": latest,
-        "store": summary(conn),
-    }
+    return run_allweather_numpy(conn, start=start, end=end, reset=reset)
 
 
 def run_day_if_stale(conn: sqlite3.Connection, day: str) -> dict[str, Any]:

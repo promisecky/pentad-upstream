@@ -6,8 +6,11 @@ from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.application.agent import get_category_agent_service
+from app.application.agent.models import AgentChatRequest, AgentContext, AgentCredentials
+from app.application.queries.etf_category_config import category_config
 from app.composition import get_application
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.marketdata.kline import aggregate
@@ -16,31 +19,61 @@ from app.finance.marketdata.kline import states as state_mod
 from app.finance.marketdata.repositories import categories as category_repo
 from app.finance.marketdata.repositories import daily as daily_repo
 from app.finance.marketdata.repositories import etfs as etf_repo
+from app.finance.marketdata.repositories import exposures as exposure_repo
 from app.finance.marketdata.repositories import shares as shares_repo
 from app.finance.marketdata.sources import realtime
 
 router = APIRouter(prefix="/api/etfs", tags=["etfs"])
 
 
-class CategoryItemBody(BaseModel):
+class ExposureItemBody(BaseModel):
+    industry: str
+    weight: float
+
+
+class CategoryAssociationBody(BaseModel):
     code: str
     category: str
-    note: Optional[str] = None  # noqa: UP045
+    industry: Optional[str] = None  # noqa: UP045
+    board: Optional[str] = None  # noqa: UP045
+    exposures: Optional[list[ExposureItemBody]] = None  # noqa: UP045
 
 
-class CategorySaveBody(BaseModel):
-    items: list[CategoryItemBody]
+class ExposureSaveBody(BaseModel):
+    exposures: list[ExposureItemBody]
 
 
-class CategoryRuleBody(BaseModel):
-    id: Optional[int] = None  # noqa: UP045
-    priority: int = 100
-    field: str = "name"
-    match_type: str = "contains"
-    pattern: str
-    category: str
-    enabled: bool = True
-    note: Optional[str] = None  # noqa: UP045
+class OptionBody(BaseModel):
+    value: Optional[str] = None  # noqa: UP045
+    label: Optional[str] = None  # noqa: UP045
+    description: Optional[str] = None  # noqa: UP045
+    sort_order: Optional[int] = None  # noqa: UP045
+    allow_industry: Optional[bool] = None  # noqa: UP045
+    allow_board: Optional[bool] = None  # noqa: UP045
+
+
+class BoardIndustriesBody(BaseModel):
+    industries: list[str]
+
+
+class AgentContextBody(BaseModel):
+    active_tab: Optional[str] = None  # noqa: UP045
+    filters: dict[str, Any] = Field(default_factory=dict)
+    visible_codes: list[str] = Field(default_factory=list)
+    selected_codes: list[str] = Field(default_factory=list)
+
+
+class AgentChatBody(BaseModel):
+    provider: str = "deepseek"
+    api_key: Optional[str] = None  # noqa: UP045
+    model: Optional[str] = None  # noqa: UP045
+    base_url: Optional[str] = None  # noqa: UP045
+    message: str
+    context: Optional[AgentContextBody] = None  # noqa: UP045
+
+
+class AgentApplyBody(BaseModel):
+    changes: list[dict[str, Any]]
 
 
 # 周/月K与MACD预热都基于完整日线重采样, 只取最近窗口展示。
@@ -119,18 +152,46 @@ def etf_coverage(
 
 @router.get("/categories")
 def etf_categories(
-    state: str = Query(default="all", pattern="^(all|unmarked|confirmed)$"),
     category: Optional[str] = Query(default=None),  # noqa: UP045
+    industry: Optional[str] = Query(default=None),  # noqa: UP045
+    board: Optional[str] = Query(default=None),  # noqa: UP045
     q: Optional[str] = Query(default=None),  # noqa: UP045
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    """ETF 分类管理读模型：汇总 + 分类定义 + 规则 + 当前页行（含规则建议）。"""
+    """ETF 静态分类清单读模型：汇总 + 分类/行业/宽基板块定义 + 规则配置 + 当前页只读行。"""
     try:
-        return category_repo.list_categories(
-            state=state,
+        result = category_repo.list_categories(
             category=category,
+            industry=industry,
+            board=board,
             q=q,
+            page=page,
+            page_size=page_size,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result["config"] = category_config()
+    return result
+
+
+@router.get("/categories/exposures")
+def etf_category_exposures(
+    q: Optional[str] = Query(default=None),  # noqa: UP045
+    industry: Optional[str] = Query(default=None),  # noqa: UP045
+    multi_only: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """行业主题 ETF 多行业暴露分页读模型：汇总 + 暴露明细 + 搜索/行业/多行业筛选。
+
+    只读展示静态行业暴露（权重合计 100%），不写库、不触发重算；`industry` 命中任一暴露行业即可。
+    """
+    try:
+        return exposure_repo.list_industry_exposures(
+            q=q,
+            industry=industry,
+            multi_only=multi_only,
             page=page,
             page_size=page_size,
         )
@@ -138,34 +199,135 @@ def etf_categories(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/categories")
-def save_etf_categories(body: CategorySaveBody) -> dict[str, Any]:
-    """人工确认/批量修改 ETF 分类；只写入确认表，不自动重算历史全天候。"""
+@router.post("/categories/associations")
+def save_etf_category_association(body: CategoryAssociationBody) -> dict[str, Any]:
+    """新增/修改单只 ETF 的分类、主行业、板块与多行业暴露（网页/Agent 共用）。
+
+    分类/行业/板块/暴露任一变化都会递增分类版本并写待修复日志；行业主题暴露
+    权重必须合计 100% 且主行业为最大权重。
+    """
     try:
-        return get_application().etf_categories.save(
-            [item.model_dump() for item in body.items]
+        payload = body.model_dump(exclude_unset=True)
+        if payload.get("exposures") is not None:
+            payload["exposures"] = [
+                {"industry": item["industry"], "weight": item["weight"]}
+                for item in payload["exposures"]
+            ]
+        return get_application().etf_classification.save_association(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/categories/associations/{code}")
+def delete_etf_category_association(code: str) -> dict[str, Any]:
+    """移除一枚 ETF 的分类与行业暴露关联；该标的回到未分类状态。"""
+    try:
+        return get_application().etf_classification.delete_association(code)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/categories/exposures/{code}")
+def save_etf_industry_exposures(code: str, body: ExposureSaveBody) -> dict[str, Any]:
+    """整体替换行业主题 ETF 的多行业暴露权重（合计 100%，主行业最大）。"""
+    try:
+        return get_application().etf_classification.save_exposures(
+            code,
+            [{"industry": item.industry, "weight": item.weight} for item in body.exposures],
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/categories/rules")
-def save_etf_category_rule(body: CategoryRuleBody) -> dict[str, Any]:
-    """新增或修改分类建议规则（数据库管理，立即影响待标记标的的建议）。"""
+@router.post("/categories/options/{kind}")
+def create_etf_category_option(kind: str, body: OptionBody) -> dict[str, Any]:
+    """新增分类/行业/板块下拉选项；value 不可重复，分类可配置行业/板块开关。"""
     try:
-        rule = get_application().etf_categories.save_rule(body.model_dump())
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"rule": rule}
-
-
-@router.post("/categories/rules/{rule_id}/delete")
-def delete_etf_category_rule(rule_id: int) -> dict[str, Any]:
-    try:
-        return get_application().etf_categories.delete_rule(rule_id)
+        return {
+            "option": get_application().etf_classification.create_option(
+                kind, body.model_dump(exclude_unset=True)
+            )
+        }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+
+@router.put("/categories/options/{kind}/{value}")
+def update_etf_category_option(kind: str, value: str, body: OptionBody) -> dict[str, Any]:
+    """修改下拉选项的标签、描述、排序或分类的行业/板块开关；value 不可改名。"""
+    try:
+        return {
+            "option": get_application().etf_classification.update_option(
+                kind, value, body.model_dump(exclude_unset=True)
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/categories/options/{kind}/{value}")
+def delete_etf_category_option(kind: str, value: str) -> dict[str, Any]:
+    """删除未被 ETF 关联/行业暴露/板块关联使用的下拉选项。"""
+    try:
+        return get_application().etf_classification.delete_option(kind, value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/categories/boards/{board}/industries")
+def save_etf_board_industries(board: str, body: BoardIndustriesBody) -> dict[str, Any]:
+    """整体替换某板块的关联行业；变化会递增分类版本并触发派生修复。"""
+    try:
+        return get_application().etf_classification.set_board_industries(
+            board, body.industries
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@router.get("/categories/agent/config")
+def etf_category_agent_config() -> dict[str, Any]:
+    """分类 Agent 协议与提示词：供应商默认值、环境变量密钥状态、系统提示词与变更协议。"""
+    return get_category_agent_service().config()
+
+
+@router.post("/categories/agent/chat")
+def etf_category_agent_chat(body: AgentChatBody) -> dict[str, Any]:
+    """手动调用内嵌 Agent 分析分类/暴露并返回受控变更建议（不直接写库）。
+
+    api_key 可选：前端本地配置优先，否则回退后端 DEEPSEEK_API_KEY 环境变量；
+    密钥只在本次请求内使用，不落库、不写日志。
+    """
+    try:
+        context = body.context
+        request = AgentChatRequest(
+            message=body.message,
+            credentials=AgentCredentials(
+                provider=body.provider,
+                api_key=body.api_key,
+                model=body.model,
+                base_url=body.base_url,
+            ),
+            context=AgentContext(
+                active_tab=context.active_tab if context else None,
+                filters=dict(context.filters) if context else {},
+                visible_codes=tuple(context.visible_codes) if context else (),
+                selected_codes=tuple(context.selected_codes) if context else (),
+            ),
+        )
+        return get_category_agent_service().chat(request).to_dict()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/categories/agent/apply")
+def etf_category_agent_apply(body: AgentApplyBody) -> dict[str, Any]:
+    """手动应用 Agent 返回的受控变更；所有变更经与网页编辑相同的后端校验与写入口。"""
+    try:
+        return get_category_agent_service().apply_changes(body.changes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 def _is_trading_session() -> bool:
     """交易时段判定; 有交易日历时排除法定节假日, 空库退化为纯时钟判断。"""

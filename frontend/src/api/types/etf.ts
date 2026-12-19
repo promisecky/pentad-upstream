@@ -1,28 +1,30 @@
-export type EtfCategoryValue =
-  | 'industry_theme'
-  | 'broad'
-  | 'style'
-  | 'cross_border'
-  | 'bond'
-  | 'other';
+/** 分类/行业/板块值由后端元数据表动态维护，前端按字符串处理。 */
+export type EtfCategoryValue = string;
+export type EtfIndustryValue = string;
+export type EtfBoardValue = string;
 
 export interface EtfCategoryInfo {
   value: EtfCategoryValue;
   label: string;
   description: string;
+  sort_order: number;
+  allow_industry: boolean;
+  allow_board: boolean;
 }
 
-export interface EtfCategoryRule {
-  id: number;
-  priority: number;
-  field: 'name' | 'fund_type';
-  match_type: 'contains' | 'equals';
-  pattern: string;
-  category: EtfCategoryValue;
-  enabled: boolean;
-  note: string | null;
-  created_at: string | null;
-  updated_at: string | null;
+export interface EtfIndustryInfo {
+  value: EtfIndustryValue;
+  label: string;
+  description: string;
+  sort_order: number;
+}
+
+export interface EtfBoardInfo {
+  value: EtfBoardValue;
+  label: string;
+  description: string;
+  sort_order: number;
+  linked_industries: Array<{ value: EtfIndustryValue; label: string }>;
 }
 
 export interface EtfCategoryRow {
@@ -35,41 +37,120 @@ export interface EtfCategoryRow {
   delisted_at: string | null;
   category: EtfCategoryValue | null;
   category_label: string | null;
-  source: 'bootstrap' | 'rule' | 'manual' | null;
-  source_label: string | null;
-  note: string | null;
-  confirmed_at: string | null;
-  updated_at: string | null;
-  suggested_category: EtfCategoryValue;
-  suggested_rule_id: number | null;
-  suggested_pattern: string | null;
-  suggested_note: string | null;
+  industry: EtfIndustryValue | null;
+  industry_label: string | null;
+  board: EtfBoardValue | null;
+  board_label: string | null;
+  exposures: EtfIndustryExposureItem[];
 }
 
 export interface EtfCategorySummary {
   total: number;
   active: number;
   delisted: number;
-  confirmed: number;
-  unmarked: number;
-  unmarked_active: number;
   category_counts: Record<EtfCategoryValue, number>;
+  industry_counts: Record<EtfIndustryValue, number>;
+  board_counts: Record<EtfBoardValue, number>;
+}
+
+export interface EtfCategoryConfig {
+  static: {
+    category_file: string;
+    exposure_file: string;
+    category_rows: number;
+    industry_theme_codes: number;
+    exposure_codes: number;
+    exposure_rows: number;
+    multi_codes: number;
+    single_codes: number;
+    pending_changes: number;
+    category_revision: string;
+  };
+  rules: {
+    attack_rule_version: string;
+    defense_rule_version: string;
+    allweather_rule_version: string;
+    core_anchor: string;
+    rebalance_every: number;
+    hold_top: number;
+    hold_buffer_rank: number;
+    split_active_days: number;
+    split_hot_r60: number;
+    split_near_high_dd: number;
+    split_high_min_bars: number;
+    split_min_r60_bars: number;
+    split_batch_window: number;
+    split_batch_min_industries: number;
+    split_industry_penalty: number;
+    board_split_penalty: number;
+    split_exposure_threshold: number;
+    split_market_window_days: number;
+    split_market_penalty_per_etf: number;
+    split_market_penalty_cap: number;
+  };
+  board_broad_counts: Record<string, number>;
+  large_broad_count: number;
 }
 
 export interface EtfCategoriesResponse {
   summary: EtfCategorySummary;
   categories: EtfCategoryInfo[];
-  rules: EtfCategoryRule[];
+  industries: EtfIndustryInfo[];
+  boards: EtfBoardInfo[];
   rows: EtfCategoryRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  config: EtfCategoryConfig;
+}
+
+export interface EtfCategoriesQuery {
+  category?: EtfCategoryValue;
+  industry?: EtfIndustryValue;
+  board?: EtfBoardValue;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface EtfIndustryExposureItem {
+  industry: EtfIndustryValue;
+  label: string;
+  weight: number;
+  is_primary: boolean;
+}
+
+export interface EtfIndustryExposureRow {
+  code: string;
+  name: string;
+  fund_type: string | null;
+  status: 'active' | 'delisted';
+  primary_industry: EtfIndustryValue | null;
+  primary_label: string | null;
+  exposures: EtfIndustryExposureItem[];
+  multi: boolean;
+}
+
+export interface EtfIndustryExposureSummary {
+  total: number;
+  multi: number;
+  single: number;
+  exposure_rows: number;
+  industries_covered: number;
+}
+
+export interface EtfIndustryExposuresResponse {
+  summary: EtfIndustryExposureSummary;
+  rows: EtfIndustryExposureRow[];
   total: number;
   page: number;
   page_size: number;
 }
 
-export interface EtfCategoriesQuery {
-  state?: 'all' | 'unmarked' | 'confirmed';
-  category?: EtfCategoryValue;
+export interface EtfIndustryExposuresQuery {
   q?: string;
+  industry?: EtfIndustryValue;
+  multi_only?: boolean;
   page?: number;
   page_size?: number;
 }
@@ -208,4 +289,133 @@ export interface KlineResponse {
 export interface MacdStatesResponse {
   code: string;
   states: Record<KlinePeriod, MacdState | null>;
+}
+
+export type EtfCategoryOptionKind = 'category' | 'industry' | 'board';
+
+export interface EtfCategoryOptionInput {
+  value?: string;
+  label?: string;
+  description?: string;
+  sort_order?: number;
+  allow_industry?: boolean;
+  allow_board?: boolean;
+}
+
+export interface EtfCategoryExposureInput {
+  industry: EtfIndustryValue;
+  weight: number;
+}
+
+export interface EtfCategoryAssociationInput {
+  code: string;
+  category: EtfCategoryValue;
+  industry?: EtfIndustryValue | null;
+  board?: EtfBoardValue | null;
+  exposures?: EtfCategoryExposureInput[] | null;
+}
+
+export interface EtfCategoryAssociationResponse {
+  code: string;
+  category: EtfCategoryValue;
+  industry: EtfIndustryValue | null;
+  board: EtfBoardValue | null;
+  exposures: EtfCategoryExposureInput[];
+  changed: boolean;
+}
+
+export interface EtfIndustryExposureSaveResponse {
+  code: string;
+  changed: boolean;
+  exposures: EtfCategoryExposureInput[];
+}
+
+export interface EtfBoardIndustriesResponse {
+  board: EtfBoardValue;
+  industries: EtfIndustryValue[];
+  changed: boolean;
+}
+
+export interface EtfCategoryAgentProviderInfo {
+  value: string;
+  label: string;
+  default_model: string;
+  default_base_url: string;
+}
+
+export interface EtfCategoryAgentConfig {
+  prompt_version: string;
+  provider: string;
+  providers: EtfCategoryAgentProviderInfo[];
+  default_model: string;
+  default_base_url: string;
+  env_api_key_configured: boolean;
+  system_prompt: string;
+  task_prompts: {
+    analyze: string;
+    correct: string;
+    optimize_exposure: string;
+  };
+  response_protocol: Record<string, unknown>;
+}
+
+export interface EtfCategoryAgentContext {
+  active_tab?: string | null;
+  filters: Record<string, unknown>;
+  visible_codes: string[];
+  selected_codes: string[];
+}
+
+export type EtfCategoryAgentAction =
+  | 'set_classification'
+  | 'set_exposures'
+  | 'set_board_industries';
+
+export interface EtfCategoryAgentChange {
+  action: EtfCategoryAgentAction;
+  payload: Record<string, unknown>;
+  reason?: string | null;
+}
+
+export interface EtfCategoryAgentChatRequest {
+  provider: string;
+  api_key?: string;
+  model?: string;
+  base_url?: string;
+  message: string;
+  context: EtfCategoryAgentContext;
+}
+
+export interface EtfCategoryAgentUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  prompt_cache_hit_tokens: number;
+  prompt_cache_miss_tokens: number;
+}
+
+export interface EtfCategoryAgentChatResponse {
+  provider: string;
+  model: string;
+  reply: string;
+  changes: EtfCategoryAgentChange[];
+  warnings: string[];
+  usage?: EtfCategoryAgentUsage;
+}
+
+export interface EtfCategoryAgentApplyResponse {
+  applied: number;
+  results: Array<{
+    action: string;
+    result: Record<string, unknown>;
+    reason: string | null;
+  }>;
+  warnings: string[];
+}
+
+export interface EtfCategoryAgentSettings {
+  provider: string;
+  apiKey: string;
+  model: string;
+  baseUrl: string;
 }

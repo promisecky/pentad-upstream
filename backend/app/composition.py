@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.application.commands.calendar import RefreshCalendar
-from app.application.commands.etf_categories import ManageEtfCategories
+from app.application.commands.classification import ManageEtfClassification
 from app.application.commands.etf_list import RefreshEtfList
 from app.application.commands.rebuild import RebuildAllData
+from app.application.commands.repair import RepairDerivedData
 from app.application.commands.settlement import SettleTradingDay
 from app.application.commands.shares import BackfillShares
 from app.application.commands.snapshot import CaptureIntradaySnapshot
@@ -67,11 +68,12 @@ class Application:
 
     calendar: RefreshCalendar
     etf_list: RefreshEtfList
-    etf_categories: ManageEtfCategories
+    etf_classification: ManageEtfClassification
     shares: BackfillShares
     rebuild: RebuildAllData
     settlement: SettleTradingDay
     snapshot: CaptureIntradaySnapshot
+    repair: RepairDerivedData
     status: StatusService
     tasks: TaskRunner
 
@@ -83,11 +85,18 @@ def build_application() -> Application:
     global _APPLICATION
     services = build_services()
     tasks = TaskRunner()
+    repair = RepairDerivedData(
+        services.calendar,
+        services.market,
+        services.macro,
+        services.rankings,
+        services.allweather,
+    )
     application = Application(
         calendar=RefreshCalendar(services.calendar),
         etf_list=RefreshEtfList(services.market),
-        etf_categories=ManageEtfCategories(services.market),
-        shares=BackfillShares(services.calendar, services.market),
+        etf_classification=ManageEtfClassification(services.market),
+        shares=BackfillShares(services.calendar, services.market, repair=repair),
         rebuild=RebuildAllData(
             services.calendar,
             services.market,
@@ -95,6 +104,7 @@ def build_application() -> Application:
             services.rankings,
             services.allweather,
             seed=SeedStore(),
+            repair=repair,
         ),
         settlement=SettleTradingDay(
             services.calendar,
@@ -102,12 +112,14 @@ def build_application() -> Application:
             services.macro,
             services.rankings,
             services.allweather,
+            repair=repair,
         ),
         snapshot=CaptureIntradaySnapshot(
             services.calendar,
             services.market,
             services.allweather,
         ),
+        repair=repair,
         status=StatusService(tasks),
         tasks=tasks,
     )

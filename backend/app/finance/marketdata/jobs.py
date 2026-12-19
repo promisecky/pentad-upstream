@@ -182,6 +182,18 @@ def _mark_full_pull(code: str, end: str) -> None:
             (revision, code),
         )
         adjust_repo.upsert_state(conn, code, "incremental_full_pull", revision, last_audit_end=end)
+        from app.finance.marketdata.changes import record_change
+
+        first_row = conn.execute("SELECT MIN(date) FROM etf_daily WHERE code=?", (code,)).fetchone()
+        repair_from = str(first_row[0])[:10] if first_row and first_row[0] else end
+        record_change(
+            conn,
+            source="price_full_repair",
+            repair_from=repair_from,
+            code=code,
+            change_date=end,
+            detail=f"全历史复权基准重拉 qfq_revision={revision}",
+        )
 
 
 def _daily_one(
@@ -324,16 +336,23 @@ def _detect_one(code: str, jumps: list[dict]) -> tuple[str, list[dict], dict[str
     return code, events, stats
 
 
-def detect_share_conversions(on_progress: OnProgress | None = None, workers: int = FETCH_WORKERS) -> dict:
+def detect_share_conversions(
+    on_progress: OnProgress | None = None,
+    workers: int = FETCH_WORKERS,
+    since: str | None = None,
+) -> dict:
     """甄别份额整倍跳变: 折算/合并 vs 真实申赎, 结果写 etf_share_scale(幂等增量)。
 
     每个标的一次未复权区间抓取, 与前复权比值对照; 多线程并发(请求级全局限速),
     写库留在主线程。本地无前史的跳变(上市首日即跳变)无法判定, 直接跳过并计入
-    no_history, 不浪费网络请求。
+    no_history, 不浪费网络请求。since 用于日常任务只看新发生日，避免反复扫描
+    历史无法判定的边界跳变。
     """
     done = {(e["code"], e["date"]) for e in shares_repo.scale_events()}
     grouped: dict[str, list[dict]] = {}
     for jump in shares_repo.jump_candidates(SHARE_JUMP_SCAN_RATIO):
+        if since and str(jump["date"])[:10] < since:
+            continue
         if (jump["code"], jump["date"]) not in done:
             grouped.setdefault(jump["code"], []).append(jump)
     counts = {"codes": len(grouped), "split": 0, "flow": 0, "no_history": 0, "unknown": 0}

@@ -12,7 +12,7 @@ HOLD_BUFFER_RANK = 15  # 排名跌出前 15 才卖; 前 5 全换会多付约 1.1
 REBALANCE_EVERY = 5  # 交易日; 与回测网格一致
 CORE_ANCHOR = "2015-01-05"  # 换仓日网格锚点: 第 1/6/11... 个交易日
 
-ATTACK_RULE_VERSION = "core8-t1-v8"
+ATTACK_RULE_VERSION = "core8-t1-v13"
 DEFENSE_RULE_VERSION = "defense-v6"
 
 __all__ = [

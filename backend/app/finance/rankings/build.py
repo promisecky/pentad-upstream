@@ -20,9 +20,12 @@ from typing import Any
 from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.rankings import defense
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION
+from app.finance.rankings.market_split_data import load_market_split_factor
 from app.finance.rankings.scoring import features
 from app.finance.rankings.scoring.core import data as core_data
 from app.finance.rankings.scoring.core.rebalance import rebalance
+from app.finance.rankings.split_risk import day_split_risk_payload
+from app.finance.rankings.split_risk_data import load_split_risk_series
 
 RUN_OK = "ok"
 RUN_EMPTY = "empty"
@@ -47,12 +50,31 @@ def build_attack_day(
     min_aum: float = features.DEFAULT_MIN_AUM_YI,
     today_bars: dict[str, dict[str, Any]] | None = None,
     today_index: dict[str, Any] | None = None,
+    macro: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """进攻候选池排名 + 展开行因子明细（与进攻排名同一评分函数）。"""
+    """进攻候选池排名 + 展开行因子明细（与进攻排名同一评分函数）。
+
+    行业拆分风险按 signal 日读取：盘中由 macro 覆盖当日 risk_condition，
+    盘后/回填读 settled 宏观事实；拆分事件严格早于信号日（T+1 可用）。
+    全市场20日拆分ETF因子只读 fact_macro_split_daily 中严格早于 signal 的最近事实行。
+    """
     ctx = core_data.load_context(
         conn, signal, today_bars=today_bars, today_index=today_index
     )
-    scored = core_data.score_signal(ctx, signal, min_aum, shares_before=True)
+    split_risk = load_split_risk_series(conn, signal, signal, macro_override=macro)
+    day_risk = split_risk.for_day(signal)
+    market_split = load_market_split_factor(conn, signal)
+    scored = core_data.score_signal(
+        ctx,
+        signal,
+        min_aum,
+        shares_before=True,
+        industries_by_code=split_risk.industries,
+        boards_by_code=split_risk.boards,
+        exposures_by_code=split_risk.exposures,
+        split_risk=day_risk,
+        market_split=market_split,
+    )
     qfq_revision = adjust_repo.qfq_revision(conn)
     through = shares_through(conn, signal)
     generated_at = _stamp()
@@ -76,11 +98,27 @@ def build_attack_day(
         str(row["code"]): {
             "stage_text": "策略评分池",
             "core_factors": row.get("core_factors"),
+            "industry": row.get("industry"),
+            "industry_label": split_risk.industry_label_of(row.get("industry")),
+            "board": row.get("board"),
+            "board_label": split_risk.board_label_of(row.get("board")),
+            "split_kind": row.get("split_kind"),
+            "split_industry": row.get("split_industry"),
+            "split_industry_label": split_risk.industry_label_of(row.get("split_industry")),
+            "split_exposure": row.get("split_exposure"),
+            "split_penalty": row.get("split_penalty", 0.0),
+            "split_risk": row.get("split_status"),
+            "market_split": market_split.to_dict() if market_split is not None else None,
         }
         for row in scored
         if row.get("core_factors")
     }
-    return rows, {"scored": len(scored), "details": details}
+    return rows, {
+        "scored": len(scored),
+        "details": details,
+        "split_risk_day": day_split_risk_payload(day_risk),
+        "market_split": market_split.to_dict() if market_split is not None else None,
+    }
 
 
 def build_defense_day(
@@ -308,7 +346,11 @@ def build_intraday_rankings(
     }
     today_index = _quote_bar(signal, quotes.get("000300"))
     attack_rows, attack_detail = build_attack_day(
-        conn, signal, today_bars=today_bars, today_index=today_index
+        conn,
+        signal,
+        today_bars=today_bars,
+        today_index=today_index,
+        macro=macro,
     )
     defense_rows, defense_detail = build_defense_day(
         conn, signal, today_bars=today_bars, today_index=today_index, macro=macro

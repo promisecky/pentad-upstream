@@ -13,8 +13,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.application.commands.rebuild import RebuildRequest
+from app.application.commands.repair import DerivedRepairRequest
 from app.application.runtime.tasks import TaskBusyError, TaskFn
 from app.composition import get_application
+from app.finance.marketdata import quality
 from app.scheduler import loop as scheduler_loop
 from app.scheduler.schedule import schedule_payload
 
@@ -26,6 +28,11 @@ class SharesBackfillBody(BaseModel):
     start: Optional[str] = None  # noqa: UP045
     end: Optional[str] = None  # noqa: UP045
     recent_days: int = 2
+
+
+class RepairBody(BaseModel):
+    start: Optional[str] = None  # noqa: UP045
+    end: Optional[str] = None  # noqa: UP045
 
 
 class RebuildBody(BaseModel):
@@ -117,6 +124,40 @@ def backfill_shares(body: SharesBackfillBody) -> dict[str, Any]:
         "shares",
         "补全份额",
         lambda report: application.shares.run_for_previous(report=report),
+    )
+
+
+@router.get("/quality")
+def data_quality(limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
+    """只读运行 ETF 原始数据与派生口径自检，并附带建议的派生修复计划。"""
+    report = quality.run_self_check(
+        limit=max(1, min(int(limit), 100)),
+        include_theme_growth=include_theme_growth,
+    )
+    return {**report.to_dict(), "repair_plan": quality.suggest_repair_plan(report)}
+
+
+@router.post("/repair")
+def repair(body: Optional[RepairBody] = None) -> dict[str, Any]:  # noqa: UP045
+    """提交派生数据修复任务：指定区间则修复区间，否则消费待修复历史变化。"""
+    application = get_application()
+    if body is not None and body.start and body.end:
+        request = DerivedRepairRequest(start=body.start, end=body.end, reason="手动区间修复")
+
+        def run_range(report) -> dict[str, Any]:
+            result = application.repair.run(request, report)
+            if not result.get("skipped"):
+                result["pending_ack"] = application.repair.acknowledge(
+                    rebuilt_from=str(result["start"]),
+                    rebuilt_until=str(result["end"]),
+                )
+            return result
+
+        return _submit("repair", "修复派生数据", run_range)
+    return _submit(
+        "repair",
+        "修复派生数据",
+        lambda report: application.repair.refresh_pending(report=report),
     )
 
 

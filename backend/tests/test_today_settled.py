@@ -631,3 +631,4 @@ def test_records_overview_returns_nav_and_hs300_series() -> None:
     assert data["meta"]["latest_date"] == "2026-01-05"
     assert data["meta"]["rule_version"] == ALLWEATHER_RULE_VERSION
     assert data["meta"]["qfq_revision"] is None
+    assert data["meta"]["history_revision"]

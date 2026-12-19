@@ -1,7 +1,9 @@
 """预热种子：把当前数据库导出为 gzip CSV，空库重建时快速还原。
 
-种子只包含新应用需要的表：ETF 清单与分类、L1 行情/份额/复权、宏观、排名、全天候日度。
-运行时快照表（today_*、fact_macro_intraday、ops_task_run）不进入种子。
+种子只保留可复现的源数据：ETF 清单、分类下拉元数据/板块关联/行业暴露、ETF 原始行情/份额/
+复权事件/份额跳变甄别、交易日历与指数。宏观事实、拆分事实、每日排名、全天候日度等派生表
+全部不进入种子，由本地 NumPy 任务从源数据重建。运行时快照表（today_*、fact_macro_intraday、
+ops_task_run）与审计日志 etf_data_change 也不进入种子。
 
 恢复后由 `RebuildAllData` 只补种子截止日之后的增量；不要重新拉取全历史。
 """
@@ -23,14 +25,28 @@ SEED_DIR = Path(__file__).resolve().parents[3] / "seed"
 BATCH_ROWS = 5000
 # CSV 里必须区分 NULL 与空字符串：旧数据有 NOT NULL 的 TEXT 列写入了 ""。
 NULL_MARKER = "\\N"
+# 建表时会自动写入默认行的表：全新库恢复种子时允许用种子内容替换这些默认行。
+AUTO_SEEDED_TABLES = frozenset(
+    {
+        "app_meta",
+        "etf_category_option",
+        "etf_industry_option",
+        "etf_board_option",
+        "etf_board_industry_link",
+    }
+)
 RowReport = Callable[[str, int, int], None]
 
 # 依赖顺序：基础清单 → 行情 → 衍生事实。恢复时按此顺序写。
 SEED_TABLES: tuple[str, ...] = (
     "app_meta",
     "etfs",
-    "etf_category_rule",
+    "etf_category_option",
+    "etf_industry_option",
+    "etf_board_option",
+    "etf_board_industry_link",
     "etf_category",
+    "etf_industry_exposure",
     "trade_calendar",
     "indices",
     "etf_daily",
@@ -39,15 +55,6 @@ SEED_TABLES: tuple[str, ...] = (
     "etf_adjust_event",
     "etf_adjust_state",
     "index_daily",
-    "fact_macro_daily",
-    "fact_macro_breadth",
-    "ranking_run",
-    "ranking_daily",
-    "ranking_detail_daily",
-    "allweather_state_daily",
-    "allweather_position_daily",
-    "allweather_pnl_daily",
-    "allweather_trade_ledger",
 )
 
 # 只有这些表按种子截止日截断；etfs/calendar/adjust_state 等清单需要完整保留。
@@ -57,15 +64,6 @@ DATE_COLUMNS: dict[str, str] = {
     "etf_share_scale": "date",
     "etf_adjust_event": "ex_date",
     "index_daily": "date",
-    "fact_macro_daily": "signal_date",
-    "fact_macro_breadth": "signal_date",
-    "ranking_run": "signal_date",
-    "ranking_daily": "signal_date",
-    "ranking_detail_daily": "signal_date",
-    "allweather_state_daily": "date",
-    "allweather_position_daily": "date",
-    "allweather_pnl_daily": "date",
-    "allweather_trade_ledger": "date",
 }
 
 
@@ -205,9 +203,17 @@ def _load_table(
         raise FileNotFoundError(f"{table} 种子文件缺失: {path}")
     types = {str(key): str(value) for key, value in (info.get("types") or {}).items()}
     total = int(info.get("rows") or 0)
-    placeholders = ", ".join("?" for _ in columns)
+    # 兼容旧种子快照：只装载目标表现存的列（例如分类表已移除 source/confirmed_at）。
+    target_columns = {
+        str(row[1]) for row in conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+    }
+    kept = [(index, column) for index, column in enumerate(columns) if column in target_columns]
+    if not kept:
+        raise ValueError(f"{table} 种子列与目标表没有交集")
+    insert_columns = [column for _, column in kept]
+    placeholders = ", ".join("?" for _ in insert_columns)
     sql = (
-        f'INSERT OR REPLACE INTO "{table}" ({_quote_columns(columns)}) '
+        f'INSERT OR REPLACE INTO "{table}" ({_quote_columns(insert_columns)}) '
         f"VALUES ({placeholders})"
     )
     done = 0
@@ -219,7 +225,10 @@ def _load_table(
         batch: list[list[Any]] = []
         for raw in reader:
             batch.append(
-                [_convert(value, types.get(column, "")) for column, value in zip(columns, raw)]
+                [
+                    _convert(raw[index], types.get(columns[index], ""))
+                    for index, _ in kept
+                ]
             )
             if len(batch) >= BATCH_ROWS:
                 conn.executemany(sql, batch)
@@ -256,15 +265,20 @@ class SeedStore:
     ) -> dict[str, Any]:
         """把种子装进空表；返回截止日、装载表和行数。
 
-        任何一张待装载表缺文件都整体降级为在线重建，避免“只还原了一半”的数据库。
+        全新库（etfs/etf_daily 均为空）中，建表时自动播种的 app_meta / 分类元数据表
+        会用种子内容整体替换，避免默认下拉选项挡住种子里的分类维护结果；已有业务
+        数据的库仍按表跳过，不覆盖现有编辑。任何待装载表缺文件都整体降级为在线重建。
         """
         info = self.manifest()
         if info is None:
             return {"skipped": "代码库未附带可用的种子快照"}
+        fresh_db = not _has_rows(conn, "etfs") and not _has_rows(conn, "etf_daily")
         missing: list[str] = []
         for table in SEED_TABLES:
             meta = info.get("tables", {}).get(table)
-            if not meta or _has_rows(conn, table):
+            if not meta:
+                continue
+            if _has_rows(conn, table) and not (fresh_db and table in AUTO_SEEDED_TABLES):
                 continue
             name = str(meta.get("file") or "")
             if not name or not _safe_file(self.seed_dir, name).is_file():
@@ -280,8 +294,12 @@ class SeedStore:
                 missing.append(table)
                 continue
             if _has_rows(conn, table):
-                existing.append(table)
-                continue
+                if fresh_db and table in AUTO_SEEDED_TABLES:
+                    with conn:
+                        conn.execute(f'DELETE FROM "{table}"')
+                else:
+                    existing.append(table)
+                    continue
             restored[table] = _load_table(conn, self.seed_dir, table, meta, on_rows)
         if not restored:
             return {

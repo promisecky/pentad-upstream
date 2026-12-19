@@ -82,11 +82,16 @@ class PreviewRankingRow:
 
 @dataclass(frozen=True)
 class PreviewRankingPayload:
-    """进攻或防御排名 payload 的类型化视图。"""
+    """进攻或防御排名 payload 的类型化视图。
+
+    `present` 区分“没提供排名快照”和“提供了快照但排名为空”：
+    前者对应事实层的 missing，后者对应 empty，避免空排名被误判为缺失。
+    """
 
     trade_date: str | None = None
     live: bool = False
     rows: tuple[PreviewRankingRow, ...] = ()
+    present: bool = False
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any] | None) -> PreviewRankingPayload:
@@ -99,6 +104,7 @@ class PreviewRankingPayload:
             trade_date=str(raw_date or "")[:10] or None,
             live=bool(inner.get("live")),
             rows=tuple(PreviewRankingRow.from_payload(row) for row in raw_rows),
+            present=bool(payload),
         )
 
 

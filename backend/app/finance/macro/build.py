@@ -15,6 +15,7 @@ from app.finance.allweather.data.theme_flow import build_theme_share_growth_seri
 from app.finance.allweather.engine.factors.volatility import compute_vol20_series
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.data import store as analytics_repo
+from app.finance.macro import split_facts
 from app.finance.macro.indicator import build_up_ratio_ma10_map
 from app.finance.macro.snapshot import equity_codes as _equity_codes
 
@@ -146,7 +147,15 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
             "DELETE FROM fact_macro_daily WHERE signal_date BETWEEN ? AND ? AND hs300_close IS NULL",
             (start, str(end)[:10]),
         )
-    return {"rows": analytics_repo.replace_macro(conn, rows), "start": start, "end": end}
+    written = analytics_repo.replace_macro(conn, rows)
+    split_result = split_facts.rebuild_split_facts(conn, start=start, end=end)
+    return {
+        "rows": written,
+        "start": start,
+        "end": end,
+        "split_rows": split_result["rows"],
+        "split_events": split_result["events"],
+    }
 
 
 def backfill_up_ratio_ma10(conn: sqlite3.Connection) -> dict[str, Any]:

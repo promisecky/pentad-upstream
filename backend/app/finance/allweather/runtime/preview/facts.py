@@ -62,6 +62,13 @@ def build_preview_input(
         fetch_live=request.market.live,
         live_quotes=request.quotes,
     )
+    split_codes = {holding.code for holding in state.holdings}
+    split_codes.update(row.code for row in attack.ranks)
+    split_codes.update(row.code for row in defense.candidates)
+    split_codes.add(TREASURY_CODE)
+    split_trigger, split_penalized_codes = repository.split_day_flags(
+        request.day, split_codes
+    )
     facts = _build_day_facts(
         repository,
         request.day,
@@ -69,6 +76,8 @@ def build_preview_input(
         attack,
         defense,
         quotes,
+        split_trigger=split_trigger,
+        split_penalized_codes=split_penalized_codes,
     )
     return PreviewInput(
         state=state,
@@ -116,6 +125,9 @@ def _build_day_facts(
     attack: AttackDay,
     defense: DefenseDay,
     quotes: dict[str, Quote],
+    *,
+    split_trigger: bool = False,
+    split_penalized_codes: frozenset[str] = frozenset(),
 ) -> DayFacts:
     """把各来源组装成纯引擎唯一认识的事实对象。"""
     return DayFacts(
@@ -129,6 +141,8 @@ def _build_day_facts(
         qfq_revision=repository.qfq_revision,
         overlay_vol20=repository.overlay_vol20(day),
         theme_risk_multiplier=repository.theme_risk_multiplier(day),
+        split_trigger=split_trigger,
+        split_penalized_codes=split_penalized_codes,
     )
 
 
@@ -139,6 +153,8 @@ def _attack_day(
     rows = payload.rows
     ranking_date = payload.trade_date
     if not rows:
+        if payload.present:
+            return AttackDay(day, "empty", (), ranking_date or day), ranking_date
         return AttackDay(day, "missing"), ranking_date
     ranks = [
         AttackRank(row.code, int(row.attack_rank), row.attack_score)
@@ -146,7 +162,7 @@ def _attack_day(
         if row.attack_rank is not None
     ]
     if not ranks:
-        return AttackDay(day, "empty"), ranking_date
+        return AttackDay(day, "empty", (), ranking_date or day), ranking_date
     ranks.sort(key=lambda row: row.rank)
     return AttackDay(day, "ok", tuple(ranks), ranking_date or day), ranking_date
 
@@ -158,6 +174,8 @@ def _defense_day(
     rows = payload.rows
     ranking_date = payload.trade_date
     if not rows:
+        if payload.present:
+            return DefenseDay(day, "empty", (), ranking_date or day), ranking_date
         return DefenseDay(day, "missing"), ranking_date
     candidates: list[DefenseCandidate] = []
     for row in rows:
@@ -199,13 +217,20 @@ def _macro_for_snapshot(
                 up_ratio_ma10=repository.up_ratio_ma10(day),
                 hs300_close=exact["hs300_close"],
                 hs300_ma250=exact["hs300_ma250"],
-                hs300_below_ma250=bool(exact["hs300_below_ma250"]),
+                hs300_below_ma250=(
+                    None
+                    if exact["hs300_below_ma250"] is None
+                    else bool(exact["hs300_below_ma250"])
+                ),
             ),
             "settled",
         )
 
+    # 只取当日及之前的最近一条，避免回放历史日期时读到未来日期的宏观事实。
     latest = conn.execute(
-        "SELECT * FROM fact_macro_daily ORDER BY signal_date DESC LIMIT 1"
+        "SELECT * FROM fact_macro_daily WHERE signal_date <= ? "
+        "ORDER BY signal_date DESC LIMIT 1",
+        (day,),
     ).fetchone()
     breadth = market.breadth60
     hs300 = market.hs300_price
@@ -245,7 +270,11 @@ def _macro_for_snapshot(
                 up_ratio_ma10=repository.up_ratio_ma10(latest_day),
                 hs300_close=latest["hs300_close"],
                 hs300_ma250=latest["hs300_ma250"],
-                hs300_below_ma250=bool(latest["hs300_below_ma250"]),
+                hs300_below_ma250=(
+                    None
+                    if latest["hs300_below_ma250"] is None
+                    else bool(latest["hs300_below_ma250"])
+                ),
                 carried=True,
             ),
             "settled_carried",
@@ -264,7 +293,8 @@ def _quotes(
     live_quotes: Mapping[str, PreviewQuote] | None = None,
 ) -> dict[str, Quote]:
     codes = {holding.code for holding in state.holdings}
-    codes.update(row.code for row in attack.ranks[:15])
+    # 与正式事实层保持同一代码集合：split_clean 剔除前面排名后可能补到前 15 之外的候选。
+    codes.update(row.code for row in attack.ranks)
     codes.update(row.code for row in defense.candidates if row.selected)
     codes.add(TREASURY_CODE)
     quotes = repository.quotes_for(day, codes)

@@ -63,6 +63,20 @@ CREATE TABLE IF NOT EXISTS etf_adjust_event (
 CREATE INDEX IF NOT EXISTS idx_adjust_event_code_date ON etf_adjust_event (code, ex_date);
 CREATE INDEX IF NOT EXISTS idx_adjust_event_date ON etf_adjust_event (ex_date);
 CREATE INDEX IF NOT EXISTS idx_adjust_event_pending ON etf_adjust_event (applied_at);
+-- 原始数据补丁/复权/折算引起的历史变化日志：供自检与自动派生修复消费。
+CREATE TABLE IF NOT EXISTS etf_data_change (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    code TEXT,
+    change_date TEXT,
+    repair_from TEXT NOT NULL,
+    detail TEXT,
+    detected_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    repaired_at TEXT,
+    repaired_until TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_etf_data_change_status ON etf_data_change (status, repair_from);
 -- 每只 ETF 的 qfq 基准是否可信: 只有 source_full_repair/seed/incremental_full_pull 才允许增量套用事件。
 CREATE TABLE IF NOT EXISTS etf_adjust_state (
     code TEXT PRIMARY KEY,
@@ -119,30 +133,49 @@ CREATE TABLE IF NOT EXISTS ranking_run (
     PRIMARY KEY (strategy, signal_date)
 );
 CREATE INDEX IF NOT EXISTS idx_ranking_run_date ON ranking_run (strategy, signal_date, status);
--- 人工确认的 ETF 分类：code 缺失即视为“待标记”，新同步 ETF 不会自动入池。
+-- 静态 ETF 分类清单：由代码库静态 CSV 同步而来，运行期只读，不含规则或确认状态。
 CREATE TABLE IF NOT EXISTS etf_category (
     code TEXT PRIMARY KEY,
     category TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'manual',
-    note TEXT,
-    confirmed_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    industry TEXT,
+    board TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_etf_category_category ON etf_category (category);
--- 分类建议规则（数据库管理，按 priority/id 顺序首个命中生效）。
-CREATE TABLE IF NOT EXISTS etf_category_rule (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    priority INTEGER NOT NULL DEFAULT 100,
-    field TEXT NOT NULL DEFAULT 'name',
-    match_type TEXT NOT NULL DEFAULT 'contains',
-    pattern TEXT NOT NULL,
-    category TEXT NOT NULL,
-    enabled INTEGER NOT NULL DEFAULT 1,
-    note TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+-- 静态行业暴露：一只行业主题 ETF 对多个行业的暴露权重（合计 1）；来自代码库静态 CSV。
+CREATE TABLE IF NOT EXISTS etf_industry_exposure (
+    code TEXT NOT NULL,
+    industry TEXT NOT NULL,
+    weight REAL NOT NULL,
+    PRIMARY KEY (code, industry)
 );
-CREATE INDEX IF NOT EXISTS idx_etf_category_rule_order ON etf_category_rule (enabled, priority, id);
+CREATE INDEX IF NOT EXISTS idx_etf_industry_exposure_industry ON etf_industry_exposure (industry);
+-- 分类元数据：网页可增删改查的分类/行业/板块选项与板块关联行业；首次由代码默认值播种。
+CREATE TABLE IF NOT EXISTS etf_category_option (
+    value TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    allow_industry INTEGER NOT NULL DEFAULT 0,
+    allow_board INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS etf_industry_option (
+    value TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 100
+);
+CREATE TABLE IF NOT EXISTS etf_board_option (
+    value TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 100
+);
+CREATE TABLE IF NOT EXISTS etf_board_industry_link (
+    board TEXT NOT NULL,
+    industry TEXT NOT NULL,
+    PRIMARY KEY (board, industry)
+);
+CREATE INDEX IF NOT EXISTS idx_etf_board_industry_industry ON etf_board_industry_link (industry);
 -- 排名因子明细: 与 ranking_daily 同一天同一次计算落库, 页面展开只读, 不再现算。
 CREATE TABLE IF NOT EXISTS ranking_detail_daily (
     strategy TEXT NOT NULL,
@@ -159,6 +192,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     from app.finance.data import store as macro_store
     from app.finance.marketdata.repositories import categories as category_repo
+    from app.finance.marketdata.repositories import exposures as exposure_repo
+    from app.finance.marketdata.repositories import metadata as metadata_repo
 
     macro_store.ensure_schema(conn)
-    category_repo.bootstrap_if_needed(conn)
+    category_repo.ensure_category_schema(conn)
+    exposure_repo.ensure_exposure_schema(conn)
+    metadata_repo.ensure_metadata_schema(conn)

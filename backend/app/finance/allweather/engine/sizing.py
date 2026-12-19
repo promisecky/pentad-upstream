@@ -1,7 +1,7 @@
 """策略层仓位缩放：波动率暴露路径、主题风险乘数与有效进攻暴露。
 
 这一层只承载策略参数与映射，不负责原始因子计算（原始因子见 factors/）；
-默认参数保持 allweather-v6 冻结口径。
+默认参数保持 allweather-v7 冻结口径。
 """
 
 from __future__ import annotations

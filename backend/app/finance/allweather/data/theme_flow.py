@@ -1,15 +1,16 @@
 """读取 L1 ETF 份额/行情并生成行业主题份额过热的原始事实序列。
 
-只读 `etf_category`（已确认行业主题池）、`etf_shares`、`etf_daily` 三张基础表；
-份额按系统既有时点口径用到 T-1 日（与排名 shares_through=T-1 一致），严格因果。
-未在 `etf_category` 确认的 ETF 不纳入池。
+只读 `etf_category`（静态行业主题池）、`etf_shares`、`etf_share_scale`、`etf_daily`；
+份额按系统既有时点口径用到 T-1 日（与排名 shares_through=T-1 一致），严格因果；
+计算前先按已甄别的 split 折算事件把历史份额归一到最新口径，避免拆分/合并被误判为份额暴增。
+不在静态 `etf_category` 行业主题清单中的 ETF 不纳入池。
 
 `build_theme_share_growth_series` 返回纯粹的原始事实 G_T（20 日规模加权总份额增长率）；
 分位、阈值映射与平滑属于策略层，位于 `engine/sizing.py`。
 `build_theme_risk_multipliers` 保留给旧库/盘中兜底使用。
 
-盘中预览会高频构造 FactsRepository，因此结果按数据库文件 + 数据水位 + 分类 revision
-做进程级 TTL 缓存（`:memory:` 库不缓存），并在读取时按交易日范围分批查询避免全表扫描。
+盘中预览会高频构造 FactsRepository，因此结果按数据库文件 + 数据水位 + 复权/份额折算/分类
+revision + 历史变化日志水位做进程级 TTL 缓存（`:memory:` 库不缓存），并在读取时按交易日范围分批查询避免全表扫描。
 """
 
 from __future__ import annotations
@@ -65,6 +66,29 @@ def _cache_key(conn: sqlite3.Connection, dates: Sequence[str]) -> tuple[object, 
         daily_row = conn.execute(
             "SELECT rowid, date FROM etf_daily ORDER BY rowid DESC LIMIT 1"
         ).fetchone()
+        try:
+            scale_row = conn.execute(
+                "SELECT COUNT(*), COALESCE(MAX(detected_at), ''), COALESCE(MAX(date), '') "
+                "FROM etf_share_scale"
+            ).fetchone()
+            scale_key = None if scale_row is None else tuple(scale_row)
+        except sqlite3.Error:
+            scale_key = None
+        try:
+            meta_rows = conn.execute(
+                "SELECT key, value FROM app_meta WHERE key IN "
+                "('qfq_revision', 'share_scale_revision', 'etf_category_revision') ORDER BY key"
+            ).fetchall()
+            meta_key = tuple((str(row[0]), str(row[1] or "")) for row in meta_rows)
+        except sqlite3.Error:
+            meta_key = None
+        try:
+            change_row = conn.execute(
+                "SELECT COALESCE(MAX(id), 0) FROM etf_data_change"
+            ).fetchone()
+            change_key = None if change_row is None else int(change_row[0] or 0)
+        except sqlite3.Error:
+            change_key = None
     except sqlite3.Error:
         return None
     return (
@@ -75,6 +99,9 @@ def _cache_key(conn: sqlite3.Connection, dates: Sequence[str]) -> tuple[object, 
         None if etfs_row is None else (etfs_row[0], etfs_row[1]),
         None if shares_row is None else (shares_row[0], str(shares_row[1])[:10]),
         None if daily_row is None else (daily_row[0], str(daily_row[1])[:10]),
+        scale_key,
+        meta_key,
+        change_key,
         category_revision(conn),
     )
 
@@ -125,35 +152,62 @@ def _compute_growth_series(
     shares = shares_flat.reshape((day_count, code_count))
     prices = prices_flat.reshape((day_count, code_count))
 
+    # 份额拆分/合并是口径变化，不是申购赎回：按已甄别的 split 事件把历史份额折算到最新口径，
+    # 只用于算增长率；权重仍用原始份额 × 原始价格（真实规模），避免归一后的份额再配原始价错乘。
+    shares_normalized = shares.copy()
+    try:
+        split_rows = conn.execute(
+            "SELECT code, date, ratio FROM etf_share_scale WHERE method='split'"
+        ).fetchall()
+    except sqlite3.Error:
+        split_rows = []
+    for code, event_date, ratio in split_rows:
+        column = code_index.get(str(code))
+        if column is None or ratio is None or float(ratio) <= 0:
+            continue
+        cut = int(np.searchsorted(dates, str(event_date)[:10], side="left"))
+        if cut > 0:
+            shares_normalized[: min(cut, day_count), column] *= float(ratio)
+
     span = THEME_LOOKBACK_DAYS
     lag = 1
     warmup = span + lag
-    raw_signal: list[float | None] = [None] * day_count
+    raw_signal = np.full(day_count, np.nan, dtype=np.float64)
     if day_count > warmup:
-        current_shares = np.vstack((np.full((lag, code_count), np.nan), shares[: day_count - lag]))
-        base_shares = np.vstack((np.full((warmup, code_count), np.nan), shares[: day_count - warmup]))
-        base_prices = np.vstack((np.full((warmup, code_count), np.nan), prices[: day_count - warmup]))
-        for index in range(warmup, day_count):
-            shares_now = current_shares[index]
-            shares_base = base_shares[index]
-            price_base = base_prices[index]
+        # 逐日语义不变（T 日使用 T-1 与 T-21 的份额、T-21 价格），按行分块做矩阵运算，
+        # 避免 Python 每天一次布尔索引；分块控制峰值内存。
+        row_count = day_count - warmup
+        chunk_rows = 256
+        for chunk_start in range(0, row_count, chunk_rows):
+            chunk_end = min(row_count, chunk_start + chunk_rows)
+            index = np.arange(warmup + chunk_start, warmup + chunk_end)
+            shares_now = shares[index - lag]
+            shares_base = shares[index - warmup]
+            norm_now = shares_normalized[index - lag]
+            norm_base = shares_normalized[index - warmup]
+            price_base = prices[index - warmup]
             valid = (
                 np.isfinite(shares_now)
                 & np.isfinite(shares_base)
+                & np.isfinite(norm_now)
+                & np.isfinite(norm_base)
                 & np.isfinite(price_base)
                 & (shares_now > 0.0)
                 & (shares_base > 0.0)
+                & (norm_now > 0.0)
+                & (norm_base > 0.0)
                 & (price_base > 0.0)
             )
-            if int(valid.sum()) < THEME_MIN_CONSTITUENTS:
-                continue
-            weights = shares_base[valid] * price_base[valid]
-            growth = shares_now[valid] / shares_base[valid] - 1.0
-            denominator = float(weights.sum())
-            if denominator > 0.0:
-                raw_signal[index] = float((weights * growth).sum() / denominator)
+            counts = valid.sum(axis=1)
+            safe_base = np.where(valid, norm_base, 1.0)
+            weights = np.where(valid, shares_base * price_base, 0.0)
+            growth = np.where(valid, norm_now / safe_base - 1.0, 0.0)
+            numerators = (weights * growth).sum(axis=1)
+            denominators = weights.sum(axis=1)
+            good = (counts >= THEME_MIN_CONSTITUENTS) & (denominators > 0.0)
+            raw_signal[index] = np.where(good, numerators / np.where(good, denominators, 1.0), np.nan)
     return {
-        day: (None if value is None else float(value))
+        day: (None if not np.isfinite(value) else float(value))
         for day, value in zip(dates, raw_signal)
     }
 

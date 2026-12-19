@@ -25,6 +25,12 @@ export interface MacroHistoryPoint {
   hs300_vol20?: number | null;
   /** 行业/主题 ETF 20日规模加权份额增长率（原始事实）。 */
   theme_share_growth20?: number | null;
+  /** 客观拆分事实：当日拆分事件数/ETF 数、滚动20日拆分ETF数。 */
+  split_event_count?: number | null;
+  split_etf_count?: number | null;
+  split_event_count_20d?: number | null;
+  split_etf_count_20d?: number | null;
+  split_ratio_max_20d?: number | null;
   /** 后端唯一判定的四象限状态；旧 payload 可能没有。 */
   regime?: MacroRegime | null;
   /** 盘中临时日线：仅用于把今日最新值画进历史图，不是收盘事实。 */
@@ -165,8 +171,21 @@ export interface MacroDailyRow {
   hs300_vol20: number | null;
   /** 行业/主题 ETF 20日规模加权总份额增长率（原始事实；策略层再算过热分位与乘数）。 */
   theme_share_growth20: number | null;
+  /** 客观拆分事实（fact_macro_split_daily）：当日拆分与滚动20日拆分。 */
+  split_event_count?: number | null;
+  split_etf_count?: number | null;
+  split_event_count_20d?: number | null;
+  split_etf_count_20d?: number | null;
+  split_ratio_max_20d?: number | null;
+  split_events?: MacroSplitEvent[];
   generated_at: string | null;
   regime: MacroRegime | null;
+}
+
+export interface MacroSplitEvent {
+  code: string;
+  name: string | null;
+  ratio: number;
 }
 
 export interface MacroDailyCoverage {

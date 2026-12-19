@@ -21,12 +21,16 @@ def macro_history(
         clauses.append("signal_date <= ?")
         params.append(end)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    daily_where = where.replace("signal_date", "m.signal_date")
     macro_rows = conn.execute(
-        "SELECT signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
-        "breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat, "
-        "ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, "
-        "up_ratio_ma10, hs300_vol20, theme_share_growth20 "
-        f"FROM fact_macro_daily {where} ORDER BY signal_date",
+        "SELECT m.signal_date, m.hs300_close, m.hs300_ma250, m.hs300_below_ma250, m.breadth60, "
+        "m.breadth_threshold, m.risk_condition, m.ret1_valid, m.ret1_up, m.ret1_down, m.ret1_flat, "
+        "m.ret1_up_ratio, m.ret1_down_ratio, m.ret1_flat_ratio, m.median_ret1, "
+        "m.up_ratio_ma10, m.hs300_vol20, m.theme_share_growth20, "
+        "s.split_event_count, s.split_etf_count, s.split_event_count_20d, s.split_etf_count_20d, "
+        "s.split_ratio_max_20d "
+        "FROM fact_macro_daily m LEFT JOIN fact_macro_split_daily s "
+        f"ON s.trade_date = m.signal_date {daily_where} ORDER BY m.signal_date",
         params,
     ).fetchall()
     ohlc = {
@@ -71,6 +75,23 @@ def macro_history(
                     row["theme_share_growth20"]
                     if "theme_share_growth20" in row.keys()
                     else None
+                ),
+                "split_event_count": (
+                    row["split_event_count"] if "split_event_count" in row.keys() else None
+                ),
+                "split_etf_count": (
+                    row["split_etf_count"] if "split_etf_count" in row.keys() else None
+                ),
+                "split_event_count_20d": (
+                    row["split_event_count_20d"]
+                    if "split_event_count_20d" in row.keys()
+                    else None
+                ),
+                "split_etf_count_20d": (
+                    row["split_etf_count_20d"] if "split_etf_count_20d" in row.keys() else None
+                ),
+                "split_ratio_max_20d": (
+                    row["split_ratio_max_20d"] if "split_ratio_max_20d" in row.keys() else None
                 ),
             }
         )

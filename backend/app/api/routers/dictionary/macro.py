@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -16,9 +17,11 @@ from fastapi import APIRouter, HTTPException
 
 from app.core.config import DB_PATH
 from app.core.db import get_conn
+from app.finance.data import store as macro_store
 from app.finance.macro import regime as macro_regime
 from app.finance.macro import snapshot as macro_snapshot
 from app.finance.macro.history import macro_history
+from app.finance.macro.split_facts import SPLIT_FACT_WINDOW_DAYS
 
 router = APIRouter(prefix="/api/macro", tags=["macro"])
 
@@ -99,12 +102,18 @@ def macro_daily(
         params.append(end_day)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     total = int(conn.execute(f"SELECT COUNT(*) FROM fact_macro_daily {where}", params).fetchone()[0])
+    daily_where = where.replace("signal_date", "m.signal_date")
     rows = conn.execute(
-        "SELECT signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60, "
-        "breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat, "
-        "ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1, "
-        "up_ratio_ma10, hs300_vol20, theme_share_growth20, generated_at "
-        f"FROM fact_macro_daily {where} ORDER BY signal_date DESC LIMIT ? OFFSET ?",
+        "SELECT m.signal_date, m.hs300_close, m.hs300_ma250, m.hs300_below_ma250, m.breadth60, "
+        "m.breadth_threshold, m.risk_condition, m.ret1_valid, m.ret1_up, m.ret1_down, m.ret1_flat, "
+        "m.ret1_up_ratio, m.ret1_down_ratio, m.ret1_flat_ratio, m.median_ret1, "
+        "m.up_ratio_ma10, m.hs300_vol20, m.theme_share_growth20, m.generated_at, "
+        "s.split_event_count, s.split_etf_count, s.split_ratio_max, "
+        "s.split_event_count_20d, s.split_etf_count_20d, s.split_ratio_sum_20d, "
+        "s.split_ratio_max_20d "
+        "FROM fact_macro_daily m LEFT JOIN fact_macro_split_daily s "
+        f"ON s.trade_date = m.signal_date {daily_where} "
+        "ORDER BY m.signal_date DESC LIMIT ? OFFSET ?",
         [*params, page_size, (page - 1) * page_size],
     ).fetchall()
     coverage = conn.execute(
@@ -113,12 +122,33 @@ def macro_daily(
     latest_daily = conn.execute("SELECT MAX(date) FROM etf_daily").fetchone()[0]
     last = str(coverage[2])[:10] if coverage[2] else None
     latest = str(latest_daily)[:10] if latest_daily else None
+    page_dates = [str(row["signal_date"])[:10] for row in rows]
+    events_by_date: dict[str, list[dict[str, Any]]] = {}
+    if page_dates:
+        placeholders = ",".join("?" for _ in page_dates)
+        try:
+            event_rows = conn.execute(
+                "SELECT trade_date, code, name, ratio FROM fact_macro_split_event "
+                f"WHERE trade_date IN ({placeholders}) ORDER BY trade_date, code",
+                page_dates,
+            ).fetchall()
+        except sqlite3.Error:
+            event_rows = []
+        for event in event_rows:
+            events_by_date.setdefault(str(event["trade_date"])[:10], []).append(
+                {
+                    "code": str(event["code"]),
+                    "name": event["name"],
+                    "ratio": event["ratio"],
+                }
+            )
     data_rows = []
     for row in rows:
         item = dict(row)
         item["regime"] = macro_regime.macro_regime(
             item["hs300_below_ma250"], item["breadth60"], item["breadth_threshold"]
         )
+        item["split_events"] = events_by_date.get(str(item["signal_date"])[:10], [])
         data_rows.append(item)
     return {
         "page": page,
@@ -146,6 +176,43 @@ def macro_history_series(
     start_day, end_day = _day(start), _day(end)
     rows = macro_history(conn, start=start_day, end=end_day)
     return {"rows": rows}
+
+
+@router.get("/splits")
+def macro_splits(
+    start: Optional[str] = None,  # noqa: UP045
+    end: Optional[str] = None,  # noqa: UP045
+    page: int = 1,
+    page_size: int = 50,
+) -> dict[str, Any]:
+    """客观 ETF 份额拆分事实只读接口：日度汇总 + 当日事件明细（事实层，不含策略惩罚）。"""
+    conn = get_conn()
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    start_day, end_day = _day(start), _day(end)
+    rows = macro_store.list_macro_split_facts(conn, start=start_day, end=end_day)
+    total = len(rows)
+    start_idx = (page - 1) * page_size
+    page_rows = rows[start_idx : start_idx + page_size]
+    dates = [str(row["trade_date"])[:10] for row in page_rows]
+    events_by_date: dict[str, list[dict[str, Any]]] = {}
+    if dates:
+        events = macro_store.list_macro_split_events(conn, start=min(dates), end=max(dates))
+        for event in events:
+            day = str(event["trade_date"])[:10]
+            if day in dates:
+                events_by_date.setdefault(day, []).append(
+                    {"code": event["code"], "name": event["name"], "ratio": event["ratio"]}
+                )
+    for row in page_rows:
+        row["split_events"] = events_by_date.get(str(row["trade_date"])[:10], [])
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "window_days": SPLIT_FACT_WINDOW_DAYS,
+        "rows": page_rows,
+    }
 
 
 @router.get("/overview")

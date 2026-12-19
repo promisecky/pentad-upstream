@@ -22,8 +22,11 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type {
   DefenseCandidate,
   RankingFactorDetail,
+  RankingMarketSplitFact,
   RankingRow,
   RankingRunRow,
+  RankingSplitHit,
+  RankingSplitRiskDay,
   RankingStrategy,
 } from '@/api/types';
 import { fmtNum, fmtPct } from '@/shared/format';
@@ -72,6 +75,129 @@ function runStatusTag(row: RankingRunRow) {
       <Tag color="red">失败</Tag>
     );
   return row.error ? <Tooltip title={row.error}>{tag}</Tooltip> : tag;
+}
+
+function splitHitSummary(hit: RankingSplitHit): string {
+  if (hit.kind === 'board') {
+    const industries = hit.hit_industry_labels?.length
+      ? hit.hit_industry_labels.join('、')
+      : '—';
+    return `小宽基联动·${hit.label}（关联 ${industries}）`;
+  }
+  const exposure =
+    hit.exposure != null ? `，暴露 ${Math.round(hit.exposure * 100)}%` : '';
+  return `行业·${hit.label}${exposure}`;
+}
+
+function splitHitWindow(hit: RankingSplitHit): string {
+  const dates = hit.event_dates.length ? hit.event_dates.join('、') : '—';
+  const range = hit.active_until
+    ? `${hit.active_from ?? '—'} ~ ${hit.active_until}`
+    : '—';
+  const remaining = hit.remaining_days != null ? `，剩余 ${hit.remaining_days} 交易日` : '';
+  return `事件 ${dates}；生效窗口 ${range}${remaining}`;
+}
+
+function SplitRiskDayPanel({
+  data,
+  market,
+}: {
+  data?: RankingSplitRiskDay | null;
+  market?: RankingMarketSplitFact | null;
+}) {
+  if (!data && !market) return null;
+  const hasActive = Boolean(
+    data && (data.active_industries.length > 0 || data.active_boards.length > 0),
+  );
+  const wouldItems = data?.bear_market
+    ? [
+        ...data.would_be_industries.map(
+          (item) =>
+            `行业·${item.label}（事件 ${item.event_dates.join('、') || '—'}；生效窗口 ${
+              item.active_from ?? '—'
+            } ~ ${item.active_until ?? '—'}，剩余 ${item.remaining_days ?? '—'} 交易日；扣 ${item.penalty.toFixed(2)}）`,
+        ),
+        ...data.would_be_boards.map(
+          (item) =>
+            `小宽基·${item.label}（关联 ${
+              item.hit_industry_labels.join('、') || '—'
+            }；事件 ${item.event_dates.join('、') || '—'}；生效窗口 ${
+              item.active_from ?? '—'
+            } ~ ${item.active_until ?? '—'}，剩余 ${item.remaining_days ?? '—'} 交易日；扣 ${item.penalty.toFixed(2)}）`,
+        ),
+      ]
+    : [];
+  return (
+    <div
+      style={{
+        border: '1px solid var(--pentad-border)',
+        borderRadius: 8,
+        padding: '10px 12px',
+        marginBottom: 12,
+      }}
+    >
+      <Space direction="vertical" size={6} style={{ width: '100%' }}>
+        <Space size={8} wrap>
+          <Typography.Text strong style={{ fontSize: 13 }}>
+            当日因子与拆分风险
+          </Typography.Text>
+          {data?.bear_market ? (
+            <Tag color="red" style={{ marginInlineEnd: 0 }}>
+              risk_condition=1 · 熊市清空
+            </Tag>
+          ) : hasActive ? (
+            <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+              拆分降权生效中
+            </Tag>
+          ) : (
+            <Tag style={{ marginInlineEnd: 0 }}>无生效拆分降权</Tag>
+          )}
+          <Typography.Text style={{ fontSize: 12, color: 'var(--pentad-text-secondary)' }}>
+            拆分降权 T+1 起 40 个交易日固定 -0.20；到期或熊市信号日直接失效，次日风险解除且窗口未满会恢复
+          </Typography.Text>
+        </Space>
+        {market ? (
+          <Typography.Text style={{ fontSize: 12 }}>
+            全市场20日拆分 ETF：{market.split_etf_count_20d} 只（事实日 {market.fact_date}，T-1；事件{' '}
+            {market.split_event_count_20d} 次；市场级扣分 {market.penalty.toFixed(2)}，全市场同值不改名次）
+          </Typography.Text>
+        ) : null}
+        {data?.bear_market ? (
+          <Typography.Text style={{ fontSize: 12 }}>
+            {wouldItems.length
+              ? `若忽略熊市过滤，原本生效：${wouldItems.join('；')}；当日按规则清空不扣分`
+              : '当日无原本生效的拆分风险'}
+          </Typography.Text>
+        ) : hasActive && data ? (
+          <Space direction="vertical" size={3}>
+            {data.active_industries.map((item) => (
+              <Typography.Text key={`industry-${item.industry}`} style={{ fontSize: 12 }}>
+                行业·{item.label}：事件 {item.event_dates.join('、')}；生效窗口{' '}
+                {item.active_from ?? '—'} ~ {item.active_until ?? '—'}（剩余{' '}
+                {item.remaining_days ?? '—'} 交易日），扣 {item.penalty.toFixed(2)}
+              </Typography.Text>
+            ))}
+            {data.active_boards.map((item) => (
+              <Typography.Text key={`board-${item.board}`} style={{ fontSize: 12 }}>
+                小宽基·{item.label}：关联 {item.hit_industry_labels.join('、') || '—'}；事件{' '}
+                {item.event_dates.join('、')}；生效窗口 {item.active_from ?? '—'} ~{' '}
+                {item.active_until ?? '—'}（剩余 {item.remaining_days ?? '—'} 交易日），扣{' '}
+                {item.penalty.toFixed(2)}
+              </Typography.Text>
+            ))}
+          </Space>
+        ) : (
+          <Typography.Text style={{ fontSize: 12, color: 'var(--pentad-text-secondary)' }}>
+            当日无行业/小宽基拆分降权（无行业处于 T+1~T+40 窗口）。
+          </Typography.Text>
+        )}
+        <Typography.Text style={{ fontSize: 11, color: 'var(--pentad-text-secondary)' }}>
+          进攻排名使用：6 个截面因子 + 高位高波惩罚 + 行业/小宽基拆分降权 + 全市场20日拆分ETF市场级因子；
+          展开任意 ETF 查看逐项原始值、截面分、权重和贡献。
+        </Typography.Text>
+      </Space>
+    </div>
+  );
 }
 
 interface ViewProps {
@@ -348,6 +474,39 @@ function RankingDetail({ strategy, date, params, update }: ViewProps & { date: s
         <Space direction="vertical" size={6} style={{ width: '100%' }}>
           <Space size={20} wrap style={{ fontSize: 12 }}>
             <span>阶段：{detail?.stage_text ?? '—'}</span>
+            <span>
+              {detail?.board_label
+                ? `宽基板块：${detail.board_label}`
+                : `行业：${detail?.industry_label ?? detail?.industry ?? '—'}`}
+            </span>
+            {detail?.split_risk?.status === 'active' && detail.split_risk.hit ? (
+              <span>
+                拆分降权：-{fmtNum(detail.split_risk.hit.penalty, 2)}（
+                {splitHitSummary(detail.split_risk.hit)}；{splitHitWindow(detail.split_risk.hit)}）
+              </span>
+            ) : detail?.split_risk?.status === 'bear_cleared' &&
+              detail.split_risk.would_be_hit ? (
+              <span>
+                拆分降权：熊市清空（risk_condition=1 不扣分；原本命中{' '}
+                {splitHitSummary(detail.split_risk.would_be_hit)}；{splitHitWindow(detail.split_risk.would_be_hit)}）
+              </span>
+            ) : detail?.split_risk ? (
+              <span>拆分降权：未命中</span>
+            ) : detail?.split_penalty ? (
+              <span>
+                拆分降权：-{fmtNum(detail.split_penalty, 2)}（
+                {detail.split_kind === 'board'
+                  ? '小宽基联动'
+                  : `行业${detail.split_industry_label ? `·${detail.split_industry_label}` : ''}${detail.split_exposure != null ? `（暴露 ${Math.round(detail.split_exposure * 100)}%）` : ''}`}
+                ）
+              </span>
+            ) : null}
+            {detail?.market_split ? (
+              <span>
+                全市场20日拆分：{detail.market_split.split_etf_count_20d} 只（事实日{' '}
+                {detail.market_split.fact_date}，T-1；市场级扣分 {detail.market_split.penalty.toFixed(2)}）
+              </span>
+            ) : null}
             <span>规则：{row.rule_version}</span>
             <span>份额截至：{row.shares_through ?? '—'}（T-1）</span>
             <span>评分池：{factors.data?.scored ?? ctx?.pool_size ?? '—'} 只</span>
@@ -359,7 +518,7 @@ function RankingDetail({ strategy, date, params, update }: ViewProps & { date: s
           )}
           <FactorDetailTable
             factors={coreFactors}
-            formula="策略分 = Σ(截面分 × 权重) + 惩罚项；原始值是因子输入，截面分是当日候选池内的相对位置。"
+            formula="策略分 = Σ(六个截面分 × 权重) - 高位高波惩罚 - 行业/小宽基拆分降权（T+1 起 40 交易日固定 0.20，行业优先不叠加；熊市 risk_condition=1 当日清空；到期后直接失效）- 全市场20日拆分ETF市场级扣分（T-1 事实，min(数量×0.01,0.10)，全市场同值只改总分不改同日名次）；原始值是因子输入，截面分是当日候选池内的相对位置。"
           />
         </Space>
       );
@@ -424,6 +583,53 @@ function RankingDetail({ strategy, date, params, update }: ViewProps & { date: s
         width: 84,
         render: (value: string | null) => statusTag(value, neutral),
       },
+      ...(strategy === 'attack'
+        ? [
+            {
+              title: (
+                <Tooltip title="仅行业/小宽基拆分降权；全市场20日拆分因子见上方当日因子面板。">
+                  <span>拆分</span>
+                </Tooltip>
+              ),
+              key: 'split',
+              width: 96,
+              render: (_: unknown, row: RankingRow) => {
+                const detail = factors.data?.details[row.code] as
+                  | RankingFactorDetail
+                  | undefined;
+                const status = detail?.split_risk;
+                if (!status) return <Typography.Text type="secondary">—</Typography.Text>;
+                if (status.status === 'active' && status.hit) {
+                  const label =
+                    status.hit.kind === 'board'
+                      ? `宽基 -${status.hit.penalty.toFixed(2)}`
+                      : `行业 -${status.hit.penalty.toFixed(2)}`;
+                  return (
+                    <Tooltip
+                      title={`${splitHitSummary(status.hit)}；${splitHitWindow(status.hit)}`}
+                    >
+                      <Tag color="volcano" style={{ marginInlineEnd: 0 }}>
+                        {label}
+                      </Tag>
+                    </Tooltip>
+                  );
+                }
+                if (status.status === 'bear_cleared' && status.would_be_hit) {
+                  return (
+                    <Tooltip
+                      title={`risk_condition=1 熊市清空；原本命中 ${splitHitSummary(status.would_be_hit)}；${splitHitWindow(status.would_be_hit)}；当日不扣分`}
+                    >
+                      <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                        熊市清空
+                      </Tag>
+                    </Tooltip>
+                  );
+                }
+                return <Typography.Text type="secondary">—</Typography.Text>;
+              },
+            },
+          ]
+        : []),
       {
         title: 'T-1 份额日',
         dataIndex: 'shares_through',
@@ -438,7 +644,7 @@ function RankingDetail({ strategy, date, params, update }: ViewProps & { date: s
         render: (value: string | null) => value ?? '—',
       },
     ],
-    [neutral, from],
+    [neutral, from, factors.data, strategy],
   );
 
   return (
@@ -491,6 +697,12 @@ function RankingDetail({ strategy, date, params, update }: ViewProps & { date: s
         {ctx?.generated_at ? ` · 生成 ${ctx.generated_at}` : ''}
         {ctx?.duration_ms != null ? ` · ${ctx.duration_ms} ms` : ''}
       </Typography.Text>
+      {strategy === 'attack' && (
+        <SplitRiskDayPanel
+          data={factors.data?.split_risk_day}
+          market={factors.data?.market_split}
+        />
+      )}
       {ctx?.status === 'empty' ? (
         <Alert
           type="info"
@@ -527,7 +739,7 @@ function RankingDetail({ strategy, date, params, update }: ViewProps & { date: s
         loading={data.isFetching}
         columns={columns}
         dataSource={data.data?.rows ?? []}
-        scroll={{ x: 900 }}
+        scroll={{ x: 1000 }}
         expandable={{
           expandedRowKeys: expandedCode ? [expandedCode] : [],
           onExpand: (isOpen, row) => setExpanded(isOpen ? { code: row.code, key: expandKey } : null),

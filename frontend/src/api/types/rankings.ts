@@ -6,13 +6,15 @@ export type RankingStrategy = 'attack' | 'defense';
 export interface CoreFactor {
   key: string;
   label: string;
-  /** pct=百分比 / num=纯数值 / days=天数 */
-  kind: 'pct' | 'num' | 'days';
+  /** pct=百分比 / num=纯数值 / days=天数 / count=只数 */
+  kind: 'pct' | 'num' | 'days' | 'count';
   value: number | null;
   /** 惩罚行没有截面分位与权重(不是加权项), 命中才出现。 */
   z: number | null;
   weight: number | null;
   contrib: number;
+  /** 可选说明，例如行业拆分降权的触发原因。 */
+  note?: string | null;
 }
 
 export interface DefenseScoreParts {
@@ -161,9 +163,88 @@ export interface RankingRunPage {
 }
 
 
+export interface RankingMarketSplitFact {
+  fact_date: string;
+  window_days: number;
+  split_etf_count_20d: number;
+  split_event_count_20d: number;
+  split_ratio_sum_20d: number;
+  split_ratio_max_20d: number | null;
+  penalty: number;
+}
+
+export interface RankingSplitHit {
+  kind: 'industry' | 'board' | string;
+  label: string;
+  industry?: string | null;
+  industry_label?: string | null;
+  board?: string | null;
+  board_label?: string | null;
+  hit_industries?: string[];
+  hit_industry_labels?: string[];
+  event_dates: string[];
+  active_from?: string | null;
+  active_until?: string | null;
+  remaining_days?: number | null;
+  exposure?: number | null;
+  penalty: number;
+  note?: string | null;
+}
+
+export interface RankingSplitStatus {
+  status: 'active' | 'bear_cleared' | 'none';
+  bear_market: boolean;
+  penalty: number;
+  hit: RankingSplitHit | null;
+  would_be_hit: RankingSplitHit | null;
+}
+
+export interface RankingSplitDayIndustry {
+  industry: string;
+  label: string;
+  event_dates: string[];
+  active_from: string | null;
+  active_until: string | null;
+  remaining_days: number | null;
+  penalty: number;
+}
+
+export interface RankingSplitDayBoard {
+  board: string;
+  label: string;
+  hit_industries: string[];
+  hit_industry_labels: string[];
+  linked_industries: string[];
+  event_dates: string[];
+  active_from: string | null;
+  active_until: string | null;
+  remaining_days: number | null;
+  penalty: number;
+}
+
+export interface RankingSplitRiskDay {
+  day: string | null;
+  bear_market: boolean;
+  active_industries: RankingSplitDayIndustry[];
+  active_boards: RankingSplitDayBoard[];
+  would_be_industries: RankingSplitDayIndustry[];
+  would_be_boards: RankingSplitDayBoard[];
+}
+
 export interface RankingFactorDetail {
   stage_text?: string | null;
   core_factors?: CoreFactor[] | null;
+  split_risk?: RankingSplitStatus | null;
+  market_split?: RankingMarketSplitFact | null;
+  industry?: string | null;
+  industry_label?: string | null;
+  board?: string | null;
+  board_label?: string | null;
+  split_kind?: 'industry' | 'board' | null;
+  split_industry?: string | null;
+  split_industry_label?: string | null;
+  split_exposure?: number | null;
+  split_penalty?: number | null;
 }
 
 /** 某日展开行所需的紧凑因子明细；defense 的 detail 是候选指标对象。 */
@@ -172,4 +253,6 @@ export interface RankingFactors {
   date: string;
   scored?: number | null;
   details: Record<string, RankingFactorDetail | DefenseCandidate>;
+  split_risk_day?: RankingSplitRiskDay | null;
+  market_split?: RankingMarketSplitFact | null;
 }

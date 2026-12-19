@@ -7,6 +7,7 @@ from datetime import datetime
 from app.application.commands.rebuild import RebuildAllData, RebuildRequest
 from app.application.commands.settlement import SettleTradingDay
 from app.composition import ensure_schemas
+from app.core.db import get_conn
 
 
 class _Calendar:
@@ -74,8 +75,8 @@ class _Market:
         self.calls.append(("market.detect_share_conversions",))
         return {"codes": 1}
 
-    def bootstrap_etf_categories(self):
-        self.calls.append(("market.bootstrap_etf_categories",))
+    def sync_static_etf_categories(self):
+        self.calls.append(("market.sync_static_etf_categories",))
         return {"bootstrapped": 0}
 
 
@@ -126,6 +127,22 @@ class _AllWeather:
     def run(self, start: str, end: str | None = None, reset: bool = False):
         self.calls.append(("allweather.run", start, end, reset))
         return {"days": 2}
+
+
+def _clear_derived() -> None:
+    conn = get_conn()
+    with conn:
+        for table in (
+            "fact_macro_daily",
+            "ranking_run",
+            "ranking_daily",
+            "ranking_detail_daily",
+            "allweather_state_daily",
+            "allweather_position_daily",
+            "allweather_pnl_daily",
+            "allweather_trade_ledger",
+        ):
+            conn.execute(f"DELETE FROM {table}")
 
 
 def _services(calls: list[tuple], final_ready: bool = True):
@@ -196,7 +213,7 @@ def test_rebuild_runs_steps_in_dependency_order():
     assert calls == [
         ("calendar.refresh", True),
         ("market.refresh_universe",),
-        ("market.bootstrap_etf_categories",),
+        ("market.sync_static_etf_categories",),
         ("market.backfill_daily_full",),
         ("market.backfill_index",),
         ("market.backfill_shares_range", "2026-12-03"),
@@ -212,6 +229,7 @@ def test_rebuild_runs_steps_in_dependency_order():
 
 def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
     ensure_schemas()
+    _clear_derived()
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls)
     seed = _Seed(calls, "2026-12-01")
@@ -222,7 +240,7 @@ def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
     assert result["seed"]["cutoff"] == "2026-12-01"
     assert calls == [
         ("seed.restore", "2026-12-01"),
-        ("market.bootstrap_etf_categories",),
+        ("market.sync_static_etf_categories",),
         ("macro.backfill_up_ratio_ma10",),
         ("calendar.refresh", True),
         ("market.refresh_universe",),
@@ -231,15 +249,17 @@ def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
         ("market.backfill_shares_range", "2026-12-03"),
         ("market.detect_share_conversions",),
         ("market.audit_adjustments",),
-        ("macro.rebuild", "2026-12-01", "2026-12-03"),
+        ("macro.rebuild", "2015-01-05", "2026-12-03"),
         ("macro.rebuild_breadth", "2026-12-03"),
+        ("rankings.build_day", "2026-12-01"),
         ("rankings.build_day", "2026-12-02"),
-        ("allweather.run", "2026-12-01", "2026-12-03", False),
+        ("allweather.run", "2015-01-05", "2026-12-03", True),
     ]
 
 
-def test_rebuild_with_complete_seed_skips_online_steps():
+def test_rebuild_with_complete_seed_skips_online_steps_and_rebuilds_derived():
     ensure_schemas()
+    _clear_derived()
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls)
     seed = _Seed(calls, "2026-12-03")
@@ -250,14 +270,23 @@ def test_rebuild_with_complete_seed_skips_online_steps():
     assert result["seed"]["cutoff"] == "2026-12-03"
     assert calls == [
         ("seed.restore", "2026-12-03"),
-        ("market.bootstrap_etf_categories",),
+        ("market.sync_static_etf_categories",),
         ("macro.backfill_up_ratio_ma10",),
         ("calendar.refresh", True),
+        ("macro.rebuild", "2015-01-05", "2026-12-03"),
+        ("macro.rebuild_breadth", "2026-12-03"),
+        ("rankings.build_day", "2026-12-01"),
+        ("rankings.build_day", "2026-12-02"),
+        ("allweather.run", "2015-01-05", "2026-12-03", True),
     ]
     assert [step["name"] for step in result["steps"]] == [
         "种子数据",
-        "ETF 分类初始化",
+        "ETF 静态分类",
         "宏观10日均值补齐",
         "交易日历",
         "在线补齐",
+        "宏观事实",
+        "宏观广度（末日）",
+        "每日排名",
+        "全天候重建",
     ]

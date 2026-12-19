@@ -54,10 +54,7 @@
 
 **粒度**：按 ETF 拉多日期（日线）；按日期拉全市场（份额）；按指数拉历史。
 
-**优先走种子**：空库先把 `backend/seed/` 的 gzip CSV 还原成 L1/L2/L4/全天候表，再只补
-种子 `cutoff` 之后的数据。种子已经覆盖请求截止日时，全量重建不联网、不重算历史；种子
-缺失时才退回下面的全量在线链路。种子当前包含 ETF 清单与分类、原始行情、复权、宏观、排名和全天候日度，
-不包含 `today_*` / 盘中采样 / Ops 任务历史。
+**优先走种子**：空库先把 `backend/seed/` 的 gzip CSV 还原成源数据表（ETF 清单、分类下拉元数据/板块关联/行业暴露、行情/份额/复权/份额跳变甄别、交易日历/指数、`app_meta`）；种子不包含宏观事实、拆分事实、每日排名、全天候日度等派生表。种子覆盖请求截止日时跳过联网拉取，由 NumPy 任务按宏观 → 排名 → 全天候全区间重建派生结果；种子未覆盖时先对截止日后做源数据增量再重建。种子缺失时才退回下面的全量在线链路。种子不包含 `today_*` / 盘中采样 / Ops 任务历史 / `etf_data_change`。
 
 ```text
 交易日历
@@ -179,9 +176,18 @@
 
 - 输入：ETF 日线（约 270 个交易日）、份额（严格 T-1）、沪深300 基准、MACD 状态
 - 输出：分数、排名、因子明细
-- **不读宏观**
+- **基础打分不读宏观**；行业拆分风险只读取 `fact_macro_daily.risk_condition` 做熊市过滤
 - 候选池：A 股权益 ETF，规模/流动性达标
-- 评分：6 因子固定权重 + 高位高波惩罚
+- 评分：6 因子固定权重 + 高位高波惩罚 + 拆分风险降权（v12）
+- 行业拆分降权：`etf_share_scale(method='split', ratio>1)` 的拆分公司行业按 `etf_category.industry` 识别；
+  进攻候选按 `etf_industry_exposure` 多行业暴露匹配（主行业仍用于展示/主题池，暴露可在页面/Agent 维护，权重合计 100%，阈值 0.30、取活跃行业最大暴露只扣一次）；
+  仅当拆分前板块前期大涨（60 日涨幅 ≥20%，或 250 日高位附近且 60 日为正）、
+  非单公司 20 日跨行业批量、非熊市拆分时，从 T+1 起 40 个交易日内对命中行业主题候选固定扣 0.20；
+- 宽基联动降权：`etf_category.board`（`star` 科创板宽基 / `chinext` 创业板宽基 / `star_chinext` 双创宽基）
+  按 `etf_board_industry_link`（首次由 `BOARD_LINKED_INDUSTRIES` 播种、管理页可维护）关联行业；仅 `category='broad'` 且带 `board` 的小宽基（科创/创业/双创）在任一关联行业处于拆分风险窗口时固定扣 0.20；
+  行业主题/风格/其他 ETF 的 `board` 只作板块归属展示与筛选，不参与扣分；大宽基（沪深300/中证500/中证1000/A500 等）不联动；
+  行业优先，行业与宽基不叠加；
+  不改行业内部排序、不改原始数据、不改 `theme_share_growth20`，防御排名不生效
 
 #### `compute_defense_ranking(day, mode)`
 
@@ -427,3 +433,74 @@ api/           只读查询
 > **落库分三种：重建覆盖、每日追加、盘中快照。**  
 > **拼接 = 上一日状态 + 今日事实 → upsert 今天，不动历史。**  
 > **定时只有两类独立任务（日历/份额）+ 两条流图（盘中 snapshot / 盘后 official）；重建是手动冷启动。**
+
+---
+
+## 13. ETF 原始数据变化与派生数据自动修复
+
+### 13.1 三类原始变化
+
+- **复权事件（price_adjust / price_full_repair）**：现金分红、拆分/合并、混合事件；
+  原始 `raw_close` 不变，改写的是除权日前的 qfq 价格；复权修订号 `qfq_revision` 递增。
+- **份额事件（share_scale / share_data）**：份额折算/拆分、真实申赎甄别、历史份额修订；
+  `etf_share_scale` 记录 `split` / `flow`，份额修订号 `share_scale_revision` 递增。
+- **分类/行业/宽基板块变化（category）**：代码库静态 CSV 只作为缺失数据的默认种子；网页分类清单/管理页
+  与 Agent 应用通过 `classification_admin` 写入 `etf_category`、`etf_industry_exposure` 与四张元数据表。
+  单只 ETF 关联/暴露变化、关联移除、板块关联行业变化会递增 `etf_category_revision` 并写
+  `etf_data_change(source='category', repair_from='2015-01-01')`；仅修改下拉选项显示名称/说明/排序不递增版本。
+  `sync_static_categories` 只为尚无分类/暴露的 ETF 补默认值，不覆盖已有编辑。行业仅对 `industry_theme` 有效，
+  宽基板块作为板块归属覆盖 `broad/industry_theme/style/other`（`bond/cross_border` 不填），只有 `broad` 触发联动扣分。
+
+每次可能改变历史口径的写入都会在 `etf_data_change` 记录一条待修复变化，至少包含
+`source`、`code`、`change_date`（经济变化日）、`repair_from`（最早受影响派生日期）、
+`detected_at` 与 `status`。`etf_data_change` 不写入预热种子，属于运行时审计日志。
+
+### 13.2 patch 时自动检查与修复
+
+- 盘后确认（18:30 / 22:30）：抓终值日线 → 指数 → 复权审计 → 检查待修复变化 → 若无待修复再跑当日宏观/排名/全天候。
+- 夜间份额（00:10）：补份额 → 只扫描新发生日的份额跳变并甄别 `split` / `flow` → 若发现历史变化或自检发现口径问题则重算。
+- 手工 patch/份额回补完成后同样走 `RepairDerivedData.refresh_pending`；静态分类清单同步在重建流程中执行，
+  发现变化时记录待修复变化，由下一次盘后结算/夜间份额任务消费，避免盘中在请求线程里重算全历史。
+- 修复顺序固定：宏观事实 →（必要时宏观广度）→ 受影响区间的每日排名 → 全天候连续重放（reset 区间）；
+  三个计算步骤分别由第 14 节的独立 NumPy 任务执行，完成后刷新水位并写入 `derived_*` 版本标记。
+- 若已有派生数据晚于修复终点，修复终点自动延伸到最新派生日期，绝不允许截断历史。
+
+### 13.3 口径与不变量
+
+- 收益、因子、排名、波动率统一使用同一 `qfq_revision` 的 `etf_daily.close`；真实价格、成交额、AUM 使用 `raw_close`。
+- 份额类计算（排名资金因子、主题 20 日份额增长）先按 `etf_share_scale(method='split')` 把历史份额归一到最新口径；
+  `flow` 是真实申赎，不参与折算；权重用原始份额 × 原始价格。
+- 全天候只从受影响区间起点连续重放，区间之前必须存在连续 checkpoint；不允许只补中间某几天。
+- 自检：`GET /api/ops/quality` 或 `python scripts/check_etf_data.py` 只读检查原始行情、复权事件、份额跳变、
+  主题份额增长污染、派生版本一致性，并返回建议修复区间；`POST /api/ops/repair` 可消费待修复变化或修复指定区间。
+- 份额拆分客观事实：`fact_macro_split_daily` 记录每日拆分事件数/不同 ETF 数/比例聚合及滚动20交易日口径
+  （`split_etf_count_20d` 等）；`fact_macro_split_event` 记录逐事件明细。只读 `etf_share_scale(method='split', ratio>1)`，
+  不含 flow、分类或策略判断；随宏观重建/修复写入，排名层按 T-1 可用读取最近一行，不重复回读原始 ETF 份额事件。
+
+---
+
+## 14. NumPy 独立计算任务
+
+历史修复/区间重建不走逐日 SQL 循环，而是三个可单独调用的本地 NumPy 任务（不联网）：
+
+| 任务 | 入口 | 输出 | 说明 |
+|---|---|---|---|
+| 宏观事实 | `finance/macro/numpy_task.py::run_macro_numpy` | `fact_macro_daily` + `fact_macro_split_daily` / `fact_macro_split_event` | 一次装配 close/指数矩阵，向量化滚动均值、广度、涨跌统计、10 日均值；主题份额增长复用拆分归一后的 `theme_flow`；拆分事实由 `etf_share_scale(method='split', ratio>1)` 聚合日度与滚动20交易日口径（客观事实，不含策略判断） |
+| 每日排名 | `finance/rankings/numpy_tasks/run_rankings_numpy` | `ranking_run / ranking_daily / ranking_detail_daily` | 进攻 6 因子矩阵化 + 停牌/缺口标的精确窗口回退 + 拆分风险（行业暴露≥30% 扣 0.20 / 小宽基联动 0.20）预加载/固定扣分 + 读取 `fact_macro_split_daily` T-1 最近行的全市场20日拆分ETF市场级因子（`core8-t1-v13`，全市场同值扣 `min(数量×0.01,0.10)`，不改同日相对名次）；防御面板 + 逐日向量化 z 分/相关性选择；批量事务写三张表 |
+| 全天候日度 | `finance/allweather/numpy_tasks/run_allweather_numpy` | 四张 `allweather_*` 表 | `BatchFactsRepository` 一次预加载宏观/排名/防御明细/行情，按日调用同一个纯引擎 `step_day`，`save_results` 单事务批量落库 |
+
+```bash
+cd backend
+.venv/bin/python scripts/run_numpy_tasks.py --task macro --start 2020-04-20 --end 2026-12-18
+.venv/bin/python scripts/run_numpy_tasks.py --task rankings --start 2020-04-20 --end 2026-12-18
+.venv/bin/python scripts/run_numpy_tasks.py --task allweather --start 2020-04-20 --end 2026-12-18 --reset
+```
+
+- `MacroService.rebuild`、`RankingService.build_range`、`pipeline.run_allweather` 已委托到三个任务；
+  `RepairDerivedData` 按“宏观事实 → 宏观广度 → 每日排名 NumPy 任务 → 全天候重建”顺序调用。
+- 单日盘后/盘中仍复用原有单日入口（`build_day`、`run_day_if_stale`、快照），输出字段与批量任务一致。
+- 进攻排名明细 `ranking_detail_daily` 同时保存 `split_risk_day`（当日生效/熊市清空行业与宽基、事件日期、生效窗口、剩余交易日）
+  和逐候选 `split_risk`（active / bear_cleared / none、hit 与 would_be_hit、窗口和剩余天数）以及 `market_split` 事实；
+  数据字典·每日排名页面据此展示当日因子面板、每行「拆分」状态列与展开明细，不改变评分。
+- 等价性由 `tests/test_numpy_tasks.py`、`tests/test_split_risk.py` 与真实库场景脚本覆盖：宏观与旧 pandas 实现逐字段一致，
+  排名分数/名次/状态/防御明细逐行一致（进攻明细仅浮点末位存在 1e-16 级差异）；行业拆分降权的单日与 NumPy 路径逐行一致。

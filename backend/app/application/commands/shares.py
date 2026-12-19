@@ -19,9 +19,10 @@ def _latest_share_date(day: str) -> str | None:
 
 
 class BackfillShares:
-    def __init__(self, calendar: CalendarAPI, market: MarketDataAPI) -> None:
+    def __init__(self, calendar: CalendarAPI, market: MarketDataAPI, repair: Any = None) -> None:
         self.calendar = calendar
         self.market = market
+        self.repair = repair
 
     def run_for_previous(self, now: datetime | None = None, report: Report = None) -> dict[str, Any]:
         """夜间任务：补上一个交易日的份额（周五份额在周六 00:10 拉）。"""
@@ -38,13 +39,25 @@ class BackfillShares:
         latest = _latest_share_date(day)
         if latest != day:
             raise RuntimeError(f"份额尚未发布: {day} (latest={latest})")
+        conversions = self.market.detect_share_conversions(since=day)
+        repaired = (
+            self.repair.refresh_pending(end=day, report=report, check_quality=True)
+            if self.repair is not None
+            else None
+        )
         set_watermark(get_conn(), "shares", latest)
-        return {**result, "latest": latest}
+        return {**result, "latest": latest, "conversions": conversions, "repair": repaired}
 
     def run_range(self, start: str, end: str, report: Report = None) -> dict[str, Any]:
         if report:
             report(f"补全份额 {start} ~ {end}")
         result = self.market.ensure_shares(end, recent_days=0)
         latest = _latest_share_date(end)
+        conversions = self.market.detect_share_conversions(since=start)
+        repaired = (
+            self.repair.refresh_pending(end=end, report=report, check_quality=True)
+            if self.repair is not None
+            else None
+        )
         set_watermark(get_conn(), "shares", latest)
-        return {**result, "start": start, "end": end, "latest": latest}
+        return {**result, "start": start, "end": end, "latest": latest, "conversions": conversions, "repair": repaired}

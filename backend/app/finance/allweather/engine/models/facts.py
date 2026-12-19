@@ -85,3 +85,5 @@ class DayFacts:
     qfq_revision: str | None = None  # 行情/排名所依据的前复权版本；写入日度结果供一致性校验
     overlay_vol20: float | None = None  # D 日沪深300 20日年化波动率；用于更新次日暴露路径，缺失按默认 1.0
     theme_risk_multiplier: float = 1.0  # 行业/主题份额过热结构乘数（0~1，策略层产物）；固定节点进攻缩放，缺省 1.0
+    split_trigger: bool = False  # D 是否为有效拆分事件的 T+1（仅当日检查一次持仓命中）
+    split_penalized_codes: frozenset[str] = frozenset()  # D 命中行业/小宽基拆分惩罚的代码集合

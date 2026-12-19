@@ -21,6 +21,7 @@
 | `names` | 代码 → 名称 | 展示与交易记录 |
 | `qfq_revision` | 前复权基准版本 | 保证输入口径一致 |
 | `overlay_vol20` | 沪深300 20 日已实现年化波动率 | 由宏观事实回填写入 `fact_macro_daily.hs300_vol20`；全天候读取原始事实后，由策略层按波动率参数计算暴露路径；严格截至当日收盘，旧库字段为空时回退 `index_daily` 重算；供进攻暴露 overlay 使用 |
+| `split_trigger` / `split_penalized_codes` | 拆分 T+1 触发标记与当日命中惩罚代码集合 | 事实层从拆分风险序列计算；仅用于 v7 进攻 `split_clean` 执行规则 |
 
 ### 输出
 
@@ -169,6 +170,7 @@ engine/
 | `attack` | `bear` | - | **立即切防御** | `defense` | `defense_enter` |
 | `attack` | `bull` | 是 | 进攻换仓 | `attack` | `attack_rotate` |
 | `attack` | `bull` | 否 | 持有 | `attack` | `attack_hold` |
+| `attack` | `bull` | 否，且拆分 T+1 命中当前持仓 | **立即 clean 换仓** | `attack` | `split_clean` |
 | `defense` | `bear` | 是 | 防御换仓 | `defense` | `defense_rebalance` |
 | `defense` | `bear` | 否 | 持有 | `defense` | `defense_hold` |
 | `defense` | `bull` | 是 | 切回进攻 | `attack` | `defense_exit` |
@@ -180,6 +182,7 @@ engine/
 1. **牛 → 熊：立即切防御**，不管今天是不是固定节点。
 2. **熊 → 牛：不立即切回进攻**。如果今天不是固定节点，只提示“宏观已转牛，等待调仓日”；持仓仍是防御。
 3. **宏观不变：只有固定节点才换仓**，其余时间持有；临时切换不会改变后续节点。
+4. **拆分 T+1 命中进攻持仓**：有效拆分事件 T+1 当天若仍为进攻持有（非节点、非熊市），且当前持仓命中行业或小宽基拆分惩罚，当日收盘立即执行 `split_clean`；从持仓与候选排名中同时剔除命中惩罚的代码，再按正常 TOP5/前 15 缓冲带补足，仍按当前 `overlay_exposure × theme_risk_multiplier` 缩放；后续固定 5 日节点不变。
 
 ---
 
@@ -189,7 +192,8 @@ engine/
 
 - 输入：已落库的进攻排名（`ranking_daily`，`status=ok`）
 - 规则：持有排名前 5；已持有且排名在前 15 的继续保留；空位按排名补足
-- 权重：等权 × 固定节点时的 overlay 暴露路径信号；未被缩放的部分留作现金
+- 权重：等权 × 固定节点（以及 `split_clean` 触发日）时的 overlay 暴露路径信号；未被缩放的部分留作现金
+- `split_clean` 日：先剔除当日命中拆分惩罚的已持仓与候选代码，再按同一 TOP5/前15缓冲带规则补足目标
 - 阻断条件：
   - 排名缺失/为空/失败
   - 排名不连续（rank 有缺口）
@@ -283,7 +287,7 @@ next_path_exposure[D] = round(prev_path_exposure
 
 #### 信号定义（严格因果）
 
-- 行业/主题 ETF 池：以数据库 `etf_category` 中已确认的 `industry_theme` 分类为准（v6 起不再使用代码关键词列表）；
+- 行业/主题 ETF 池：以静态分类清单同步到 `etf_category` 的 `industry_theme` 分类为准（v6 起不再使用代码关键词列表）；
 - T 日收盘（份额按系统既有口径滞后 1 个交易日）：
   - `cur = T-1` 日、`base = T-21` 日；
   - 对两端均有正份额、base 日有正价格的成分 ETF：

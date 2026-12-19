@@ -76,7 +76,7 @@ class CaptureIntradaySnapshot:
         snapshot_at = quote_as_of or moment.strftime("%Y-%m-%d %H:%M:%S")
         ranking_updated = False
         if live_quotes:
-            attack, defense = build_intraday_rankings(conn, day, live_quotes)
+            attack, defense = build_intraday_rankings(conn, day, live_quotes, macro=macro)
             save_snapshot(conn, "ranking_attack", day, snapshot_at, attack)
             save_snapshot(conn, "ranking_defense", day, snapshot_at, defense)
             ranking_updated = True

@@ -87,6 +87,8 @@ def test_rebuild_macro_computes_and_stores_factor_fields(monkeypatch) -> None:
     )
     result = macro_build.rebuild_macro(conn, start=days[0], end=days[-1])
     assert result["rows"] > 0
+    assert result["split_rows"] == len(days)
+    assert conn.execute("SELECT COUNT(*) FROM fact_macro_split_daily").fetchone()[0] == len(days)
 
     expected_dates, expected_vols = compute_vol20_series(closes)
     expected_vol = dict(zip(expected_dates, expected_vols))

@@ -33,6 +33,30 @@ const columns: ColumnsType<MacroDailyRow> = [
     },
   },
   {
+    title: (
+      <Tooltip title="当日发生份额拆分（method='split' 且 ratio>1）的 ETF 数；不含申赎 flow 与份额合并。">
+        <span>当日拆分ETF</span>
+      </Tooltip>
+    ),
+    dataIndex: 'split_etf_count',
+    width: 108,
+    align: 'right',
+    render: (value: number | null | undefined) =>
+      value == null ? '—' : `${value} 只`,
+  },
+  {
+    title: (
+      <Tooltip title="截至当日、过去20个交易日内发生份额拆分的不同ETF数；客观事实，不含策略惩罚。">
+        <span>20日拆分ETF</span>
+      </Tooltip>
+    ),
+    dataIndex: 'split_etf_count_20d',
+    width: 112,
+    align: 'right',
+    render: (value: number | null | undefined) =>
+      value == null ? '—' : `${value} 只`,
+  },
+  {
     title: '沪深300',
     dataIndex: 'hs300_close',
     width: 100,
@@ -189,6 +213,7 @@ export default function MacroData() {
           只读 fact_macro_daily：breadth60 仅统计当日有真实 K 线的权益 ETF；风险条件 = breadth60 &lt; 阈值且沪深300 在 MA250 下方。
           HS300 Vol20 与主题份额增长20日由宏观事实回填写入；策略层再按参数计算暴露路径与过热乘数。
           10日均上涨 = 上涨占比的10日均值（至少5期，且与引擎回测口径一致）。
+          份额拆分事实来自 fact_macro_split_daily：只统计 method='split' 且 ratio&gt;1 的拆分（不含申赎 flow 与份额合并）；20日拆分ETF = 截至当日滚动20个交易日发生拆分的不同ETF家数（客观事实，不含策略惩罚），展开行可看当日拆分事件。
           全天候执行口径：危险象限且 10 日均上涨 ETF 占比 &gt; 35% 才新开防御，已在防御中需 ≤ 30% 或风险条件解除才退出。
         </Typography.Text>
       </Card>
@@ -232,7 +257,29 @@ export default function MacroData() {
           loading={data.isFetching}
           columns={columns}
           dataSource={data.data?.rows ?? []}
-          scroll={{ x: 1560 }}
+          scroll={{ x: 1800 }}
+          expandable={{
+            rowExpandable: (record) => Boolean(record.split_events?.length),
+            expandedRowRender: (record) => (
+              <Space direction="vertical" size={4}>
+                <Typography.Text style={{ fontSize: 12 }}>
+                  当日份额拆分：{record.split_event_count ?? 0} 只 · 滚动20日拆分 ETF：
+                  {record.split_etf_count_20d ?? 0} 只（事件 {record.split_event_count_20d ?? 0} 次
+                  {record.split_ratio_max_20d != null
+                    ? `，最大比例 ${fmtNum(record.split_ratio_max_20d, 2)}×`
+                    : ''}
+                  ）
+                </Typography.Text>
+                <Space size={[6, 6]} wrap>
+                  {(record.split_events ?? []).map((event) => (
+                    <Tag key={event.code}>
+                      {event.code} {event.name ?? ''} · {fmtNum(event.ratio, 2)}×
+                    </Tag>
+                  ))}
+                </Space>
+              </Space>
+            ),
+          }}
           pagination={{
             current: page,
             pageSize,

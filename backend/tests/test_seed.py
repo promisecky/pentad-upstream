@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sqlite3
-import zlib
 
 from app.application.seed import SeedStore, build
 from app.composition import ensure_schemas
@@ -29,28 +28,42 @@ def _source(path) -> sqlite3.Connection:
             "INSERT INTO etf_shares (date, code, shares_yi) "
             "VALUES ('2026-01-05', '510300', 10.0)"
         )
-        conn.executemany(
-            "INSERT INTO fact_macro_daily "
-            "(signal_date, hs300_close, hs300_below_ma250, breadth60, breadth_threshold, risk_condition) "
-            "VALUES (?, 4000, 0, 0.7, 0.3, 0)",
-            [("2026-01-05",), ("2026-01-06",)],
-        )
-        payload = zlib.compress(b'{"rows":[1]}')
-        conn.execute(
-            "INSERT INTO ranking_detail_daily "
-            "(strategy, signal_date, generated_at, qfq_revision, payload) "
-            "VALUES ('attack', '2026-01-05', '2026-01-05 18:30:00', 'q1', ?)",
-            (payload,),
-        )
-        conn.execute(
-            "INSERT INTO allweather_state_daily "
-            "(date, state_before, state, is_due, is_rebalance, reason, nav, rule_version, created_at) "
-            "VALUES ('2026-01-05', 'cash', 'attack', 1, 1, 'initial_buy', 1.0, 'allweather-v1', "
-            "'2026-01-05 18:30:00')"
-        )
         conn.execute(
             "INSERT INTO app_meta (key, value, updated_at) VALUES ('qfq_revision', 'q1', "
             "'2026-01-05 18:30:00')"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO etf_category_option "
+            "(value, label, description, sort_order, allow_industry, allow_board) "
+            "VALUES ('broad', '宽基', '', 20, 0, 1)"
+        )
+        conn.execute(
+            "INSERT INTO etf_category (code, category, industry, board) "
+            "VALUES ('510300', 'broad', NULL, NULL)"
+        )
+        conn.execute(
+            "INSERT INTO etf_industry_exposure (code, industry, weight) "
+            "VALUES ('510300', 'finance', 1.0)"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO etf_board_option "
+            "(value, label, description, sort_order) VALUES ('star', '科创板宽基', '', 10)"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO etf_board_industry_link (board, industry) "
+            "VALUES ('star', 'semiconductor')"
+        )
+        conn.execute(
+            "INSERT INTO fact_macro_split_daily "
+            "(trade_date, split_event_count, split_etf_count, split_ratio_sum, split_ratio_max, "
+            " split_event_count_20d, split_etf_count_20d, split_ratio_sum_20d, "
+            " split_ratio_max_20d, generated_at) "
+            "VALUES ('2026-01-05', 1, 1, 2.0, 2.0, 1, 1, 2.0, 2.0, '2026-01-05 18:30:00')"
+        )
+        conn.execute(
+            "INSERT INTO fact_macro_split_event "
+            "(trade_date, code, name, ratio, detected_at) "
+            "VALUES ('2026-01-05', '510300', '沪深300ETF', 2.0, '2026-01-06 00:10:00')"
         )
     return conn
 
@@ -64,7 +77,10 @@ def test_build_and_restore_seed(tmp_path):
     info = build(src_path, seed_dir)
     assert info["cutoff"] == "2026-01-06"
     assert info["tables"]["etf_daily"]["rows"] == 2
-    assert info["tables"]["ranking_detail_daily"]["rows"] == 1
+    assert "fact_macro_daily" not in info["tables"]
+    assert "fact_macro_split_daily" not in info["tables"]
+    assert "ranking_detail_daily" not in info["tables"]
+    assert "allweather_state_daily" not in info["tables"]
 
     target_path = tmp_path / "target.db"
     target = sqlite3.connect(target_path)
@@ -75,14 +91,16 @@ def test_build_and_restore_seed(tmp_path):
     assert result["cutoff"] == "2026-01-06"
     assert result["rows"] > 0
     assert target.execute("SELECT COUNT(*) FROM etf_daily").fetchone()[0] == 2
-    # 01-06 在种子截止日之前，保留；种子导出只按 cutoff 截断。
-    assert [row[0] for row in target.execute(
-        "SELECT signal_date FROM fact_macro_daily ORDER BY signal_date"
-    )] == ["2026-01-05", "2026-01-06"]
-    payload = target.execute(
-        "SELECT payload FROM ranking_detail_daily WHERE signal_date='2026-01-05'"
-    ).fetchone()[0]
-    assert zlib.decompress(payload) == b'{"rows":[1]}'
+    assert target.execute("SELECT COUNT(*) FROM etf_industry_exposure").fetchone()[0] == 1
+    assert target.execute("SELECT COUNT(*) FROM etf_category_option").fetchone()[0] == 6
+    assert target.execute("SELECT COUNT(*) FROM etf_board_industry_link").fetchone()[0] >= 1
+    assert target.execute(
+        "SELECT value FROM app_meta WHERE key='qfq_revision'"
+    ).fetchone()[0] == "q1"
+    # 派生表不进入种子，应在种子恢复后由 NumPy 任务从源数据重建。
+    assert target.execute("SELECT COUNT(*) FROM fact_macro_daily").fetchone()[0] == 0
+    assert target.execute("SELECT COUNT(*) FROM ranking_detail_daily").fetchone()[0] == 0
+    assert target.execute("SELECT COUNT(*) FROM allweather_state_daily").fetchone()[0] == 0
     target.close()
 
 

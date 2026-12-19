@@ -22,28 +22,9 @@ from app.finance.allweather.engine.theme_overlay import (
     map_theme_rank_to_multiplier,
     smooth_theme_multipliers,
 )
-from app.finance.marketdata.categories import classify_etf, default_rules
 
 
-def test_theme_classification_and_mapping() -> None:
-    rules = default_rules()
-
-    def category(fund_type: str | None, name: str) -> str:
-        return classify_etf(fund_type, name, rules)[0]
-
-    assert category("指数型-股票", "半导体ETF华宝") == "industry_theme"
-    assert category("指数型-股票", "创业板人工智能ETF易方达") == "industry_theme"
-    assert category("指数型-股票", "创业板新能源ETF华夏") == "industry_theme"
-    assert category("指数型-股票", "创业板算力ETF华夏") == "industry_theme"
-    assert category("指数型-股票", "红利低波ETF华泰柏瑞") == "style"
-    assert category("指数型-股票", "恒生科技ETF") == "cross_border"
-    assert category("指数型-股票", "A500ETF平安") == "broad"
-    assert category("指数型-股票", "现金流ETF嘉实") == "style"
-    assert category("指数型-股票", "创业板50ETF华安") == "broad"
-    assert category("指数型-股票", "创业板增强ETF") == "broad"
-    assert category("指数型-股票", "科创200ETF") == "broad"
-    assert category("指数型-固收", "国债ETF国泰") == "bond"
-    assert category(None, "未知ETF") == "other"
+def test_theme_multiplier_mapping() -> None:
     assert map_theme_rank_to_multiplier(None) == 1.0
     assert map_theme_rank_to_multiplier(0.80) == 1.0
     assert map_theme_rank_to_multiplier(1.0) == THEME_MULTIPLIER_FLOOR

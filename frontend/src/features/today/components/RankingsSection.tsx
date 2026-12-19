@@ -37,7 +37,7 @@ interface DefenseFactRow extends RankingRowBase {
 }
 
 const ATTACK_FORMULA =
-  '策略分 = Σ(截面分 × 权重) + 惩罚项；截面分是当日候选池内的相对位置，不是收益预测。';
+  '策略分 = Σ(六个截面分 × 权重) - 高位高波惩罚 - 拆分风险惩罚（行业暴露≥30% 命中 / 小宽基联动 0.20，大宽基不参与）；截面分是当日候选池内的相对位置，不是收益预测。';
 const DEFENSE_FORMULA = '防御分 = 五项截面分均值；截面分越高越好，和进攻策略分不是同一口径。';
 /** 旧快照没有 corr_cap 时的展示兜底；防御规则上限当前为 0.80。 */
 const CORR_CAP_FALLBACK = 0.8;

@@ -229,6 +229,8 @@ a {
   font-size: 12px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
+  /* ECharts tooltip 容器默认 nowrap，不覆盖会让长页脚把卡片撑出边界。 */
+  white-space: normal;
 }
 
 .records-tooltip__head {

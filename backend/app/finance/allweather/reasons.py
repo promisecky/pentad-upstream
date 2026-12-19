@@ -11,6 +11,7 @@ REASON_TEXT: dict[str, str] = {
     "initial_buy": "首次建仓",
     "initial_hold": "未到固定调仓节点，保持现金",
     "attack_rotate": "进攻组合定期换仓",
+    "split_clean": "拆分风险命中持仓，立即清理换仓",
     "attack_hold": "未到换仓日，继续持有",
     "defense_enter": "宏观转熊，进入防御",
     "defense_rebalance": "防御组合定期再平衡",

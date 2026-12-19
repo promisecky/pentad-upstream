@@ -46,6 +46,30 @@ CREATE TABLE IF NOT EXISTS fact_macro_breadth (
     PRIMARY KEY (signal_date, code)
 );
 CREATE INDEX IF NOT EXISTS idx_fact_macro_breadth_date ON fact_macro_breadth (signal_date, above);
+-- 客观份额拆分日度事实：仅由 etf_share_scale(method='split', ratio>1) 聚合，不含分类/策略判断。
+-- trade_date 为拆分发生交易日（份额表日期）；20d 列是截至该交易日滚动 20 个交易日的口径。
+CREATE TABLE IF NOT EXISTS fact_macro_split_daily (
+    trade_date TEXT PRIMARY KEY,
+    split_event_count INTEGER NOT NULL DEFAULT 0,
+    split_etf_count INTEGER NOT NULL DEFAULT 0,
+    split_ratio_sum REAL NOT NULL DEFAULT 0,
+    split_ratio_max REAL,
+    split_event_count_20d INTEGER NOT NULL DEFAULT 0,
+    split_etf_count_20d INTEGER NOT NULL DEFAULT 0,
+    split_ratio_sum_20d REAL NOT NULL DEFAULT 0,
+    split_ratio_max_20d REAL,
+    generated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fact_macro_split_event (
+    trade_date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    ratio REAL NOT NULL,
+    detected_at TEXT,
+    PRIMARY KEY (trade_date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_fact_macro_split_event_date
+    ON fact_macro_split_event (trade_date);
 CREATE TABLE IF NOT EXISTS fact_macro_intraday (
     trade_date TEXT NOT NULL,
     ts TEXT NOT NULL,
@@ -185,6 +209,144 @@ def replace_macro_breadth(conn: sqlite3.Connection, signal_date: str, rows: list
             ],
         )
     return len(rows)
+
+
+def replace_macro_split_facts(
+    conn: sqlite3.Connection,
+    start: str,
+    end: str,
+    daily_rows: list[dict[str, Any]],
+    event_rows: list[dict[str, Any]],
+) -> dict[str, int]:
+    """按区间整体替换客观份额拆分事实（日度汇总 + 明细事件），单事务写入。"""
+    start_day, end_day = str(start)[:10], str(end)[:10]
+    with conn:
+        conn.execute(
+            "DELETE FROM fact_macro_split_daily WHERE trade_date BETWEEN ? AND ?",
+            (start_day, end_day),
+        )
+        conn.execute(
+            "DELETE FROM fact_macro_split_event WHERE trade_date BETWEEN ? AND ?",
+            (start_day, end_day),
+        )
+        if daily_rows:
+            conn.executemany(
+                """INSERT INTO fact_macro_split_daily
+                (trade_date, split_event_count, split_etf_count, split_ratio_sum, split_ratio_max,
+                 split_event_count_20d, split_etf_count_20d, split_ratio_sum_20d,
+                 split_ratio_max_20d, generated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    (
+                        r["trade_date"],
+                        int(r.get("split_event_count") or 0),
+                        int(r.get("split_etf_count") or 0),
+                        float(r.get("split_ratio_sum") or 0.0),
+                        r.get("split_ratio_max"),
+                        int(r.get("split_event_count_20d") or 0),
+                        int(r.get("split_etf_count_20d") or 0),
+                        float(r.get("split_ratio_sum_20d") or 0.0),
+                        r.get("split_ratio_max_20d"),
+                        r.get("generated_at"),
+                    )
+                    for r in daily_rows
+                ],
+            )
+        if event_rows:
+            conn.executemany(
+                """INSERT INTO fact_macro_split_event
+                (trade_date, code, name, ratio, detected_at) VALUES (?, ?, ?, ?, ?)""",
+                [
+                    (
+                        r["trade_date"],
+                        r["code"],
+                        r.get("name"),
+                        float(r["ratio"]),
+                        r.get("detected_at"),
+                    )
+                    for r in event_rows
+                ],
+            )
+    return {"rows": len(daily_rows), "events": len(event_rows)}
+
+
+def get_macro_split_fact(
+    conn: sqlite3.Connection, trade_date: str
+) -> dict[str, Any] | None:
+    """按交易日读取单日拆分事实；缺表/无行返回 None。"""
+    try:
+        row = conn.execute(
+            "SELECT * FROM fact_macro_split_daily WHERE trade_date = ?",
+            (str(trade_date)[:10],),
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    return dict(row) if row else None
+
+
+def latest_macro_split_fact_before(
+    conn: sqlite3.Connection, signal_date: str
+) -> dict[str, Any] | None:
+    """读取严格早于 signal_date 的最近一条拆分事实（T-1 可用口径）。"""
+    try:
+        row = conn.execute(
+            "SELECT * FROM fact_macro_split_daily WHERE trade_date < ? "
+            "ORDER BY trade_date DESC LIMIT 1",
+            (str(signal_date)[:10],),
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    return dict(row) if row else None
+
+
+def list_macro_split_facts(
+    conn: sqlite3.Connection,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[dict[str, Any]]:
+    """按时间升序读取拆分日度事实（供 API/研究只读）。"""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start:
+        clauses.append("trade_date >= ?")
+        params.append(str(start)[:10])
+    if end:
+        clauses.append("trade_date <= ?")
+        params.append(str(end)[:10])
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    try:
+        rows = conn.execute(
+            f"SELECT * FROM fact_macro_split_daily {where} ORDER BY trade_date", params
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    return [dict(row) for row in rows]
+
+
+def list_macro_split_events(
+    conn: sqlite3.Connection,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[dict[str, Any]]:
+    """读取拆分明细事件，可按日期升序返回。"""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start:
+        clauses.append("trade_date >= ?")
+        params.append(str(start)[:10])
+    if end:
+        clauses.append("trade_date <= ?")
+        params.append(str(end)[:10])
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    try:
+        rows = conn.execute(
+            f"SELECT trade_date, code, name, ratio, detected_at "
+            f"FROM fact_macro_split_event {where} ORDER BY trade_date, code",
+            params,
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    return [dict(row) for row in rows]
 
 
 def list_macro_breadth(conn: sqlite3.Connection, signal_date: str) -> list[dict[str, Any]]:

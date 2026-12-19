@@ -68,8 +68,8 @@ def test_snapshot_uses_one_quote_batch_for_macro_rankings_and_preview(monkeypatc
 
     monkeypatch.setattr(snapshot_mod.intraday, "compute", fake_compute)
 
-    def fake_rankings(conn, day, live_quotes):
-        ranked.append((day, live_quotes))
+    def fake_rankings(conn, day, live_quotes, macro=None):
+        ranked.append((day, live_quotes, macro))
         return (
             {"trade_date": day, "rows": [{"code": "510300"}]},
             {"trade_date": day, "rows": [{"code": "511010"}]},

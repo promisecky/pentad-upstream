@@ -20,6 +20,10 @@
   同一段反而 -5.7pp; 只在"贴着年内新高"时扣分两段才都不亏。单用"高波动"更不稳(2015-21 +16pp、
   2022-26 -5.5pp), 必须与"年内高位"成对; 老登波动 8-20% 天然豁免, 低波高位(正常估值抬升)不罚。
   白酒/光伏/新能源/半导体在 2019-2021 最好名次 6-13、从未进前 5, 该规则对它们无感。
+- 拆分风险降权(v10): 行业主题 ETF 在板块前期大涨后出现份额拆分(ratio>1)，从 T+1 起
+  40 个交易日内对同行业 ETF 固定扣 0.20 分；关联的科创板/创业板/双创型宽基命中关联行业
+  固定扣 0.20 分（仅科创/创业/双创小宽基，大宽基不参与；行业优先、不叠加）。
+  单公司跨行业行政批量拆分、熊市拆分、T 日不可用与未分类行业不触发。只作用于进攻排名，行业/同板块内部相对排序不变。
 
 时点纪律: 只用 signal 日及之前的行情/份额; MACD 用全历史递推序列, 不引用未来数据。
 本文件只放纯计算; 取数与单日建仓在 core_data.py。
@@ -30,12 +34,20 @@ from __future__ import annotations
 import math
 import statistics
 from bisect import bisect_left
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.finance.marketdata.kline import states as macd_states
 from app.finance.marketdata.prices import raw_price_series
+from app.finance.rankings.market_split_factor import MarketSplitFactor
 from app.finance.rankings.scoring.ranks import average_ranks
+from app.finance.rankings.split_risk import (
+    ActiveBoardRisk,
+    ActiveSplitIndustry,
+    DaySplitRisk,
+    penalty_factor_row,
+    split_status_payload,
+)
 
 # 调仓网格常量集中在 constants.py；改 CORE_ANCHOR 会平移整条网格，必须重建排名事实。
 MIN_RANK_SAMPLE = 20  # 截面秩最低样本; 不足时所有因子中性 0, 策略分没有区分度
@@ -177,8 +189,16 @@ def describe(
     return out
 
 
-def factor_rows(features: dict[str, float], z: dict[str, float]) -> list[dict[str, Any]]:
-    """单只标的的 6 因子拆解 + 命中时的扣分行, 供页面展示公式构成与合计。"""
+def factor_rows(
+    features: dict[str, float],
+    z: dict[str, float],
+    split: ActiveSplitIndustry | ActiveBoardRisk | None = None,
+    split_exposure: float | None = None,
+    market_split: MarketSplitFactor | None = None,
+    bear_cleared: ActiveSplitIndustry | ActiveBoardRisk | None = None,
+    bear_exposure: float | None = None,
+) -> list[dict[str, Any]]:
+    """单只标的的 6 因子拆解 + 拆分扣分行/熊市清空说明行 + 市场级拆分事实行。"""
     out = []
     for name in CORE_FEATURES:
         value = _finite(features.get(name))
@@ -209,6 +229,30 @@ def factor_rows(features: dict[str, float], z: dict[str, float]) -> list[dict[st
                 "contrib": round(-penalty, 6),
             }
         )
+    split_row = penalty_factor_row(split, split_exposure)
+    if split_row is not None:
+        out.append(split_row)
+    if bear_cleared is not None:
+        note = bear_cleared.note
+        if bear_exposure is not None:
+            note = f"{note}；本 ETF 该行业暴露 {bear_exposure:.0%}"
+        out.append(
+            {
+                "key": "split_bear_cleared",
+                "label": "拆分降权（熊市清空）",
+                "kind": "num",
+                "value": None,
+                "z": None,
+                "weight": None,
+                "contrib": 0.0,
+                "note": (
+                    "信号日 risk_condition=1 按规则清空拆分风险；"
+                    f"原本命中：{note}；当日不扣分"
+                ),
+            }
+        )
+    if market_split is not None:
+        out.append(market_split.factor_row())
     return out
 
 
@@ -218,8 +262,21 @@ def score_rows(
     shares_by_code: dict[str, list[dict[str, Any]]],
     provider: macd_states.MacdStateProvider,
     signal: str,
+    *,
+    industries_by_code: Mapping[str, str] | None = None,
+    boards_by_code: Mapping[str, str] | None = None,
+    exposures_by_code: Mapping[str, Mapping[str, float]] | None = None,
+    split_risk: DaySplitRisk | None = None,
+    market_split: MarketSplitFactor | None = None,
 ) -> list[dict[str, Any]]:
-    """截面评分: 6 因子秩变换后按固定符号加权, 返回按分降序的行(附 core_rank)。"""
+    """截面评分: 6 因子秩变换后按固定符号加权, 返回按分降序的行(附 core_rank)。
+
+    industries_by_code / boards_by_code / exposures_by_code 与 split_risk 提供拆分风险：
+    行业主题 ETF 按多行业暴露（达到阈值、取最大暴露）命中扣 0.20；小宽基 ETF 命中
+    关联行业固定扣 0.20；大宽基不参与。在基础分与高位高波惩罚之后扣除，因子明细
+    追加行业拆分降权或宽基联动降权行。market_split 为预计算宏观拆分事实（T-1 最近行），
+    追加全市场20日拆分ETF市场级因子行并扣市场级固定分；全市场同值不改同日相对名次。
+    """
     desc = {
         r["code"]: describe(
             r,
@@ -232,13 +289,68 @@ def score_rows(
     }
     z = {name: rank_z([desc[r["code"]][name] for r in rows]) for name in CORE_FEATURES}
     scored: list[dict[str, Any]] = []
+    industry_lookup = industries_by_code or {}
+    board_lookup = boards_by_code or {}
+    exposure_lookup = exposures_by_code or {}
     for i, row in enumerate(rows):
         item = dict(row)
+        code = str(row["code"])
+        industry = industry_lookup.get(code)
+        board = board_lookup.get(code)
+        exposures = exposure_lookup.get(code) if exposures_by_code is not None else None
+        active, matched_exposure = (
+            split_risk.penalty_hit_detail(
+                industry=industry,
+                board=board,
+                exposures=exposures,
+            )
+            if split_risk is not None
+            else (None, None)
+        )
+        bear_active, bear_exposure = (
+            split_risk.would_be_penalty_hit_detail(
+                industry=industry,
+                board=board,
+                exposures=exposures,
+            )
+            if split_risk is not None and active is None and split_risk.bear_market
+            else (None, None)
+        )
+        penalty = active.penalty if active is not None else 0.0
+        market_penalty = market_split.penalty if market_split is not None else 0.0
         item["core_features"] = desc[row["code"]]
-        item["core_factors"] = factor_rows(desc[row["code"]], {name: z[name][i] for name in CORE_FEATURES})
+        item["core_factors"] = factor_rows(
+            desc[row["code"]],
+            {name: z[name][i] for name in CORE_FEATURES},
+            active,
+            matched_exposure,
+            market_split,
+            bear_active,
+            bear_exposure,
+        )
         item["core_score"] = round(
-            sum(CORE_WEIGHTS[name] * z[name][i] for name in CORE_FEATURES) - high_vol_penalty(desc[row["code"]]),
+            sum(CORE_WEIGHTS[name] * z[name][i] for name in CORE_FEATURES)
+            - high_vol_penalty(desc[row["code"]])
+            - penalty
+            - market_penalty,
             6,
+        )
+        item["industry"] = industry
+        item["board"] = board
+        item["split_kind"] = active.kind if active is not None else None
+        item["split_industry"] = (
+            active.industry
+            if active is not None and active.kind == "industry"
+            else None
+        )
+        item["split_exposure"] = matched_exposure
+        item["split_penalty"] = penalty
+        item["split_status"] = split_status_payload(
+            split_risk,
+            active,
+            matched_exposure,
+            bear_active,
+            bear_exposure,
         )
         scored.append(item)
     scored.sort(key=lambda r: -r["core_score"])

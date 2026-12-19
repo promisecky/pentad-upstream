@@ -26,12 +26,14 @@ class SettleTradingDay:
         macro: MacroAPI,
         rankings: RankingAPI,
         allweather: AllWeatherAPI,
+        repair: Any = None,
     ) -> None:
         self.calendar = calendar
         self.market = market
         self.macro = macro
         self.rankings = rankings
         self.allweather = allweather
+        self.repair = repair
 
     def run(self, day: str, now: datetime | None = None, report: Report = None) -> dict[str, Any]:
         if not self.calendar.is_trading_day(day):
@@ -54,9 +56,17 @@ class SettleTradingDay:
             raise RuntimeError("ETF 日线抓取被限流，稍后重试")
         step("指数日线", lambda: self.market.ensure_index(day))
         step("复权审计", self.market.audit_adjustments)
-        step("宏观事实", lambda: self.macro.rebuild(day, day))
-        step("宏观广度", lambda: self.macro.rebuild_breadth(day))
-        step("每日排名", lambda: self.rankings.build_day(day))
-        step("全天候日度", lambda: self.allweather.run_day_if_stale(day))
+        repaired = (
+            self.repair.refresh_pending(end=day, now=now, report=report, check_quality=True)
+            if self.repair is not None
+            else None
+        )
+        if repaired and not repaired.get("skipped"):
+            steps.append({"name": "历史变化修复", "result": repaired})
+        else:
+            step("宏观事实", lambda: self.macro.rebuild(day, day))
+            step("宏观广度", lambda: self.macro.rebuild_breadth(day))
+            step("每日排名", lambda: self.rankings.build_day(day))
+            step("全天候日度", lambda: self.allweather.run_day_if_stale(day))
         watermarks = refresh_watermarks(get_conn())
         return {"day": day, "steps": steps, "watermarks": watermarks}

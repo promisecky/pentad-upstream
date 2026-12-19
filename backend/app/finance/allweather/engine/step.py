@@ -19,6 +19,7 @@ from app.finance.allweather.engine.execution.rebalance import (
 )
 from app.finance.allweather.engine.execution.valuation import mark_holdings_to_close
 from app.finance.allweather.engine.models import (
+    ATTACK,
     DayFacts,
     DayResult,
     Decision,
@@ -206,6 +207,13 @@ def _decide_today(
     )
     is_due = is_rebalance_node(facts.calendar, facts.date)
     decision = decide_day(prev_state, regime, is_due)
+    # 拆分 T+1 命中当前进攻持仓：不等待固定节点，当日收盘立即触发一次 clean 换仓。
+    if (
+        decision.reason == "attack_hold"
+        and facts.split_trigger
+        and any(holding.code in facts.split_penalized_codes for holding in prev_state.holdings)
+    ):
+        decision = Decision(ATTACK, True, "split_clean")
     return _DecisionContext(
         regime=regime,
         days_since=days_since,
@@ -229,6 +237,9 @@ def _plan_target(
         prev_state,
         facts,
         overlay_exposure=signals.effective_attack_exposure,
+        excluded_codes=(
+            facts.split_penalized_codes if decision.reason == "split_clean" else None
+        ),
     )
     if target.status.startswith("blocked_"):
         return _TargetPlan(target=target, is_rebalance=False, reason=target.status)

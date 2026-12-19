@@ -49,6 +49,8 @@ export interface RecordsOverviewMeta {
   latest_date: string | null;
   rule_version: string | null;
   qfq_revision: string | null;
+  /** 全天候历史结果被重写时递增；用于让记录页本地缓存整体失效。 */
+  history_revision?: string | null;
 }
 
 export interface RecordsOverview {

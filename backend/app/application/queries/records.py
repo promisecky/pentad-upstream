@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.db import get_conn
+from app.finance.allweather.data.store import history_revision
 from app.finance.allweather.reasons import reason_text
 
 
@@ -155,5 +156,6 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
             "latest_date": str(latest["date"])[:10] if latest is not None else None,
             "rule_version": latest["rule_version"] if latest is not None else None,
             "qfq_revision": latest["qfq_revision"] if latest is not None else None,
+            "history_revision": history_revision(conn),
         },
     }

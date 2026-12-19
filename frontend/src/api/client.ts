@@ -4,13 +4,25 @@ import type {
   CalendarMeta,
   CalendarMonth,
   CalendarYear,
+  EtfCategoryAgentApplyResponse,
+  EtfCategoryAgentChange,
+  EtfCategoryAgentChatRequest,
+  EtfCategoryAgentChatResponse,
+  EtfCategoryAgentConfig,
+  EtfCategoryAssociationInput,
+  EtfCategoryAssociationResponse,
+  EtfCategoryOptionInput,
+  EtfCategoryOptionKind,
   EtfCategoriesQuery,
   EtfCategoriesResponse,
-  EtfCategoryRule,
-  EtfCategoryValue,
   EtfCoverage,
   EtfCoveragePageResponse,
   EtfCoverageQuery,
+  EtfBoardIndustriesResponse,
+  EtfIndustryExposureSaveResponse,
+  EtfIndustryExposuresQuery,
+  EtfIndustryExposuresResponse,
+  EtfBoardValue,
   KlinePeriod,
   KlineResponse,
   MacdStatesResponse,
@@ -65,6 +77,22 @@ export function postJson<T>(path: string, body?: unknown, timeoutMs = HEAVY_TIME
   );
 }
 
+export function putJson<T>(path: string, body?: unknown, timeoutMs = HEAVY_TIMEOUT_MS): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    timeoutMs,
+  );
+}
+
+export function deleteJson<T>(path: string): Promise<T> {
+  return request<T>(path, { method: 'DELETE' });
+}
+
 export const fetchEtfs = () => getJson<EtfCoverage[]>('/api/etfs');
 
 export const fetchEtfCoverage = (params: EtfCoverageQuery = {}) => {
@@ -83,24 +111,82 @@ export const fetchEtfCoverage = (params: EtfCoverageQuery = {}) => {
 
 export const fetchEtfCategories = (params: EtfCategoriesQuery = {}) => {
   const search = new URLSearchParams({
-    state: params.state ?? 'all',
     page: String(params.page ?? 1),
     page_size: String(params.page_size ?? 50),
   });
   if (params.category) search.set('category', params.category);
+  if (params.industry) search.set('industry', params.industry);
+  if (params.board) search.set('board', params.board);
   if (params.q) search.set('q', params.q);
   return getJson<EtfCategoriesResponse>(`/api/etfs/categories?${search.toString()}`);
 };
 
-export const saveEtfCategories = (
-  items: Array<{ code: string; category: EtfCategoryValue; note?: string | null }>,
-) => postJson<{ updated: number }>('/api/etfs/categories', { items });
+export const fetchIndustryExposures = (params: EtfIndustryExposuresQuery = {}) => {
+  const search = new URLSearchParams({
+    page: String(params.page ?? 1),
+    page_size: String(params.page_size ?? 50),
+  });
+  if (params.industry) search.set('industry', params.industry);
+  if (params.multi_only) search.set('multi_only', 'true');
+  if (params.q?.trim()) search.set('q', params.q.trim());
+  return getJson<EtfIndustryExposuresResponse>(
+    `/api/etfs/categories/exposures?${search.toString()}`,
+  );
+};
 
-export const saveEtfCategoryRule = (rule: Partial<EtfCategoryRule> & { pattern: string; category: EtfCategoryValue }) =>
-  postJson<{ rule: EtfCategoryRule }>('/api/etfs/categories/rules', rule);
+export const saveCategoryAssociation = (payload: EtfCategoryAssociationInput) =>
+  postJson<EtfCategoryAssociationResponse>('/api/etfs/categories/associations', payload);
 
-export const deleteEtfCategoryRule = (ruleId: number) =>
-  postJson<{ deleted: number }>(`/api/etfs/categories/rules/${ruleId}/delete`);
+export const deleteCategoryAssociation = (code: string) =>
+  deleteJson<{ deleted: string }>(`/api/etfs/categories/associations/${encodeURIComponent(code)}`);
+
+export const saveIndustryExposures = (
+  code: string,
+  exposures: Array<{ industry: string; weight: number }>,
+) =>
+  putJson<EtfIndustryExposureSaveResponse>(
+    `/api/etfs/categories/exposures/${encodeURIComponent(code)}`,
+    { exposures },
+  );
+
+export const createCategoryOption = (
+  kind: EtfCategoryOptionKind,
+  payload: EtfCategoryOptionInput,
+) =>
+  postJson<{ option: Record<string, unknown> }>(
+    `/api/etfs/categories/options/${kind}`,
+    payload,
+  );
+
+export const updateCategoryOption = (
+  kind: EtfCategoryOptionKind,
+  value: string,
+  payload: EtfCategoryOptionInput,
+) =>
+  putJson<{ option: Record<string, unknown> }>(
+    `/api/etfs/categories/options/${kind}/${encodeURIComponent(value)}`,
+    payload,
+  );
+
+export const deleteCategoryOption = (kind: EtfCategoryOptionKind, value: string) =>
+  deleteJson<{ deleted: string }>(
+    `/api/etfs/categories/options/${kind}/${encodeURIComponent(value)}`,
+  );
+
+export const saveBoardIndustries = (board: EtfBoardValue, industries: string[]) =>
+  putJson<EtfBoardIndustriesResponse>(
+    `/api/etfs/categories/boards/${encodeURIComponent(board)}/industries`,
+    { industries },
+  );
+
+export const fetchCategoryAgentConfig = () =>
+  getJson<EtfCategoryAgentConfig>('/api/etfs/categories/agent/config');
+
+export const chatCategoryAgent = (payload: EtfCategoryAgentChatRequest) =>
+  postJson<EtfCategoryAgentChatResponse>('/api/etfs/categories/agent/chat', payload, 120000);
+
+export const applyCategoryAgentChanges = (changes: EtfCategoryAgentChange[]) =>
+  postJson<EtfCategoryAgentApplyResponse>('/api/etfs/categories/agent/apply', { changes });
 
 export const fetchAllWeatherDays = (params: {
   page: number;

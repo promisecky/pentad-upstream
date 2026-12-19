@@ -8,7 +8,7 @@ import { fetchRecordsOverview } from './api';
  * 接口返回的 drawdown / hs300_nav / hs300_drawdown / start_nav 都相对请求起点，
  * 因此这里只缓存每日原始行；读取某个区间时再按后端同样的口径重算。
  */
-export const RECORDS_CACHE_VERSION = 5;
+export const RECORDS_CACHE_VERSION = 6;
 
 const DB_NAME = 'pentad-records';
 const DB_VERSION = 1;
@@ -29,6 +29,7 @@ interface CacheMeta {
   latestDate: string | null;
   ruleVersion: string | null;
   qfqRevision: string | null;
+  historyRevision: string | null;
   fullHistory: boolean;
   updatedAt: number;
 }
@@ -236,6 +237,7 @@ function assemble(
     latest_date: meta.latestDate ?? normalized[normalized.length - 1]?.date ?? null,
     rule_version: meta.ruleVersion,
     qfq_revision: meta.qfqRevision,
+    history_revision: meta.historyRevision ?? null,
   };
 
   return {
@@ -274,6 +276,7 @@ async function fetchCold(
     latestDate,
     ruleVersion: response.meta.rule_version,
     qfqRevision: response.meta.qfq_revision,
+    historyRevision: response.meta.history_revision ?? null,
     fullHistory: !start,
     updatedAt: Date.now(),
   };
@@ -288,9 +291,11 @@ async function fetchCold(
 function versionChanged(meta: CacheMeta, response: RecordsOverview): boolean {
   const nextRule = response.meta.rule_version;
   const nextQfq = response.meta.qfq_revision;
+  const nextHistory = response.meta.history_revision;
   return Boolean(
     (meta.ruleVersion != null && nextRule != null && meta.ruleVersion !== nextRule) ||
-      (meta.qfqRevision != null && nextQfq != null && meta.qfqRevision !== nextQfq),
+      (meta.qfqRevision != null && nextQfq != null && meta.qfqRevision !== nextQfq) ||
+      (nextHistory != null && meta.historyRevision !== nextHistory),
   );
 }
 
@@ -352,6 +357,7 @@ async function loadWithCache(
       meta.latestDate = laterDate(meta.latestDate, responseLatest);
       if (response.meta.rule_version != null) meta.ruleVersion = response.meta.rule_version;
       if (response.meta.qfq_revision != null) meta.qfqRevision = response.meta.qfq_revision;
+      if (response.meta.history_revision != null) meta.historyRevision = response.meta.history_revision;
       meta.updatedAt = Date.now();
       changed = true;
     } catch (error) {

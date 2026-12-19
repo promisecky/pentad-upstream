@@ -10,13 +10,16 @@ from __future__ import annotations
 import math
 import sqlite3
 from bisect import bisect_left, bisect_right
+from collections.abc import Mapping
 from typing import Any
 
 from app.finance.marketdata.kline import states as macd_states
+from app.finance.rankings.market_split_factor import MarketSplitFactor
 from app.finance.rankings.scoring import features
 from app.finance.rankings.scoring.core import rebalance
 from app.finance.rankings.scoring.core import score as core
 from app.finance.rankings.scoring.descriptors import cross_section, slices
+from app.finance.rankings.split_risk import DaySplitRisk
 
 
 def _upsert_bar(bars: list[dict[str, Any]], bar: dict[str, Any]) -> None:
@@ -83,6 +86,12 @@ def score_signal(
     exclude: set[str] | None = None,
     min_amount_yi: float | None = None,
     relative_liquidity: bool = True,
+    *,
+    industries_by_code: Mapping[str, str] | None = None,
+    boards_by_code: Mapping[str, str] | None = None,
+    exposures_by_code: Mapping[str, Mapping[str, float]] | None = None,
+    split_risk: DaySplitRisk | None = None,
+    market_split: MarketSplitFactor | None = None,
 ) -> list[dict[str, Any]]:
     """切片 → 特征 → 候选池 → 进攻策略评分, 返回按分降序的行(含 core_rank)。
 
@@ -90,6 +99,9 @@ def score_signal(
     (当日份额 T+1 才发布), 周四下午即可用这份排名做买卖决定。
     relative_liquidity=True 用当日候选池成交额中位数（core 正式口径）；
     False 时按 min_amount_yi 过滤，回填卖出明细传 None 以保留已跌破门槛的旧持仓。
+    industries_by_code / boards_by_code / exposures_by_code 与 split_risk 传入当日生效的
+    行业暴露与宽基联动降权；缺省不扣分。market_split 为预计算拆分事实的 T-1 最近行，
+    缺省不扣市场级分。
     """
     daily, shares = slices.slice_universe(
         ctx["daily_all"],
@@ -110,7 +122,22 @@ def score_signal(
         candidates = features.select_candidates(rows, min_aum, min_amount_yi)
     if exclude:
         candidates = [row for row in candidates if row["code"] not in exclude]
-    return core.score_rows(candidates, daily, shares, ctx["provider"], signal)
+    return core.score_rows(
+        candidates,
+        daily,
+        shares,
+        ctx["provider"],
+        signal,
+        industries_by_code=dict(industries_by_code or {}),
+        boards_by_code=dict(boards_by_code or {}),
+        exposures_by_code=(
+            {str(code): dict(weights) for code, weights in exposures_by_code.items()}
+            if exposures_by_code is not None
+            else None
+        ),
+        split_risk=split_risk,
+        market_split=market_split,
+    )
 
 
 def item(row: dict[str, Any]) -> dict[str, Any]:
