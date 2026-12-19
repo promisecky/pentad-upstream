@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """生成市场课三张静态教学图的数据。
 
-数据全部来自当前库：
+数据全部来自当前库与当前引擎规则：
 - allweather_state_daily：全天候净值、状态、宏观四象限输入
 - allweather_position_daily / allweather_pnl_daily：逐日持仓、当日涨跌与贡献
 - index_daily 000300：沪深300 日线
-- 2026 纯进攻：从 2025-12-05 全天候进攻状态出发，强制保持进攻的反事实
-- 2024 空仓转进攻：年线未转多时现金，年线转多且产品处于进攻后接回进攻
+- 纯进攻：从窗口起点前一交易日全天候进攻断点出发，强制保持进攻的反事实
+- 熊市空仓：红色危险背景的合并熊市区间内持币，其余时间跟随纯进攻；前一日信号次日生效
+- 每个窗口输出策略折线、红色熊市蒙版 bear_episodes、顶部卡片 stats 与收益率/最大回撤对比表 comparison
 
 输出：frontend/src/features/docs/data/marketLessons.json
 """
@@ -30,6 +31,13 @@ if str(BACKEND) not in sys.path:
 
 DEFAULT_DB = ROOT / "data" / "dailyscope.db"
 DEFAULT_OUT = ROOT / "frontend" / "src" / "features" / "docs" / "data" / "marketLessons.json"
+
+COLOR_ALLWEATHER = "#1677ff"
+COLOR_ATTACK = "#fa541c"
+COLOR_BEAR_CASH = "#13c2c2"
+COLOR_HS300 = "#8c8c8c"
+
+BEAR_MERGE_GAP_DAYS = 5
 
 Window = dict[str, Any]
 
@@ -102,6 +110,42 @@ def _segment_return(
     if first is None or last is None or first <= 0:
         return None
     return (last / first - 1.0) * 100.0
+
+
+def _latest_common_date(conn: sqlite3.Connection) -> str:
+    """返回全天候与沪深300共同覆盖的最新交易日。"""
+    row = conn.execute(
+        "SELECT MAX(s.date) AS date FROM allweather_state_daily s "
+        "JOIN index_daily i ON i.date = s.date AND i.code = '000300'"
+    ).fetchone()
+    if row is None or row["date"] is None:
+        raise ValueError("数据库缺少全天候与沪深300共同交易日")
+    return str(row["date"])[:10]
+
+
+def _comparison_row(
+    key: str,
+    name: str,
+    color: str,
+    dates: Sequence[str],
+    values: Sequence[float | None],
+) -> dict[str, Any]:
+    """生成对比表的一行：区间收益、最大回撤与回撤峰谷日期。"""
+    if not dates:
+        raise ValueError(f"{name} 缺少可对比的日期序列")
+    total = _return_from(dates, values, dates[0])
+    if total is None:
+        raise ValueError(f"{name} 缺少可计算的区间收益")
+    drawdown = _max_drawdown(dates, values)
+    return {
+        "key": key,
+        "name": name,
+        "color": color,
+        "return_pct": round(total, 2),
+        "max_drawdown_pct": drawdown["value"],
+        "max_drawdown_peak": drawdown["peak"],
+        "max_drawdown_trough": drawdown["trough"],
+    }
 
 
 def _episodes(flags: Sequence[bool]) -> list[tuple[str, str, int]]:
@@ -243,19 +287,42 @@ def _attach_tooltip_data(
     }
 
 
-def _pure_attack_2026(conn: sqlite3.Connection) -> dict[str, float]:
+def _pure_attack_series(conn: sqlite3.Connection, start: str, end: str) -> dict[str, float]:
+    """从 start 前一交易日断点出发强制保持进攻的反事实净值，start 收盘归一为 100。
+
+    历史排名写入后若又发生新的分红/拆分事件，qfq_revision 会递增，旧 ranking_run
+    的复权版本号与当前值不同；但统一复权因子不改变日收益，旧排名仍代表当时信号，
+    因此重放时只校验日期、状态与规则版本。
+    """
     from app.finance.allweather.data.facts import FactsRepository
     from app.finance.allweather.data.store import load_checkpoint
     from app.finance.allweather.engine.models import MacroDay
     from app.finance.allweather.engine.step import step_day
+    from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION
 
-    state = load_checkpoint(conn, "2025-12-08")
-    if state is None or state.date != "2025-12-05" or state.state != "attack":
-        raise ValueError("2026 纯进攻需要 2025-12-05 的全天候进攻断点")
-    base_nav = state.nav
-    repo = FactsRepository(conn)
-    out = {"2025-12-05": 100.0}
-    for day in repo.trading_days("2025-12-08", "2026-11-12"):
+    class _HistoricalFactsRepository(FactsRepository):
+        def _run_usable(self, strategy: str, day: str, run: sqlite3.Row | None) -> str | None:
+            if run is None:
+                return "missing"
+            status = str(run["status"])
+            if status == "failed":
+                return "failed"
+            if status not in {"ok", "empty"}:
+                return "failed"
+            if str(run["data_through"] or "")[:10] != day:
+                return "missing"
+            expected = ATTACK_RULE_VERSION if strategy == "attack" else DEFENSE_RULE_VERSION
+            if run["rule_version"] != expected:
+                return "failed"
+            return None
+
+    state = load_checkpoint(conn, start)
+    if state is None or state.state != "attack":
+        raise ValueError(f"纯进攻需要 {start} 之前处于进攻状态的全天候断点")
+    repo = _HistoricalFactsRepository(conn)
+    base_nav: float | None = None
+    out: dict[str, float] = {}
+    for day in repo.trading_days(start, end):
         facts = repo.load_day(day, state)
         macro = facts.macro
         bull = (
@@ -265,22 +332,94 @@ def _pure_attack_2026(conn: sqlite3.Connection) -> dict[str, float]:
         )
         result = step_day(state, replace(facts, macro=bull))
         state = result.state_after
+        if base_nav is None:
+            base_nav = result.nav
+        if base_nav is None or base_nav <= 0:
+            raise ValueError(f"纯进攻在 {start} 缺少有效起点净值")
         out[day] = 100.0 * result.nav / base_nav
+    if not out:
+        raise ValueError(f"纯进攻区间 {start} → {end} 无交易日")
     return out
 
 
-def _gated_2024(rows: Sequence[dict[str, Any]], nav: Sequence[float | None]) -> list[float]:
+def _merged_danger_episodes(
+    rows: Sequence[dict[str, Any]],
+    max_gap: int = BEAR_MERGE_GAP_DAYS,
+) -> list[dict[str, Any]]:
+    """把红色危险象限背景合并为连贯的熊市区间。
+
+    相邻两段危险象限之间最多相隔 max_gap 个交易日时合并为一段；返回的索引均指向
+    窗口 rows，供图表蒙版、时长标注与熊市空仓策略共用同一套区间口径；同时计算
+    区间内沪深300 收盘价最大回撤用于蒙版标签。
+    """
+    raw: list[tuple[int, int]] = []
+    index = 0
+    while index < len(rows):
+        if rows[index]["quadrant"] != "danger":
+            index += 1
+            continue
+        end = index
+        while end + 1 < len(rows) and rows[end + 1]["quadrant"] == "danger":
+            end += 1
+        raw.append((index, end))
+        index = end + 1
+    merged: list[tuple[int, int]] = []
+    for start, end in raw:
+        if merged and start - merged[-1][1] - 1 <= max_gap:
+            merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    out: list[dict[str, Any]] = []
+    for start, end in merged:
+        peak: float | None = None
+        worst = 0.0
+        for idx in range(start, end + 1):
+            close = rows[idx].get("close")
+            if close is None or not math.isfinite(float(close)):
+                continue
+            value = float(close)
+            peak = value if peak is None else max(peak, value)
+            if peak and peak > 0:
+                worst = min(worst, value / peak - 1.0)
+        out.append(
+            {
+                "start": rows[start]["date"],
+                "end": rows[end]["date"],
+                "start_index": start,
+                "end_index": end,
+                "days": end - start + 1,
+                "danger_days": sum(
+                    1 for idx in range(start, end + 1) if rows[idx]["quadrant"] == "danger"
+                ),
+                "segments": sum(1 for seg_start, seg_end in raw if seg_start >= start and seg_end <= end),
+                "hs300_drawdown_pct": round(worst * 100.0, 2),
+            }
+        )
+    return out
+
+
+def _bear_cash_series(
+    rows: Sequence[dict[str, Any]],
+    base_values: Sequence[float | None],
+    episodes: Sequence[dict[str, Any]],
+) -> list[float]:
+    """熊市空仓：红色危险背景合并区间内持币，其余时间跟随纯进攻的日收益。
+
+    使用前一日收盘确认的熊市区间信号、当日收益生效，避免未来函数；起点归一为 100。
+    合并区间内包含短暂的非红间隔，保证空仓段与图表红色蒙版连贯一致。
+    """
+    in_bear = [False] * len(rows)
+    for episode in episodes:
+        for index in range(int(episode["start_index"]), int(episode["end_index"]) + 1):
+            in_bear[index] = True
     values = [100.0]
     for index in range(1, len(rows)):
-        previous = rows[index - 1]
-        gate_on = previous["hs300_below_ma250"] is False
-        attack_on = previous["state"] == "attack"
-        before = nav[index - 1]
-        current = nav[index]
+        before = base_values[index - 1]
+        current = base_values[index]
         daily = (
-            current / before - 1.0
-            if gate_on and attack_on and before and current is not None
-            else 0.0
+            0.0
+            if in_bear[index - 1] or not before or current is None
+            else current / before - 1.0
         )
         values.append(values[-1] * (1.0 + daily))
     return values
@@ -325,60 +464,69 @@ def _window_payload(
 def _build_2026(
     conn: sqlite3.Connection,
     index: dict[str, tuple[dict[str, Any], float | None]],
+    end: str,
 ) -> Window:
-    start, end = "2025-12-05", "2026-11-12"
+    start = "2025-12-05"
     rows = _load_window(conn, index, start, end)
     dates = [row["date"] for row in rows]
     nav = _normalise([row["nav"] for row in rows])
-    pure = _pure_attack_2026(conn)
-    attack_values = [pure[day] for day in dates]
     hs300 = _normalise([row["close"] for row in rows])
-    early = [day for day in dates if day < "2026-07-17"]
-    mismatches = [
-        day for day in early if abs(attack_values[dates.index(day)] - nav[dates.index(day)]) > 1e-6
-    ]
-    if mismatches:
-        raise ValueError(f"纯进攻与全天候在 2026-07-17 之前不一致: {mismatches[:3]}")
-    switch = "2026-07-17"
+    pure = _pure_attack_series(conn, start, end)
+    attack_values = [pure[day] for day in dates]
+    episodes = _merged_danger_episodes(rows)
+    switch_row = next((row for row in rows if row["state"] == "defense"), None)
+    if switch_row is None:
+        raise ValueError("2026 窗口未找到防御切换日")
+    switch = switch_row["date"]
+    early_gap = [abs(a - b) for day, a, b in zip(dates, attack_values, nav) if day < switch]
+    if early_gap and max(early_gap) > 0.1:
+        raise ValueError(f"纯进攻与全天候在 {switch} 之前差异过大: {max(early_gap):.3f}")
     attack_md = _max_drawdown(dates, attack_values)
     nav_md = _max_drawdown(dates, nav)
     attack_after = _return_from(dates, attack_values, switch)
     nav_after = _return_from(dates, nav, switch)
     gap = abs((attack_after or 0.0) - (nav_after or 0.0))
     tooltip = _attach_tooltip_data(conn, rows, start, end)
+    comparison = [
+        _comparison_row("hs300", "沪深300", COLOR_HS300, dates, hs300),
+        _comparison_row("attack", "纯进攻", COLOR_ATTACK, dates, attack_values),
+        _comparison_row("allweather", "全天候", COLOR_ALLWEATHER, dates, nav),
+    ]
     return _window_payload(
         rows,
         [
             {
                 "key": "allweather",
                 "name": "全天候",
-                "color": "#1677ff",
+                "color": COLOR_ALLWEATHER,
                 "dashed": False,
                 "values": nav,
             },
             {
                 "key": "attack",
                 "name": "纯进攻",
-                "color": "#fa541c",
+                "color": COLOR_ATTACK,
                 "dashed": True,
                 "values": attack_values,
             },
             {
                 "key": "hs300",
-                "name": "沪深300 归一",
-                "color": "#8c8c8c",
+                "name": "沪深300",
+                "color": COLOR_HS300,
                 "dashed": False,
                 "values": hs300,
             },
         ],
         tooltip,
         key="2026",
-        title="2026 行情：K 线与策略净值（起点=100）",
+        title="2026 行情：K 线与策略收益（起点=100）",
         marks=[
-            {"date": switch, "label": "切防御", "color": "#1677ff", "position": "top"},
+            {"date": switch, "label": "切防御", "color": COLOR_ALLWEATHER, "position": "top"},
         ],
         longest_episode=None,
         regime_switches=[],
+        bear_episodes=episodes,
+        comparison=comparison,
         stats=[
             {
                 "label": "纯进攻最大回撤",
@@ -393,20 +541,23 @@ def _build_2026(
             {
                 "label": "切防御后 · 纯进攻",
                 "value": _fmt_pct(attack_after),
-                "suffix": "07-17 → 11-12",
+                "suffix": f"{switch[5:]} → {end[5:]}",
             },
             {
                 "label": "切防御后 · 全天候",
                 "value": _fmt_pct(nav_after),
-                "suffix": "07-17 → 11-12",
+                "suffix": f"{switch[5:]} → {end[5:]}",
             },
         ],
         caption=(
-            "蜡烛 = 沪深300 日线（归一，起点=100）；K 线与策略净值同轴；"
-            "纯进攻 = 从 2025-12-05 当前持仓出发、强制保持进攻；背景色 = 宏观四象限。"
+            "蜡烛 = 沪深300 日线（归一，起点=100）；折线右端标签为区间收益率；"
+            "纯进攻 = 从 2025-12-05 当前持仓出发、强制保持进攻；"
+            f"红色蒙版 = 熊市区间（相邻间隔 ≤{BEAR_MERGE_GAP_DAYS} 个交易日合并，"
+            "标注持续天数与区间内沪深300最大回撤）；背景色 = 宏观四象限。"
         ),
         note=(
-            f"2026-07-17 之前纯进攻与全天候完全重合；切防御后，纯进攻比全天候多跌 {gap:.1f} 个百分点。"
+            f"{switch} 之前纯进攻与全天候完全重合；切防御后，纯进攻 {_fmt_pct(attack_after)}，"
+            f"全天候 {_fmt_pct(nav_after)}，相差 {gap:.1f} 个百分点。"
         ),
     )
 
@@ -414,39 +565,58 @@ def _build_2026(
 def _build_2024(
     conn: sqlite3.Connection,
     index: dict[str, tuple[dict[str, Any], float | None]],
+    pure_history: dict[str, float],
 ) -> Window:
     start, end = "2024-01-02", "2024-12-31"
     rows = _load_window(conn, index, start, end)
     dates = [row["date"] for row in rows]
     nav = _normalise([row["nav"] for row in rows])
-    gated = _gated_2024(rows, nav)
+    hs300 = _normalise([row["close"] for row in rows])
+    pure_base = pure_history.get(start)
+    if not pure_base:
+        raise ValueError(f"纯进攻历史缺少 {start} 净值")
+    attack_values = [100.0 * pure_history[day] / pure_base for day in dates]
+    episodes = _merged_danger_episodes(rows)
+    bear_cash = _bear_cash_series(rows, attack_values, episodes)
     year = _return_from(dates, nav, start)
-    gated_year = _return_from(dates, gated, start)
+    bear_year = _return_from(dates, bear_cash, start)
     decline = _segment_return(dates, nav, "2024-08-02", "2024-09-13")
     rally = _segment_return(dates, nav, "2024-09-13", "2024-10-08")
-    gated_rally = _segment_return(dates, gated, "2024-09-13", "2024-10-08")
+    bear_rally = _segment_return(dates, bear_cash, "2024-09-13", "2024-10-08")
     tooltip = _attach_tooltip_data(conn, rows, start, end)
+    comparison = [
+        _comparison_row("bear_cash", "熊市空仓", COLOR_BEAR_CASH, dates, bear_cash),
+        _comparison_row("allweather", "全天候", COLOR_ALLWEATHER, dates, nav),
+        _comparison_row("hs300", "沪深300", COLOR_HS300, dates, hs300),
+    ]
     return _window_payload(
         rows,
         [
             {
                 "key": "allweather",
                 "name": "全天候",
-                "color": "#1677ff",
+                "color": COLOR_ALLWEATHER,
                 "dashed": False,
                 "values": nav,
             },
             {
-                "key": "gated",
-                "name": "空仓转进攻（年线）",
-                "color": "#8c8c8c",
+                "key": "bear_cash",
+                "name": "熊市空仓",
+                "color": COLOR_BEAR_CASH,
                 "dashed": True,
-                "values": gated,
+                "values": bear_cash,
+            },
+            {
+                "key": "hs300",
+                "name": "沪深300",
+                "color": COLOR_HS300,
+                "dashed": False,
+                "values": hs300,
             },
         ],
         tooltip,
         key="2024",
-        title="2024 行情：空仓转进攻与全天候（起点=100）",
+        title="2024 行情：熊市空仓与全天候（起点=100）",
         marks=[
             {
                 "date": "2024-09-13",
@@ -457,16 +627,18 @@ def _build_2024(
             {
                 "date": "2024-09-26",
                 "label": "年线转多",
-                "color": "#1677ff",
+                "color": COLOR_ALLWEATHER,
                 "position": "top",
             },
         ],
         longest_episode=None,
         regime_switches=[],
+        bear_episodes=episodes,
+        comparison=comparison,
         stats=[
             {
-                "label": "2024 全年 · 空仓转进攻",
-                "value": _fmt_pct(gated_year),
+                "label": "2024 全年 · 熊市空仓",
+                "value": _fmt_pct(bear_year),
                 "suffix": "01-02 → 12-31",
             },
             {
@@ -475,8 +647,8 @@ def _build_2024(
                 "suffix": "01-02 → 12-31",
             },
             {
-                "label": "反转段 · 空仓转进攻",
-                "value": _fmt_pct(gated_rally),
+                "label": "反转段 · 熊市空仓",
+                "value": _fmt_pct(bear_rally),
                 "suffix": "09-13 → 10-08",
             },
             {
@@ -486,12 +658,15 @@ def _build_2024(
             },
         ],
         caption=(
-            "蜡烛 = 沪深300 日线（归一，起点=100）；空仓转进攻 = 年线未转多时持币，"
-            "转多且产品回到进攻后接回；背景色 = 宏观四象限。"
+            "蜡烛 = 沪深300 日线（归一，起点=100）；折线右端标签为区间收益率；"
+            "熊市空仓 = 红色危险背景合并区间内持币，其余时间跟随纯进攻，前一日信号次日生效；"
+            f"红色蒙版 = 熊市区间（相邻间隔 ≤{BEAR_MERGE_GAP_DAYS} 个交易日合并，"
+            "标注持续天数与区间内沪深300最大回撤）；背景色 = 宏观四象限。"
         ),
         note=(
-            f"空仓在年线转多前是 0.0%；2024-09-26 年线转多、09-27 接回进攻。"
-            f"全天候下跌段 {_fmt_pct(decline)}，反转段 {_fmt_pct(rally)}。"
+            f"熊市空仓在红色危险区间内持币（2024 年合并为 {len(episodes)} 段），其余时间跟随纯进攻；"
+            f"全天候下跌段 {_fmt_pct(decline)}，反转段 {_fmt_pct(rally)}；"
+            f"熊市空仓反转段 {_fmt_pct(bear_rally)}。"
         ),
     )
 
@@ -499,12 +674,16 @@ def _build_2024(
 def _build_2021_2024(
     conn: sqlite3.Connection,
     index: dict[str, tuple[dict[str, Any], float | None]],
+    pure_history: dict[str, float],
 ) -> Window:
     start, end = "2021-02-01", "2024-12-31"
     rows = _load_window(conn, index, start, end)
     dates = [row["date"] for row in rows]
     nav = _normalise([row["nav"] for row in rows])
     hs300 = _normalise([row["close"] for row in rows])
+    attack_values = [pure_history[day] for day in dates]
+    episodes = _merged_danger_episodes(rows)
+    bear_cash = _bear_cash_series(rows, attack_values, episodes)
     year = _return_from(dates, nav, start)
     hs_year = _return_from(dates, hs300, start)
     nav_md = _max_drawdown(dates, nav)
@@ -519,32 +698,48 @@ def _build_2021_2024(
         previous = row["state"]
     defense_days = sum(1 for row in rows if row["state"] == "defense")
     sw = _regime_switches(rows)
-    longest = max(risk, key=lambda item: item[2]) if risk else None
-    longest_episode = (
-        {
-            "start": dates[int(longest[0])],
-            "end": dates[int(longest[1])],
-            "days": longest[2],
-            "label": f"最长一次 {longest[2]} 天",
-        }
-        if longest
-        else None
-    )
     tooltip = _attach_tooltip_data(conn, rows, start, end)
+    comparison = [
+        _comparison_row("attack", "纯进攻", COLOR_ATTACK, dates, attack_values),
+        _comparison_row("allweather", "全天候", COLOR_ALLWEATHER, dates, nav),
+        _comparison_row("bear_cash", "熊市空仓", COLOR_BEAR_CASH, dates, bear_cash),
+        _comparison_row("hs300", "沪深300", COLOR_HS300, dates, hs300),
+    ]
     return _window_payload(
         rows,
         [
             {
                 "key": "allweather",
                 "name": "全天候",
-                "color": "#1677ff",
+                "color": COLOR_ALLWEATHER,
                 "dashed": False,
                 "values": nav,
-            }
+            },
+            {
+                "key": "attack",
+                "name": "纯进攻",
+                "color": COLOR_ATTACK,
+                "dashed": True,
+                "values": attack_values,
+            },
+            {
+                "key": "bear_cash",
+                "name": "熊市空仓",
+                "color": COLOR_BEAR_CASH,
+                "dashed": True,
+                "values": bear_cash,
+            },
+            {
+                "key": "hs300",
+                "name": "沪深300",
+                "color": COLOR_HS300,
+                "dashed": False,
+                "values": hs300,
+            },
         ],
         tooltip,
         key="2021-2024",
-        title="2021–2024：反复的熊牛（起点=100）",
+        title="2021–2024：反复的熊牛与四种做法（起点=100）",
         marks=[
             {
                 "date": "2021-09-29",
@@ -552,10 +747,12 @@ def _build_2021_2024(
                 "color": "#cf1322",
                 "position": "top",
             },
-            {"date": "2024-09-24", "label": "反转", "color": "#1677ff", "position": "bottom"},
+            {"date": "2024-09-24", "label": "反转", "color": COLOR_ALLWEATHER, "position": "bottom"},
         ],
-        longest_episode=longest_episode,
+        longest_episode=None,
         regime_switches=sw,
+        bear_episodes=episodes,
+        comparison=comparison,
         stats=[
             {
                 "label": "风险条件触发",
@@ -579,12 +776,17 @@ def _build_2021_2024(
             },
         ],
         caption=(
-            "蜡烛 = 沪深300 日线（归一，起点=100）；全天候同轴；背景色 = 宏观四象限；"
-            f"细竖线 = 每次牛熊切换（{len(sw)} 次）；虚线框 = 最长一次防御区间。"
+            "蜡烛 = 沪深300 日线（归一，起点=100）；折线与 K 线同轴，右端标签为区间收益率；"
+            "纯进攻 = 强制保持进攻反事实；熊市空仓 = 红色危险背景合并区间内持币，"
+            "其余时间跟随纯进攻（前一日信号次日生效）；"
+            f"红色蒙版 = 熊市区间（相邻间隔 ≤{BEAR_MERGE_GAP_DAYS} 个交易日合并，"
+            "标注持续天数与区间内沪深300最大回撤）；"
+            f"背景色 = 宏观四象限；细竖线 = 每次牛熊切换（{len(sw)} 次）。"
         ),
         note=(
             f"牛熊不是一次开关；{len(risk)} 次风险触发中 {short} 次只持续 1–2 天，"
-            f"规则把噪声压缩成 {defense_entries} 次实际防御切换。"
+            f"规则把噪声压缩成 {defense_entries} 次实际防御切换；"
+            f"红色蒙版合并后共 {len(episodes)} 段熊市区间。"
         ),
     )
 
@@ -597,11 +799,13 @@ def main() -> None:
 
     conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
-    index = _load_index(conn, "2026-11-12")
+    latest = _latest_common_date(conn)
+    index = _load_index(conn, latest)
+    pure_history = _pure_attack_series(conn, "2021-02-01", "2024-12-31")
     windows = {
-        "2026": _build_2026(conn, index),
-        "2024": _build_2024(conn, index),
-        "2021-2024": _build_2021_2024(conn, index),
+        "2026": _build_2026(conn, index, latest),
+        "2024": _build_2024(conn, index, pure_history),
+        "2021-2024": _build_2021_2024(conn, index, pure_history),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
@@ -610,7 +814,14 @@ def main() -> None:
     )
     print(f"wrote {args.out}")
     for key, window in windows.items():
-        print(f"  {key}: {len(window['dates'])} days, stats={window['stats']}")
+        returns = {
+            row["name"]: {
+                "return": row["return_pct"],
+                "max_drawdown": row["max_drawdown_pct"],
+            }
+            for row in window["comparison"]
+        }
+        print(f"  {key}: {len(window['dates'])} days, comparison={returns}")
 
 
 if __name__ == "__main__":

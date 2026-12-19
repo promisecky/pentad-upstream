@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Card, Col, Grid, Row, Space, Statistic, Typography } from 'antd';
 import type { EChartsOption } from 'echarts';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
+import { returnColor } from '@/shared/format';
 import { MACRO_REGIMES, type MacroRegime } from '@/features/macro/regime';
 import lessonData from '../data/marketLessons.json';
 
@@ -17,6 +18,16 @@ type SeriesDef = {
 
 type StatDef = { label: string; value: string; suffix?: string };
 
+type ComparisonRow = {
+  key: string;
+  name: string;
+  color: string;
+  return_pct: number;
+  max_drawdown_pct: number;
+  max_drawdown_peak: string | null;
+  max_drawdown_trough: string | null;
+};
+
 type MarkDef = {
   date: string;
   label: string;
@@ -25,6 +36,28 @@ type MarkDef = {
 };
 
 type LongestEpisode = { start: string; end: string; days: number; label: string };
+
+type BearEpisode = {
+  start: string;
+  end: string;
+  start_index: number;
+  end_index: number;
+  days: number;
+  danger_days: number;
+  segments: number;
+  hs300_drawdown_pct: number;
+};
+
+type BearLabelPlacement = {
+  text: string;
+  lane: number;
+};
+
+type BearLabelPlan = {
+  placements: Map<string, BearLabelPlacement>;
+  laneCount: number;
+  laneStep: number;
+};
 
 type HoldingDef = [string, number, number | null, number | null];
 
@@ -53,6 +86,8 @@ type WindowData = {
   regime_switches: RegimeSwitch[];
   marks: MarkDef[];
   longest_episode: LongestEpisode | null;
+  bear_episodes?: BearEpisode[];
+  comparison: ComparisonRow[];
   stats: StatDef[];
   caption: string;
   note: string;
@@ -115,6 +150,53 @@ function longestAreaData(episode: LongestEpisode | null) {
       { xAxis: episode.end },
     ],
   ];
+}
+
+function bearEpisodeKey(episode: BearEpisode): string {
+  return `${episode.start}-${episode.end}`;
+}
+
+function bearDurationLabel(episode: BearEpisode): string {
+  const drop = Number.isFinite(episode.hs300_drawdown_pct)
+    ? ` · ${episode.hs300_drawdown_pct.toFixed(1)}%`
+    : '';
+  return `${episode.days}日${drop}`;
+}
+
+function bearLabelBandHeight(plan: BearLabelPlan): number {
+  return plan.laneCount ? plan.laneCount * plan.laneStep + 6 : 0;
+}
+
+/** 熊市时长标签按交易日区间做泳道排布，避免相邻红色蒙版标签互相遮挡。 */
+function planBearLabels(win: WindowData, isMobile: boolean): BearLabelPlan {
+  const episodes = win.bear_episodes ?? [];
+  const laneStep = isMobile ? 14 : 17;
+  if (!episodes.length) {
+    return { placements: new Map(), laneCount: 0, laneStep };
+  }
+  const count = win.dates.length;
+  const plotWidth = isMobile ? 214 : 720;
+  const charWidth = isMobile ? 4.9 : 5.8;
+  const occupied: Array<Array<{ start: number; end: number }>> = [];
+  const placements = new Map<string, BearLabelPlacement>();
+  for (const episode of episodes) {
+    const text = bearDurationLabel(episode);
+    const span = Math.max(
+      1,
+      Math.ceil(((text.length * charWidth) + 14) / plotWidth * count),
+    );
+    const center = Math.floor((episode.start_index + episode.end_index) / 2);
+    const rectStart = Math.max(0, center - Math.floor(span / 2));
+    const rectEnd = rectStart + span;
+    let lane = 0;
+    for (; lane < occupied.length; lane += 1) {
+      if (occupied[lane].every((item) => rectEnd <= item.start || rectStart >= item.end)) break;
+    }
+    if (lane === occupied.length) occupied.push([]);
+    occupied[lane].push({ start: rectStart, end: rectEnd });
+    placements.set(bearEpisodeKey(episode), { text, lane });
+  }
+  return { placements, laneCount: occupied.length, laneStep };
 }
 
 function fmtPct(value: number | null): string {
@@ -228,8 +310,67 @@ function tooltipHtml(win: WindowData, index: number): string {
   ].join('');
 }
 
-function buildOption(win: WindowData, isMobile: boolean): EChartsOption {
+function ComparisonTable({ rows }: { rows: ComparisonRow[] }) {
+  return (
+    <div className="market-lesson-compare">
+      <div className="market-lesson-compare__head">
+        <Text strong>区间对比</Text>
+        <Text type="secondary" className="market-lesson-compare__hint">
+          起点 = 100 · 区间收益与最大回撤
+        </Text>
+      </div>
+      <div className="market-lesson-compare__scroll">
+        <table className="market-lesson-table">
+          <thead>
+            <tr>
+              <th>策略</th>
+              <th className="is-num">区间收益</th>
+              <th className="is-num">最大回撤</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <td>
+                  <span className="market-lesson-table__name">
+                    <span
+                      className="market-lesson-table__swatch"
+                      style={{ background: row.color }}
+                    />
+                    {row.name}
+                  </span>
+                </td>
+                <td className="is-num">
+                  <span
+                    className="market-lesson-table__return"
+                    style={{ color: returnColor(row.return_pct) }}
+                  >
+                    {fmtPct(row.return_pct)}
+                  </span>
+                </td>
+                <td className="is-num">
+                  <span className="market-lesson-table__drawdown">
+                    {fmtPct(row.max_drawdown_pct)}
+                  </span>
+                  {row.max_drawdown_peak && row.max_drawdown_trough ? (
+                    <span className="market-lesson-table__episode">
+                      {row.max_drawdown_peak} → {row.max_drawdown_trough}
+                    </span>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function buildOption(win: WindowData, isMobile: boolean, labelPlan: BearLabelPlan): EChartsOption {
   const hasZoom = win.key === KEY_LONG;
+  const hasBearMasks = Boolean(win.bear_episodes?.length);
+  const labelBandHeight = bearLabelBandHeight(labelPlan);
   const base = win.close[0] || 1;
   const ohlc = win.ohlc.map(([open, close, low, high]) => [
     (open / base) * 100,
@@ -239,8 +380,61 @@ function buildOption(win: WindowData, isMobile: boolean): EChartsOption {
   ]);
   const ma250 = win.ma250.map((value) => (value == null ? null : (value / base) * 100));
   const lineSeries = win.series.filter((series) => series.key !== 'hs300');
-  const areaData = regimeAreaData(win.dates, win.states);
-  const longestData = longestAreaData(win.longest_episode);
+  const maskedStates = win.bear_episodes?.length
+    ? (() => {
+        const states = [...win.states];
+        for (const episode of win.bear_episodes ?? []) {
+          for (let index = episode.start_index; index <= episode.end_index; index += 1) {
+            states[index] = 'danger';
+          }
+        }
+        return states;
+      })()
+    : win.states;
+  const areaData = regimeAreaData(win.dates, maskedStates);
+  const longestData = hasBearMasks ? [] : longestAreaData(win.longest_episode);
+  const bearMaskData = (win.bear_episodes ?? []).map((episode) => {
+    const areaEnd =
+      win.dates[Math.min(episode.end_index + 1, win.dates.length - 1)] ?? episode.end;
+    return [
+      {
+        xAxis: episode.start,
+        itemStyle: {
+          color: 'rgba(207,19,34,0.18)',
+          borderColor: 'rgba(207,19,34,0.9)',
+          borderWidth: 1,
+          borderType: 'dashed' as const,
+        },
+      },
+      { xAxis: areaEnd },
+    ];
+  });
+  const bearLabelPoints = (win.bear_episodes ?? []).flatMap((episode) => {
+    const placement = labelPlan.placements.get(bearEpisodeKey(episode));
+    if (!placement || !labelBandHeight) return [];
+    const centerIndex = Math.floor((episode.start_index + episode.end_index) / 2);
+    const x = win.dates[Math.min(Math.max(centerIndex, 0), win.dates.length - 1)];
+    const offset = 3 + labelPlan.laneStep / 2 + placement.lane * labelPlan.laneStep;
+    const y = 1 - offset / labelBandHeight;
+    return [
+      {
+        value: [x, y],
+        label: {
+          show: true,
+          formatter: placement.text,
+          position: 'inside' as const,
+          align: 'center' as const,
+          verticalAlign: 'middle' as const,
+          color: '#fff',
+          backgroundColor: 'rgba(207,19,34,0.9)',
+          padding: isMobile ? [1, 4] : [2, 5],
+          borderRadius: 3,
+          fontSize: isMobile ? 9 : 10,
+          fontWeight: 600,
+        },
+      },
+    ];
+  });
   const values: number[] = [
     ...ohlc.flat(),
     ...ma250.filter((value): value is number => value != null),
@@ -278,39 +472,100 @@ function buildOption(win: WindowData, isMobile: boolean): EChartsOption {
         return tooltipHtml(win, first?.dataIndex ?? 0);
       },
     },
-    grid: {
-      left: isMobile ? 46 : 56,
-      right: isMobile ? 46 : 64,
-      top: 52,
-      bottom: hasZoom ? 64 : 48,
-    },
-    xAxis: {
-      type: 'category',
-      data: win.dates,
-      boundaryGap: true,
-      axisLabel: {
-        fontSize: 10,
-        color: '#8c8c8c',
-        hideOverlap: true,
-        formatter: dateLabel,
-      },
-      axisTick: { show: false },
-      axisLine: { lineStyle: { color: '#d9d9d9' } },
-    },
-    yAxis: {
-      type: 'value',
-      min: yMin,
-      max: yMax,
-      axisLabel: { fontSize: 10, color: '#8c8c8c' },
-      splitLine: { lineStyle: { color: '#f0f0f0' } },
-    },
+    grid: hasBearMasks
+      ? [
+          {
+            left: isMobile ? 46 : 56,
+            right: isMobile ? 62 : 78,
+            top: 26 + labelBandHeight + 6,
+            bottom: hasZoom ? 64 : 48,
+          },
+          {
+            left: isMobile ? 46 : 56,
+            right: isMobile ? 62 : 78,
+            top: 26,
+            height: labelBandHeight,
+          },
+        ]
+      : {
+          left: isMobile ? 46 : 56,
+          right: isMobile ? 62 : 78,
+          top: 52,
+          bottom: hasZoom ? 64 : 48,
+        },
+    xAxis: hasBearMasks
+      ? [
+          {
+            type: 'category' as const,
+            gridIndex: 0,
+            data: win.dates,
+            boundaryGap: true,
+            axisLabel: {
+              fontSize: 10,
+              color: '#8c8c8c',
+              hideOverlap: true,
+              formatter: dateLabel,
+            },
+            axisTick: { show: false },
+            axisLine: { lineStyle: { color: '#d9d9d9' } },
+          },
+          {
+            type: 'category' as const,
+            gridIndex: 1,
+            data: win.dates,
+            boundaryGap: true,
+            axisLabel: { show: false },
+            axisTick: { show: false },
+            axisLine: { show: false },
+            splitLine: { show: false },
+          },
+        ]
+      : {
+          type: 'category',
+          data: win.dates,
+          boundaryGap: true,
+          axisLabel: {
+            fontSize: 10,
+            color: '#8c8c8c',
+            hideOverlap: true,
+            formatter: dateLabel,
+          },
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: '#d9d9d9' } },
+        },
+    yAxis: hasBearMasks
+      ? [
+          {
+            type: 'value' as const,
+            gridIndex: 0,
+            min: yMin,
+            max: yMax,
+            axisLabel: { fontSize: 10, color: '#8c8c8c' },
+            splitLine: { lineStyle: { color: '#f0f0f0' } },
+          },
+          {
+            type: 'value' as const,
+            gridIndex: 1,
+            min: 0,
+            max: 1,
+            show: false,
+            splitLine: { show: false },
+          },
+        ]
+      : {
+          type: 'value',
+          min: yMin,
+          max: yMax,
+          axisLabel: { fontSize: 10, color: '#8c8c8c' },
+          splitLine: { lineStyle: { color: '#f0f0f0' } },
+        },
     dataZoom: [
-      { type: 'inside', xAxisIndex: [0] },
+      { type: 'inside', xAxisIndex: hasBearMasks ? [0, 1] : [0] },
       ...(hasZoom
         ? [
             {
               type: 'slider' as const,
-              xAxisIndex: [0],
+              xAxisIndex: hasBearMasks ? [0, 1] : [0],
               bottom: 8,
               height: 14,
               showDetail: false,
@@ -331,7 +586,7 @@ function buildOption(win: WindowData, isMobile: boolean): EChartsOption {
         },
         markArea: {
           silent: true,
-          data: [...areaData, ...longestData],
+          data: [...areaData, ...longestData, ...bearMaskData],
         },
         markLine: {
           symbol: 'none',
@@ -388,20 +643,23 @@ function buildOption(win: WindowData, isMobile: boolean): EChartsOption {
         symbol: 'none' as const,
         connectNulls: true,
         lineStyle: {
-          width: series.key === 'hs300' ? 1.2 : 2,
+          width: series.key === 'hs300' ? 1.2 : 2.4,
           color: series.color,
           type: series.dashed ? ('dashed' as const) : ('solid' as const),
         },
         itemStyle: { color: series.color },
         endLabel: {
           show: true,
+          distance: 6,
           formatter: () => {
             const last = series.values[series.values.length - 1];
-            return last == null ? '' : last.toFixed(1);
+            return last == null ? '' : fmtPct(last - 100);
           },
-          color: '#595959',
-          fontSize: 10,
+          color: series.color,
+          fontSize: isMobile ? 11 : 12,
+          fontWeight: 600,
         },
+        labelLayout: { moveOverlap: 'shiftY' as const },
         tooltip: {
           valueFormatter: (value: unknown) => {
             if (value == null) return '—';
@@ -410,6 +668,22 @@ function buildOption(win: WindowData, isMobile: boolean): EChartsOption {
           },
         },
       })),
+      ...(hasBearMasks
+        ? [
+            {
+              name: '熊市时长标注',
+              type: 'scatter' as const,
+              xAxisIndex: 1,
+              yAxisIndex: 1,
+              data: bearLabelPoints,
+              silent: true,
+              symbolSize: 1,
+              itemStyle: { color: 'transparent' },
+              tooltip: { show: false },
+              z: 10,
+            },
+          ]
+        : []),
     ] as unknown) as EChartsOption['series'],
   };
 }
@@ -418,8 +692,13 @@ export default function MarketLessonChart({ windowKey }: { windowKey: string }) 
   const win = DATA.windows[windowKey];
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
-  const option = useMemo(() => buildOption(win, isMobile), [win, isMobile]);
-  const height = isMobile ? (win.key === KEY_LONG ? 440 : 400) : win.key === KEY_LONG ? 480 : 440;
+  const labelPlan = useMemo(() => planBearLabels(win, isMobile), [win, isMobile]);
+  const option = useMemo(
+    () => buildOption(win, isMobile, labelPlan),
+    [win, isMobile, labelPlan],
+  );
+  const baseHeight = isMobile ? (win.key === KEY_LONG ? 460 : 420) : win.key === KEY_LONG ? 520 : 480;
+  const height = baseHeight + bearLabelBandHeight(labelPlan);
 
   return (
     <Space direction="vertical" size={10} style={{ display: 'flex', width: '100%', marginBottom: 20 }}>
@@ -444,6 +723,7 @@ export default function MarketLessonChart({ windowKey }: { windowKey: string }) 
         {win.note}
       </Text>
       <ThemedECharts option={option} style={{ height }} notMerge />
+      <ComparisonTable rows={win.comparison} />
       <Text type="secondary" style={{ fontSize: 12 }}>
         {win.caption}
       </Text>

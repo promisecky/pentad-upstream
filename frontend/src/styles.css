@@ -505,12 +505,46 @@ a {
   background: rgba(64, 150, 255, 0.16);
 }
 
+.records-range-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: none;
+  width: 0;
+  border-left: 1px dashed var(--pentad-blue);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.records-range-date-tag {
+  position: absolute;
+  top: 4px;
+  display: none;
+  max-width: calc(100% - 8px);
+  padding: 2px 8px;
+  border: 1px solid var(--pentad-tooltip-border);
+  border-left: 3px solid var(--pentad-blue);
+  border-radius: 6px;
+  background: var(--pentad-tooltip-bg);
+  color: var(--pentad-text);
+  box-shadow: var(--pentad-tooltip-shadow);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+}
+
 .records-range-capture {
   position: absolute;
   inset: 0;
   pointer-events: auto;
   cursor: crosshair;
   touch-action: none;
+  z-index: 2;
 }
 
 .records-range-panel {
@@ -703,6 +737,118 @@ a {
 
   .records-danger-chip {
     flex: 0 0 auto;
+  }
+}
+
+/* 市场课区间对比表：收益列放大并用 A 股红涨绿跌，回撤列保持中性正文色。 */
+.market-lesson-compare {
+  padding: 10px 12px;
+  border: 1px solid var(--pentad-border);
+  border-radius: 8px;
+  background: var(--pentad-held-bg);
+}
+
+.market-lesson-compare__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.market-lesson-compare__hint {
+  font-size: 11px;
+}
+
+.market-lesson-compare__scroll {
+  overflow-x: auto;
+}
+
+.market-lesson-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--pentad-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-lesson-table th {
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--pentad-border);
+  color: var(--pentad-muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.market-lesson-table th.is-num,
+.market-lesson-table td.is-num {
+  text-align: right;
+}
+
+.market-lesson-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--pentad-border);
+  vertical-align: middle;
+}
+
+.market-lesson-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.market-lesson-table__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.market-lesson-table__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.market-lesson-table__return {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.market-lesson-table__drawdown {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.market-lesson-table__episode {
+  display: block;
+  margin-top: 1px;
+  color: var(--pentad-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+@media (max-width: 575px) {
+  .market-lesson-compare {
+    padding: 8px 10px;
+  }
+
+  .market-lesson-table th,
+  .market-lesson-table td {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .market-lesson-table__return {
+    font-size: 15px;
+  }
+
+  .market-lesson-table__episode {
+    display: none;
   }
 }
 

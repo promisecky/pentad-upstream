@@ -17,7 +17,7 @@ export default function RecordsRangePanel({
       <div className="records-range-panel">
         <span className="records-range-panel__badge">区间统计</span>
         <span className="records-range-panel__hint">
-          在图表上按住鼠标拖动选择开始日期和结束日期；以起始日收盘为基准计算涨跌。
+          鼠标悬停查看当前交易日；按住拖动选择开始和结束日期，松开后以起始日收盘为基准计算涨跌。
         </span>
       </div>
     );

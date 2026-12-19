@@ -1,7 +1,20 @@
 import { Card, Col, Row, Space, Tag, Typography } from 'antd';
+import lessonData from '../data/marketLessons.json';
 import { ArticleTitle, Section } from './ArticleParts';
 
 const { Paragraph, Text } = Typography;
+
+type LessonComparison = { key: string; return_pct: number };
+type LessonWindow = { comparison: LessonComparison[] };
+
+const LESSON_WINDOWS = (lessonData as unknown as { windows: Record<string, LessonWindow> }).windows;
+
+function lessonReturn(windowKey: string, rowKey: string): string {
+  const row = LESSON_WINDOWS[windowKey]?.comparison.find((item) => item.key === rowKey);
+  if (!row) return '—';
+  const sign = row.return_pct > 0 ? '+' : '';
+  return `${sign}${row.return_pct.toFixed(1)}%`;
+}
 
 const LESSONS = [
   {
@@ -91,9 +104,19 @@ export default function MarketLessonsOverview() {
           <Col xs={24} md={8}>
             <Card size="small" title="因果 · 做完会怎样" style={{ height: '100%' }}>
               <Space direction="vertical" size={4}>
-                <Text>2026 切防御后：纯进攻 -12.9% / 全天候 -1.5%。</Text>
-                <Text>2024 空仓转进攻：全年 +17.1% / 全天候 +28.4%。</Text>
-                <Text>2021–2024：全天候 +81.8% / 沪深300 -27.4%。</Text>
+                <Text>
+                  2026：全天候 {lessonReturn('2026', 'allweather')} / 纯进攻{' '}
+                  {lessonReturn('2026', 'attack')} / 沪深300 {lessonReturn('2026', 'hs300')}。
+                </Text>
+                <Text>
+                  2024：全天候 {lessonReturn('2024', 'allweather')} / 熊市空仓{' '}
+                  {lessonReturn('2024', 'bear_cash')} / 沪深300 {lessonReturn('2024', 'hs300')}。
+                </Text>
+                <Text>
+                  2021–2024：全天候 {lessonReturn('2021-2024', 'allweather')} / 纯进攻{' '}
+                  {lessonReturn('2021-2024', 'attack')} / 沪深300{' '}
+                  {lessonReturn('2021-2024', 'hs300')}。
+                </Text>
               </Space>
             </Card>
           </Col>

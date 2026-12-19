@@ -97,6 +97,13 @@ function fmtRatio(value: number | null): string {
   return value == null || !Number.isFinite(value) ? '—' : value.toFixed(2);
 }
 
+/** 把某个交易日的 x 轴坐标换算成图表容器内的像素横坐标。 */
+function datePixel(chart: ECharts, date: string): number | null {
+  const pixel = chart.convertToPixel({ xAxisIndex: 1 }, date);
+  const value = Array.isArray(pixel) ? pixel[0] : pixel;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 /** 记录：全天候历史走势 + 换仓区间 + 日度明细。 */
 export default function RecordsPage() {
   const screens = Grid.useBreakpoint();
@@ -105,6 +112,8 @@ export default function RecordsPage() {
   const chartRef = useRef<ECharts | null>(null);
   const chartElementRef = useRef<HTMLDivElement | null>(null);
   const rangeBandRef = useRef<HTMLDivElement | null>(null);
+  const rangeGuideRef = useRef<HTMLDivElement | null>(null);
+  const rangeDateTagRef = useRef<HTMLDivElement | null>(null);
   const rangeModeRef = useRef(false);
   const rangeSelectionRef = useRef<RangeSelection | null>(null);
   const rangeDragRef = useRef<{ anchorIndex: number; currentIndex: number } | null>(null);
@@ -218,6 +227,46 @@ export default function RecordsPage() {
     if (rangeBandRef.current) rangeBandRef.current.style.display = 'none';
   }, []);
 
+  const hideRangeCursor = useCallback(() => {
+    if (rangeGuideRef.current) rangeGuideRef.current.style.display = 'none';
+    if (rangeDateTagRef.current) rangeDateTagRef.current.style.display = 'none';
+  }, []);
+
+  /** 鼠标悬停显示对应当前交易日；拖动时同时显示规范后的起止日期。 */
+  const syncRangeCursor = useCallback(
+    (index: number, anchorIndex: number | null = null) => {
+      const chart = chartRef.current;
+      const guide = rangeGuideRef.current;
+      const tag = rangeDateTagRef.current;
+      const currentRows = rowsRef.current;
+      const date = currentRows[index]?.date;
+      if (!chart || !guide || !tag || !date) {
+        hideRangeCursor();
+        return;
+      }
+      const x = datePixel(chart, date);
+      if (x == null) {
+        hideRangeCursor();
+        return;
+      }
+      const width = chart.getWidth() || chartElementRef.current?.clientWidth || 0;
+      guide.style.display = 'block';
+      guide.style.left = `${Math.max(0, Math.min(width, x))}px`;
+
+      const startIndex = anchorIndex == null ? index : Math.min(anchorIndex, index);
+      const endIndex = anchorIndex == null ? index : Math.max(anchorIndex, index);
+      const startDate = currentRows[startIndex]?.date ?? date;
+      const endDate = currentRows[endIndex]?.date ?? date;
+      tag.textContent = startDate === endDate ? startDate : `${startDate} → ${endDate}`;
+      tag.style.display = 'block';
+      const tagWidth = tag.offsetWidth || 120;
+      const half = tagWidth / 2;
+      const tagLeft = width > tagWidth ? Math.max(half, Math.min(width - half, x)) : width / 2;
+      tag.style.left = `${tagLeft}px`;
+    },
+    [hideRangeCursor],
+  );
+
   const syncBandPixels = useCallback((startIndex: number, endIndex: number) => {
     const chart = chartRef.current;
     const band = rangeBandRef.current;
@@ -228,25 +277,20 @@ export default function RecordsPage() {
     }
     const start = Math.max(0, Math.min(startIndex, endIndex));
     const end = Math.min(currentRows.length - 1, Math.max(startIndex, endIndex));
-    const toPixel = (date: string): number | null => {
-      const pixel = chart.convertToPixel({ xAxisIndex: 1 }, date);
-      const value = Array.isArray(pixel) ? pixel[0] : pixel;
-      return typeof value === 'number' && Number.isFinite(value) ? value : null;
-    };
-    const x1 = toPixel(currentRows[start].date);
+    const x1 = datePixel(chart, currentRows[start].date);
     if (x1 == null) {
       band.style.display = 'none';
       return;
     }
     let x2: number | null = null;
-    if (end < currentRows.length - 1) x2 = toPixel(currentRows[end + 1].date);
+    if (end < currentRows.length - 1) x2 = datePixel(chart, currentRows[end + 1].date);
     if (x2 == null) {
-      const xEnd = toPixel(currentRows[end].date);
+      const xEnd = datePixel(chart, currentRows[end].date);
       if (xEnd == null) {
         band.style.display = 'none';
         return;
       }
-      const previous = end > 0 ? toPixel(currentRows[end - 1].date) : null;
+      const previous = end > 0 ? datePixel(chart, currentRows[end - 1].date) : null;
       const step = previous != null ? Math.abs(xEnd - previous) : 2;
       x2 = xEnd + Math.max(step, 2);
     }
@@ -359,6 +403,7 @@ export default function RecordsPage() {
     rangeSelectionRef.current = null;
     setRangeSelection(null);
     hideRangeBand();
+    hideRangeCursor();
   };
 
   const clearRangeSelection = () => {
@@ -366,6 +411,7 @@ export default function RecordsPage() {
     rangeSelectionRef.current = null;
     setRangeSelection(null);
     hideRangeBand();
+    hideRangeCursor();
   };
 
   const indexFromClientX = (clientX: number): number | null => {
@@ -395,15 +441,24 @@ export default function RecordsPage() {
     chartRef.current?.dispatchAction({ type: 'hideTip' });
     rangeDragRef.current = { anchorIndex: index, currentIndex: index };
     syncBandPixels(index, index);
+    syncRangeCursor(index, index);
   };
 
   const handleRangePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = rangeDragRef.current;
-    if (!drag) return;
+    if (!rangeModeRef.current) return;
     const index = indexFromClientX(event.clientX);
-    if (index == null) return;
+    if (index == null) {
+      hideRangeCursor();
+      return;
+    }
+    const drag = rangeDragRef.current;
+    if (!drag) {
+      syncRangeCursor(index);
+      return;
+    }
     drag.currentIndex = index;
     syncBandPixels(drag.anchorIndex, index);
+    syncRangeCursor(index, drag.anchorIndex);
   };
 
   const handleRangePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -427,17 +482,25 @@ export default function RecordsPage() {
     rangeSelectionRef.current = selection;
     setRangeSelection(selection);
     syncBandPixels(startIndex, endIndex);
+    syncRangeCursor(index, drag.anchorIndex);
   };
 
   const handleRangePointerCancel = () => {
     rangeDragRef.current = null;
+    hideRangeCursor();
     syncSelectionBand();
+  };
+
+  const handleRangePointerLeave = () => {
+    if (rangeDragRef.current) return;
+    hideRangeCursor();
   };
 
   /** 折线本身很难点中；用 zrender 把任意网格内的点击换算成日期。 */
   const onChartReady = (chart: ECharts) => {
     chartRef.current = chart;
     chart.on('datazoom', () => {
+      hideRangeCursor();
       syncSelectionBand();
     });
     chart.getZr().on('click', (event) => {
@@ -656,13 +719,18 @@ export default function RecordsPage() {
                 >
                   <div ref={rangeBandRef} className="records-range-band" />
                   {rangeMode ? (
-                    <div
-                      className="records-range-capture"
-                      onPointerDown={handleRangePointerDown}
-                      onPointerMove={handleRangePointerMove}
-                      onPointerUp={handleRangePointerUp}
-                      onPointerCancel={handleRangePointerCancel}
-                    />
+                    <>
+                      <div ref={rangeGuideRef} className="records-range-guide" />
+                      <div ref={rangeDateTagRef} className="records-range-date-tag" />
+                      <div
+                        className="records-range-capture"
+                        onPointerDown={handleRangePointerDown}
+                        onPointerMove={handleRangePointerMove}
+                        onPointerUp={handleRangePointerUp}
+                        onPointerCancel={handleRangePointerCancel}
+                        onPointerLeave={handleRangePointerLeave}
+                      />
+                    </>
                   ) : null}
                 </div>
               </div>
