@@ -201,8 +201,10 @@ export const fetchAllWeatherDays = (params: {
   return getJson<AllWeatherDaysPayload>(`/api/allweather/days?${search.toString()}`);
 };
 
-export const fetchAllWeatherDay = (date: string) =>
-  getJson<AllWeatherDayDetail>(`/api/allweather/days/${encodeURIComponent(date)}`);
+export const fetchAllWeatherDay = (date: string, strategy?: string | null) =>
+  getJson<AllWeatherDayDetail>(
+    `/api/allweather/days/${encodeURIComponent(date)}${strategy ? `?strategy=${encodeURIComponent(strategy)}` : ''}`,
+  );
 
 export const fetchShares = (code: string, limit: number) =>
   getJson<SharesResponse>(`/api/etfs/${code}/shares?limit=${limit}`);

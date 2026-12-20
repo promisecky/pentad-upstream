@@ -16,8 +16,21 @@ def overview(
     start: Optional[str] = None,  # noqa: UP045
     end: Optional[str] = None,  # noqa: UP045
 ) -> dict[str, Any]:
-    """全天候区间净值、回撤与宏观四象限输入。"""
+    """全天候区间净值、回撤与宏观四象限输入（附带纯进攻/纯防守净值）。"""
     try:
         return records_query.overview(start=start, end=end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/strategies/{strategy}")
+def strategy_overview(
+    strategy: str,
+    start: Optional[str] = None,  # noqa: UP045
+    end: Optional[str] = None,  # noqa: UP045
+) -> dict[str, Any]:
+    """纯进攻/纯防守区间日度序列与换仓区间数据。"""
+    try:
+        return records_query.strategy_overview(strategy, start=start, end=end)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -8,7 +8,7 @@ import { fetchRecordsOverview } from './api';
  * 接口返回的 drawdown / hs300_nav / hs300_drawdown / start_nav 都相对请求起点，
  * 因此这里只缓存每日原始行；读取某个区间时再按后端同样的口径重算。
  */
-export const RECORDS_CACHE_VERSION = 6;
+export const RECORDS_CACHE_VERSION = 7;
 
 const DB_NAME = 'pentad-records';
 const DB_VERSION = 1;

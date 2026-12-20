@@ -391,6 +391,17 @@ next_path_exposure[D] = round(prev_path_exposure
 
 ---
 
+### 伴生策略：纯进攻 / 纯防守（allweather-v8 同步维护）
+
+为了在记录页对比“全天候 vs 纯进攻 vs 纯防守”，两个伴生策略复用同一个 `step_day` 纯引擎，不改任何选基/仓位规则：
+
+- **`pure_attack`**：每日把宏观替换为强制牛市（`risk_condition=False, up_ratio_ma10=None`）后再调用 `step_day`；初始现金在固定节点建仓后保持 `attack`，保留波动率 overlay、主题乘数、`split_clean` 与 v8 拆分共识双保护；
+- **`pure_defense`**：每日把宏观替换为强制熊市（`risk_condition=True, up_ratio_ma10=None`）后再调用 `step_day`；初始现金在固定节点建仓后保持 `defense`，沿用 `defense-v6` 的 top3 + 40/60 逆波动与国债目标；
+- 展示用 `macro` / `regime` 会替换回当日**实际宏观**，避免把强制方向误显示为真实宏观；`overlay_exposure` / `theme_risk_multiplier` 等字段照常记录（防御目标不使用它们）；
+- 持久化在独立四张表 `strategy_state_daily` / `strategy_position_daily` / `strategy_pnl_daily` / `strategy_trade_ledger`，主键带 `strategy` 列（`pure_attack` / `pure_defense`）；`rule_version` 记录 `allweather-v8`，共享 `allweather_history_revision`；
+- **写入链路**：`run_day_if_stale` 在全天候单日写入后调用 `runtime.peers.run_peer_day_if_stale` 追加两策略；`run_allweather_numpy` 在全量区间写入后调用 `numpy_tasks.peers.run_peer_range_numpy` 同步重建两策略（`reset` 时先清区间）；两者缺失历史断点时拒绝中途起跑，提示先全量重建；
+- **记录页**：`/api/records/overview` 在每个全天候行附 `pure_attack_nav` / `pure_defense_nav`；`/api/records/strategies/{pure_attack|pure_defense}` 返回完整区间行与 `pnl` 供换仓区间 Tab；`/api/allweather/days/{date}?strategy=...` 返回对应日度持仓/归因/成交；`snapshot` 与盘中 preview 暂不包含伴生策略。
+
 ## 6. 收益与执行
 
 ### 盯市

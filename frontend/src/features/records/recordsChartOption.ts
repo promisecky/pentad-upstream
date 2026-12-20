@@ -5,11 +5,34 @@ import { MACRO_REGIMES, type MacroRegime } from '@/features/macro/regime';
 import type { DangerEpisode } from './recordsDanger';
 
 const STRATEGY_COLOR = '#fa8c16';
+const PURE_ATTACK_COLOR = '#cf1322';
+const PURE_DEFENSE_COLOR = '#13c2c2';
 const BENCHMARK_COLOR = '#722ed1';
 const MA_COLOR = '#ad6800';
 const BREADTH_COLOR = '#13c2c2';
 const UP_RATIO_COLOR = '#1677ff';
-const DD_COLOR = '#cf1322';
+const DD_COLOR = '#faad14';
+
+export type NavSeriesKey = 'allweather' | 'pure_attack' | 'pure_defense' | 'hs300';
+export type NavSeriesVisibility = Record<NavSeriesKey, boolean>;
+
+export const NAV_SERIES_OPTIONS: Array<{
+  key: NavSeriesKey;
+  label: string;
+  color: string;
+}> = [
+  { key: 'allweather', label: '全天候', color: STRATEGY_COLOR },
+  { key: 'pure_attack', label: '纯进攻', color: PURE_ATTACK_COLOR },
+  { key: 'pure_defense', label: '纯防守', color: PURE_DEFENSE_COLOR },
+  { key: 'hs300', label: '沪深300', color: BENCHMARK_COLOR },
+];
+
+export const DEFAULT_NAV_SERIES_VISIBILITY: NavSeriesVisibility = {
+  allweather: true,
+  pure_attack: false,
+  pure_defense: false,
+  hs300: false,
+};
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
 
@@ -303,13 +326,31 @@ function dangerTooltipHtml(
   ].join('');
 }
 
+function drawdownAt(
+  rows: RecordsOverviewRow[],
+  index: number,
+  valueOf: (row: RecordsOverviewRow) => number | null | undefined,
+): number | null {
+  let peak: number | null = null;
+  for (let i = 0; i <= index; i += 1) {
+    const value = valueOf(rows[i]);
+    if (value == null || !Number.isFinite(value) || value <= 0) continue;
+    peak = peak == null ? value : Math.max(peak, value);
+  }
+  const current = valueOf(rows[index]);
+  if (current == null || peak == null || peak <= 0) return null;
+  return current / peak - 1;
+}
+
 function tooltipHtml(
   rows: RecordsOverviewRow[],
   index: number,
   dangerEpisodes: DangerEpisode[],
+  visible: NavSeriesVisibility,
 ): string {
   const row = rows[index];
   if (!row) return '';
+  const previous = index > 0 ? rows[index - 1] : undefined;
   const dangerEpisode = dangerEpisodes.find(
     (episode) => index >= episode.startIndex && index <= episode.endIndex,
   );
@@ -324,6 +365,28 @@ function tooltipHtml(
   const pnl = [...(row.pnl ?? [])].sort(compareByName);
   const firstNav = rows.find((item) => item.nav != null)?.nav ?? null;
   const cumulative = firstNav != null && firstNav > 0 ? row.nav / firstNav - 1 : null;
+  const firstPureAttack = rows.find((item) => item.pure_attack_nav != null)?.pure_attack_nav ?? null;
+  const pureAttackCumulative =
+    row.pure_attack_nav != null && firstPureAttack != null && firstPureAttack > 0
+      ? row.pure_attack_nav / firstPureAttack - 1
+      : null;
+  const pureAttackDaily =
+    row.pure_attack_nav != null &&
+    previous?.pure_attack_nav != null &&
+    previous.pure_attack_nav > 0
+      ? row.pure_attack_nav / previous.pure_attack_nav - 1
+      : null;
+  const firstPureDefense = rows.find((item) => item.pure_defense_nav != null)?.pure_defense_nav ?? null;
+  const pureDefenseCumulative =
+    row.pure_defense_nav != null && firstPureDefense != null && firstPureDefense > 0
+      ? row.pure_defense_nav / firstPureDefense - 1
+      : null;
+  const pureDefenseDaily =
+    row.pure_defense_nav != null &&
+    previous?.pure_defense_nav != null &&
+    previous.pure_defense_nav > 0
+      ? row.pure_defense_nav / previous.pure_defense_nav - 1
+      : null;
   const firstHs300Close = rows.find((item) => item.hs300_close != null)?.hs300_close ?? null;
   const hs300Cumulative =
     row.hs300_nav != null
@@ -331,57 +394,160 @@ function tooltipHtml(
       : firstHs300Close != null && firstHs300Close > 0 && row.hs300_close != null
         ? row.hs300_close / firstHs300Close - 1
         : null;
-  const metrics = [
-    metricHtml('净值', row.nav.toFixed(4)),
-    metricHtml('区间累计', signedPctText(cumulative), toneClass(cumulative)),
-    metricHtml('沪深300累计', signedPctText(hs300Cumulative), toneClass(hs300Cumulative)),
-    metricHtml('当日收益', signedPctText(row.day_return), toneClass(row.day_return)),
-    metricHtml('本段收益', signedPctText(row.segment_return), toneClass(row.segment_return)),
-    metricHtml('收盘持仓', `${row.positions_count} 只`),
-    metricHtml('现金', pctText(row.cash_weight, 2)),
-    metricHtml('暴露路径信号', pctText(row.overlay_exposure, 2)),
-    metricHtml('结构风控乘数', pctText(row.theme_risk_multiplier, 2)),
-  ];
-  if (row.is_rebalance && row.closed_segment_return != null) {
-    metrics.splice(5, 0, metricHtml('上段收益', signedPctText(row.closed_segment_return), toneClass(row.closed_segment_return)));
+  const hs300Daily =
+    row.hs300_close != null &&
+    previous?.hs300_close != null &&
+    previous.hs300_close > 0
+      ? row.hs300_close / previous.hs300_close - 1
+      : null;
+
+  const selectedSeries: Array<{
+    key: NavSeriesKey;
+    label: string;
+    color: string;
+    cumulative: number | null;
+    daily: number | null;
+  }> = [];
+  if (visible.allweather) {
+    selectedSeries.push({
+      key: 'allweather',
+      label: '全天候',
+      color: STRATEGY_COLOR,
+      cumulative,
+      daily: row.day_return,
+    });
   }
+  if (visible.pure_attack) {
+    selectedSeries.push({
+      key: 'pure_attack',
+      label: '纯进攻',
+      color: PURE_ATTACK_COLOR,
+      cumulative: pureAttackCumulative,
+      daily: pureAttackDaily,
+    });
+  }
+  if (visible.pure_defense) {
+    selectedSeries.push({
+      key: 'pure_defense',
+      label: '纯防守',
+      color: PURE_DEFENSE_COLOR,
+      cumulative: pureDefenseCumulative,
+      daily: pureDefenseDaily,
+    });
+  }
+  if (visible.hs300) {
+    selectedSeries.push({
+      key: 'hs300',
+      label: '沪深300',
+      color: BENCHMARK_COLOR,
+      cumulative: hs300Cumulative,
+      daily: hs300Daily,
+    });
+  }
+
+  const comparisonHtml = selectedSeries.length
+    ? [
+        '<div class="records-tooltip__compare">',
+        '<div class="records-tooltip__compare-head"><span>已选曲线</span><span>区间累计</span><span>当日</span></div>',
+        ...selectedSeries.map(
+          (item) =>
+            '<div class="records-tooltip__compare-row">' +
+            `<span class="records-tooltip__compare-name"><i style="background:${item.color}"></i>${item.label}</span>` +
+            `<span class="records-tooltip__num ${toneClass(item.cumulative)}">${signedPctText(item.cumulative)}</span>` +
+            `<span class="records-tooltip__num ${toneClass(item.daily)}">${signedPctText(item.daily)}</span>` +
+            '</div>',
+        ),
+        '</div>',
+      ].join('')
+    : '';
+
+  const detailMetrics = visible.allweather
+    ? [
+        metricHtml('净值', row.nav.toFixed(4)),
+        metricHtml('本段收益', signedPctText(row.segment_return), toneClass(row.segment_return)),
+        ...(row.is_rebalance && row.closed_segment_return != null
+          ? [metricHtml('上段收益', signedPctText(row.closed_segment_return), toneClass(row.closed_segment_return))]
+          : []),
+        metricHtml('收盘持仓', `${row.positions_count} 只`),
+        metricHtml('现金', pctText(row.cash_weight, 2)),
+        metricHtml('暴露路径信号', pctText(row.overlay_exposure, 2)),
+        metricHtml('结构风控乘数', pctText(row.theme_risk_multiplier, 2)),
+      ]
+    : [];
+  const detailHtml = visible.allweather
+    ? [
+        `<div class="records-tooltip__metrics">${detailMetrics.join('')}</div>`,
+        '<div class="records-tooltip__section">',
+        '<span>盘前持仓 · 当日贡献</span>',
+        `<span class="records-tooltip__section-total">合计 <span class="${toneClass(row.day_return)}">${signedPctText(row.day_return)}</span></span>`,
+        '</div>',
+        pnl.length
+          ? '<div class="records-tooltip__columns"><span>标的</span><span>权重</span><span>涨跌</span><span>贡献</span></div>' +
+            pnl.map(contributionHtml).join('')
+          : '<div class="records-tooltip__empty">空仓，无 ETF 贡献</div>',
+      ].join('')
+    : '';
+
+  const drawdownItems: Array<{ label: string; value: number | null; color?: string }> = [];
+  if (visible.allweather) {
+    drawdownItems.push({ label: '全天候回撤', value: row.drawdown, color: DD_COLOR });
+  }
+  if (visible.pure_attack) {
+    drawdownItems.push({
+      label: '纯进攻回撤',
+      value: drawdownAt(rows, index, (item) => item.pure_attack_nav),
+      color: PURE_ATTACK_COLOR,
+    });
+  }
+  if (visible.pure_defense) {
+    drawdownItems.push({
+      label: '纯防守回撤',
+      value: drawdownAt(rows, index, (item) => item.pure_defense_nav),
+      color: PURE_DEFENSE_COLOR,
+    });
+  }
+  if (visible.hs300) {
+    drawdownItems.push({ label: '沪深300回撤', value: row.hs300_drawdown, color: BENCHMARK_COLOR });
+  }
+  const drawdownHtml = drawdownItems.length
+    ? [
+        '<div class="records-tooltip__drawdown">',
+        '<div class="records-tooltip__drawdown-title">当前回撤</div>',
+        ...drawdownItems.map(
+          (item) =>
+            '<div class="records-tooltip__drawdown-row">' +
+            `<span class="records-tooltip__drawdown-label"><i style="background:${item.color ?? '#8c8c8c'}"></i>${item.label}</span>` +
+            `<span class="${toneClass(item.value)}">${signedPctText(item.value)}</span>` +
+            '</div>',
+        ),
+        '</div>',
+      ].join('')
+    : '';
+
   return [
-    `<div class="records-tooltip">`,
-    `<div class="records-tooltip__head">`,
-    `<div><span class="records-tooltip__date">${escapeHtml(row.date)}</span>` +
-      `<span class="records-tooltip__state" style="color:${stateColor}">${STATE_LABEL[row.state] ?? escapeHtml(row.state)}</span></div>`,
+    '<div class="records-tooltip">',
+    '<div class="records-tooltip__head">',
+    '<div>' +
+      `<span class="records-tooltip__date">${escapeHtml(row.date)}</span>` +
+      (visible.allweather
+        ? `<span class="records-tooltip__state" style="color:${stateColor}">${STATE_LABEL[row.state] ?? escapeHtml(row.state)}</span>`
+        : '') +
+      '</div>',
     regimeMeta
       ? `<span class="records-tooltip__regime" style="color:${regimeMeta.color}">${regimeMeta.label}</span>`
       : '',
-    `</div>`,
+    '</div>',
     dangerTooltipHtml(dangerEpisode, index, row),
-    `<div class="records-tooltip__metrics">${metrics.join('')}</div>`,
-    `<div class="records-tooltip__section">`,
-    `<span>盘前持仓 · 当日贡献</span>`,
-    `<span class="records-tooltip__section-total">合计 <span class="${toneClass(row.day_return)}">${signedPctText(row.day_return)}</span></span>`,
-    `</div>`,
-    pnl.length
-      ? `<div class="records-tooltip__columns"><span>标的</span><span>权重</span><span>涨跌</span><span>贡献</span></div>` +
-        pnl.map(contributionHtml).join('')
-      : `<div class="records-tooltip__empty">空仓，无 ETF 贡献</div>`,
-    `<div class="records-tooltip__footer">`,
+    comparisonHtml,
+    detailHtml,
+    '<div class="records-tooltip__footer">',
     `广度 ${pctText(row.breadth60)} / 阈值 ${pctText(row.breadth_threshold)} · ` +
       `10日均上涨ETF ${pctText(row.up_ratio_ma10, 1)} · ` +
       `沪深300 ${row.hs300_close == null ? '—' : row.hs300_close.toFixed(2)} / MA250 ${row.hs300_ma250 == null ? '—' : row.hs300_ma250.toFixed(2)}`,
-    `<div class="records-tooltip__hint">点击查看当日持仓、归因与成交</div>`,
-    `<div class="records-tooltip__drawdown">`,
-    `<div class="records-tooltip__drawdown-title">当前回撤</div>`,
-    `<div class="records-tooltip__drawdown-row">`,
-    `<span>策略回撤</span>`,
-    `<span class="${toneClass(row.drawdown)}">${signedPctText(row.drawdown)}</span>`,
-    `</div>`,
-    `<div class="records-tooltip__drawdown-row">`,
-    `<span>沪深300回撤</span>`,
-    `<span class="${toneClass(row.hs300_drawdown)}">${signedPctText(row.hs300_drawdown)}</span>`,
-    `</div>`,
-    `</div>`,
-    `</div>`,
-    `</div>`,
+    '<div class="records-tooltip__hint">点击查看当日持仓、归因与成交</div>',
+    drawdownHtml,
+    '</div>',
+    '</div>',
   ].join('');
 }
 
@@ -392,6 +558,7 @@ export function buildRecordsChartOption(
   dangerEpisodes: DangerEpisode[] = [],
   chartHeight?: number,
   chartWidth?: number,
+  visibleNavSeries: NavSeriesVisibility = DEFAULT_NAV_SERIES_VISIBILITY,
 ): EChartsOption | null {
   const rows = data.rows;
   if (rows.length < 2) return null;
@@ -413,9 +580,21 @@ export function buildRecordsChartOption(
   const dates = rows.map((row) => row.date);
   const regimes = rows.map(chartRegimeOf);
   const firstNav = data.start_nav ?? rows[0].nav;
+  const firstPureAttackNav = rows.find((row) => row.pure_attack_nav != null)?.pure_attack_nav ?? null;
+  const firstPureDefenseNav = rows.find((row) => row.pure_defense_nav != null)?.pure_defense_nav ?? null;
   const thresholdPct = (rows.find((row) => row.breadth_threshold != null)?.breadth_threshold ?? 0.3) * 100;
 
   const navPct = rows.map((row) => (firstNav ? Number(((row.nav / firstNav - 1) * 100).toFixed(2)) : null));
+  const pureAttackPct = rows.map((row) =>
+    row.pure_attack_nav != null && firstPureAttackNav
+      ? Number(((row.pure_attack_nav / firstPureAttackNav - 1) * 100).toFixed(2))
+      : null,
+  );
+  const pureDefensePct = rows.map((row) =>
+    row.pure_defense_nav != null && firstPureDefenseNav
+      ? Number(((row.pure_defense_nav / firstPureDefenseNav - 1) * 100).toFixed(2))
+      : null,
+  );
   const hs300Pct = rows.map((row) =>
     row.hs300_nav == null ? null : Number(((row.hs300_nav - 1) * 100).toFixed(2)),
   );
@@ -436,6 +615,17 @@ export function buildRecordsChartOption(
   const hs300Drawdown = rows.map((row) =>
     row.hs300_drawdown == null ? null : Number((row.hs300_drawdown * 100).toFixed(2)),
   );
+  const pureDrawdown = (getter: (row: RecordsOverviewRow) => number | null | undefined) => {
+    let peak: number | null = null;
+    return rows.map((row) => {
+      const value = getter(row);
+      if (value == null || !Number.isFinite(value) || value <= 0) return null;
+      peak = peak == null ? value : Math.max(peak, value);
+      return Number(((value / peak - 1) * 100).toFixed(2));
+    });
+  };
+  const pureAttackDrawdown = pureDrawdown((row) => row.pure_attack_nav);
+  const pureDefenseDrawdown = pureDrawdown((row) => row.pure_defense_nav);
 
   const areaByRegime: Record<RecordsRegime, AreaRange[]> = {
     danger: [],
@@ -545,17 +735,18 @@ export function buildRecordsChartOption(
         const index = (params as Array<{ dataIndex?: number }>).find(
           (item) => typeof item.dataIndex === 'number',
         )?.dataIndex;
-        return index == null ? '' : tooltipHtml(rows, index, dangerEpisodes);
+        return index == null ? '' : tooltipHtml(rows, index, dangerEpisodes, visibleNavSeries);
       },
     },
     legend: {
+      type: isMobile ? 'scroll' : 'plain',
       top: 0,
       left: 'center',
       itemGap: isMobile ? 6 : 10,
       itemWidth: isMobile ? 8 : 10,
       itemHeight: isMobile ? 7 : 8,
       textStyle: { fontSize: isMobile ? 9 : 10, color: '#8c8c8c' },
-      data: ['全天候策略', '沪深300', 'MA250偏离', 'breadth60', '10日均上涨'],
+      data: ['MA250偏离', 'breadth60', '10日均上涨'],
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
     grid: [
@@ -709,60 +900,136 @@ export function buildRecordsChartOption(
           data: [{ yAxis: 35 }],
         },
       },
-      {
-        name: '全天候策略',
-        type: 'line',
-        xAxisIndex: 1,
-        yAxisIndex: 2,
-        showSymbol: false,
-        connectNulls: false,
-        data: navPct,
-        lineStyle: { width: 2, color: STRATEGY_COLOR },
-        itemStyle: { color: STRATEGY_COLOR },
-        z: 4,
-        markLine: {
-          silent: true,
-          symbol: 'none',
-          data: stateChanges,
-        },
-      },
-      {
-        name: '沪深300',
-        type: 'line',
-        xAxisIndex: 1,
-        yAxisIndex: 2,
-        showSymbol: false,
-        connectNulls: false,
-        data: hs300Pct,
-        lineStyle: { width: 1.5, color: BENCHMARK_COLOR },
-        itemStyle: { color: BENCHMARK_COLOR },
-        z: 3,
-      },
-      {
-        name: '策略回撤',
-        type: 'line',
-        xAxisIndex: 2,
-        yAxisIndex: 3,
-        showSymbol: false,
-        connectNulls: false,
-        data: strategyDrawdown,
-        lineStyle: { width: 1.5, color: DD_COLOR },
-        itemStyle: { color: DD_COLOR },
-        areaStyle: { color: 'rgba(207,19,34,0.08)' },
-        z: 3,
-      },
-      {
-        name: '沪深300回撤',
-        type: 'line',
-        xAxisIndex: 2,
-        yAxisIndex: 3,
-        showSymbol: false,
-        connectNulls: false,
-        data: hs300Drawdown,
-        lineStyle: { width: 1, color: '#8c8c8c', type: 'dashed' },
-        itemStyle: { color: '#8c8c8c' },
-        z: 2,
-      },
+      ...(visibleNavSeries.allweather
+        ? [
+            {
+              name: '全天候',
+              type: 'line',
+              xAxisIndex: 1,
+              yAxisIndex: 2,
+              showSymbol: false,
+              connectNulls: false,
+              data: navPct,
+              lineStyle: { width: 2, color: STRATEGY_COLOR },
+              itemStyle: { color: STRATEGY_COLOR },
+              z: 4,
+              markLine: { silent: true, symbol: 'none', data: stateChanges },
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.pure_attack
+        ? [
+            {
+              name: '纯进攻',
+              type: 'line',
+              xAxisIndex: 1,
+              yAxisIndex: 2,
+              showSymbol: false,
+              connectNulls: false,
+              data: pureAttackPct,
+              lineStyle: { width: 2, color: PURE_ATTACK_COLOR },
+              itemStyle: { color: PURE_ATTACK_COLOR },
+              z: 4,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.pure_defense
+        ? [
+            {
+              name: '纯防守',
+              type: 'line',
+              xAxisIndex: 1,
+              yAxisIndex: 2,
+              showSymbol: false,
+              connectNulls: false,
+              data: pureDefensePct,
+              lineStyle: { width: 1.5, color: PURE_DEFENSE_COLOR },
+              itemStyle: { color: PURE_DEFENSE_COLOR },
+              z: 3,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.hs300
+        ? [
+            {
+              name: '沪深300',
+              type: 'line',
+              xAxisIndex: 1,
+              yAxisIndex: 2,
+              showSymbol: false,
+              connectNulls: false,
+              data: hs300Pct,
+              lineStyle: { width: 1.5, color: BENCHMARK_COLOR },
+              itemStyle: { color: BENCHMARK_COLOR },
+              z: 3,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.allweather
+        ? [
+            {
+              name: '全天候回撤',
+              type: 'line',
+              xAxisIndex: 2,
+              yAxisIndex: 3,
+              showSymbol: false,
+              connectNulls: false,
+              data: strategyDrawdown,
+              lineStyle: { width: 1.5, color: DD_COLOR },
+              itemStyle: { color: DD_COLOR },
+              areaStyle: { color: 'rgba(250,173,20,0.12)' },
+              z: 3,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.pure_attack
+        ? [
+            {
+              name: '纯进攻回撤',
+              type: 'line',
+              xAxisIndex: 2,
+              yAxisIndex: 3,
+              showSymbol: false,
+              connectNulls: false,
+              data: pureAttackDrawdown,
+              lineStyle: { width: 1.2, color: PURE_ATTACK_COLOR, type: 'dashed' },
+              itemStyle: { color: PURE_ATTACK_COLOR },
+              z: 2,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.pure_defense
+        ? [
+            {
+              name: '纯防守回撤',
+              type: 'line',
+              xAxisIndex: 2,
+              yAxisIndex: 3,
+              showSymbol: false,
+              connectNulls: false,
+              data: pureDefenseDrawdown,
+              lineStyle: { width: 1.2, color: PURE_DEFENSE_COLOR, type: 'dashed' },
+              itemStyle: { color: PURE_DEFENSE_COLOR },
+              z: 2,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.hs300
+        ? [
+            {
+              name: '沪深300回撤',
+              type: 'line',
+              xAxisIndex: 2,
+              yAxisIndex: 3,
+              showSymbol: false,
+              connectNulls: false,
+              data: hs300Drawdown,
+              lineStyle: { width: 1, color: '#8c8c8c', type: 'dashed' },
+              itemStyle: { color: '#8c8c8c' },
+              z: 2,
+            },
+          ]
+        : []),
       ...backgroundSeries,
       {
         name: '危险区间标注',

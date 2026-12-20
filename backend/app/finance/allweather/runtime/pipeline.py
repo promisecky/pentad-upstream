@@ -128,12 +128,16 @@ def run_day_if_stale(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
     )
     result = step_day(state, facts.load_day(day, state))
     save_day(conn, result, ALLWEATHER_RULE_VERSION)
+    from app.finance.allweather.runtime.peers import run_peer_day_if_stale
+
+    peers = run_peer_day_if_stale(conn, day)
     return {
         "date": day,
         "state": result.state,
         "nav": result.nav,
         "is_rebalance": result.is_rebalance,
         "data_status": result.data_status,
+        "peers": peers,
     }
 
 

@@ -1,16 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
+  App as AntdApp,
   Button,
   Card,
-  Col,
+  Checkbox,
   DatePicker,
   Empty,
   Grid,
-  Row,
   Segmented,
   Space,
-  Statistic,
   Tag,
   Tooltip,
   Typography,
@@ -25,16 +24,22 @@ import RecordsDangerPanel from './RecordsDangerPanel';
 import RecordsRangePanel from './RecordsRangePanel';
 import RecordsSegmentsCard from './RecordsSegmentsCard';
 import {
+  DEFAULT_NAV_SERIES_VISIBILITY,
+  NAV_SERIES_OPTIONS,
   RECORDS_REGIMES,
   RECORDS_REGIME_ORDER,
   buildRecordsChartOption,
   recordsChartHeight,
   recordsPlotBand,
+  type NavSeriesKey,
+  type NavSeriesVisibility,
 } from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
 import { DANGER_MERGE_GAP_DAYS, findDangerEpisodes } from './recordsDanger';
+import { computeVisibleNavMetrics } from './recordsMetrics';
 import { computeRangeStats, type RangeSelection } from './recordsRange';
-import { useRecordsOverview } from './useRecords';
+import type { RecordsOverviewRow, RecordsStrategy } from '@/api/types';
+import { useRecordsOverview, useRecordsStrategy } from './useRecords';
 
 type Range = '1y' | '3y' | 'all' | 'custom' | `saved:${string}`;
 
@@ -97,6 +102,28 @@ function fmtRatio(value: number | null): string {
   return value == null || !Number.isFinite(value) ? '—' : value.toFixed(2);
 }
 
+function seriesStatus(
+  key: NavSeriesKey,
+  last: RecordsOverviewRow | undefined,
+): { text: string; suffix: string; color?: string } {
+  if (key === 'allweather') {
+    if (!last) return { text: '—', suffix: '' };
+    return {
+      text: STATE_LABEL[last.state] ?? last.state,
+      suffix: last.regime === 'bear' ? '熊市' : last.regime === 'bull' ? '牛市' : '',
+      color:
+        last.state === 'defense'
+          ? 'var(--pentad-amber)'
+          : last.state === 'attack'
+            ? 'var(--pentad-up)'
+            : undefined,
+    };
+  }
+  if (key === 'pure_attack') return { text: '始终进攻', suffix: '', color: 'var(--pentad-up)' };
+  if (key === 'pure_defense') return { text: '始终防御', suffix: '', color: 'var(--pentad-amber)' };
+  return { text: '基准', suffix: '', color: 'var(--pentad-muted)' };
+}
+
 /** 把某个交易日的 x 轴坐标换算成图表容器内的像素横坐标。 */
 function datePixel(chart: ECharts, date: string): number | null {
   const pixel = chart.convertToPixel({ xAxisIndex: 1 }, date);
@@ -133,12 +160,18 @@ export default function RecordsPage() {
   }, []);
   useEffect(() => () => chartResizeObserver.current?.disconnect(), []);
   const queryClient = useQueryClient();
+  const { message } = AntdApp.useApp();
+  const [clearingCache, setClearingCache] = useState(false);
   const [range, setRange] = useState<Range>('3y');
   const [customStart, setCustomStart] = useState<string | null>(null);
   const [savedRanges, setSavedRanges] = useState<SavedRange[]>(loadSavedRanges);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [rangeMode, setRangeMode] = useState(false);
   const [rangeSelection, setRangeSelection] = useState<RangeSelection | null>(null);
+  const [segmentStrategy, setSegmentStrategy] = useState<RecordsStrategy>('allweather');
+  const [navVisibility, setNavVisibility] = useState<NavSeriesVisibility>(
+    DEFAULT_NAV_SERIES_VISIBILITY,
+  );
 
   useEffect(() => {
     try {
@@ -207,6 +240,14 @@ export default function RecordsPage() {
   const overview = useRecordsOverview(start);
   const data = overview.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
+  const strategyOverview = useRecordsStrategy(
+    segmentStrategy === 'allweather' ? null : segmentStrategy,
+    start,
+  );
+  const activeSegmentRows = useMemo(
+    () => (segmentStrategy === 'allweather' ? rows : strategyOverview.data?.rows ?? []),
+    [segmentStrategy, rows, strategyOverview.data],
+  );
   const dangerEpisodes = useMemo(() => findDangerEpisodes(rows), [rows]);
   const baseChartHeight = screens.md ? 680 : 540;
   const chartHeight = useMemo(
@@ -222,6 +263,10 @@ export default function RecordsPage() {
   }, [rows]);
   const plotBand = useMemo(() => recordsPlotBand(chartHeight, isMobile), [chartHeight, isMobile]);
   const rangeStats = useMemo(() => computeRangeStats(rows, rangeSelection), [rows, rangeSelection]);
+  const visibleNavMetrics = useMemo(
+    () => computeVisibleNavMetrics(rows, navVisibility),
+    [rows, navVisibility],
+  );
 
   const hideRangeBand = useCallback(() => {
     if (rangeBandRef.current) rangeBandRef.current.style.display = 'none';
@@ -353,43 +398,40 @@ export default function RecordsPage() {
   const option = useMemo(
     () =>
       data
-        ? buildRecordsChartOption(data, isMobile, dangerEpisodes, chartHeight, chartWidth ?? undefined)
+        ? buildRecordsChartOption(
+            data,
+            isMobile,
+            dangerEpisodes,
+            chartHeight,
+            chartWidth ?? undefined,
+            navVisibility,
+          )
         : null,
-    [data, isMobile, dangerEpisodes, chartHeight, chartWidth],
+    [data, isMobile, dangerEpisodes, chartHeight, chartWidth, navVisibility],
   );
 
-  const first = rows[0];
-  const last = rows[rows.length - 1];
-  const cumulative = first && last && first.nav ? last.nav / first.nav - 1 : null;
-  const hs300Cumulative = last?.hs300_nav == null ? null : last.hs300_nav - 1;
-  const excess = cumulative == null || hs300Cumulative == null ? null : cumulative - hs300Cumulative;
-  const maxDrawdown = rows.length
-    ? Math.min(...rows.map((row) => row.drawdown ?? 0))
-    : null;
-  const dailyReturns = rows
-    .slice(1)
-    .map((row) => row.day_return)
-    .filter((value): value is number => value != null && Number.isFinite(value));
-  const meanDaily = dailyReturns.length
-    ? dailyReturns.reduce((sum, value) => sum + value, 0) / dailyReturns.length
-    : null;
-  const dailyStd =
-    meanDaily == null || dailyReturns.length < 2
-      ? null
-      : Math.sqrt(
-          dailyReturns.reduce((sum, value) => sum + (value - meanDaily) ** 2, 0) /
-            (dailyReturns.length - 1),
-        );
-  const sharpe = meanDaily == null || !dailyStd ? null : (meanDaily / dailyStd) * Math.sqrt(252);
-  const periods = Math.max(rows.length - 1, 1);
-  const annualized = cumulative != null && 1 + cumulative > 0 && rows.length > 1
-    ? Math.pow(1 + cumulative, 252 / periods) - 1
-    : null;
-  const calmar =
-    annualized != null && maxDrawdown != null && maxDrawdown < 0
-      ? annualized / Math.abs(maxDrawdown)
-      : null;
-  const selectedRow = selectedDate ? rows.find((row) => row.date === selectedDate) : undefined;
+  const lastRow = rows[rows.length - 1];
+  const selectedRow = selectedDate
+    ? activeSegmentRows.find((row) => row.date === selectedDate)
+    : undefined;
+
+  const toggleNavSeries = (key: NavSeriesKey, checked: boolean) => {
+    setNavVisibility((previous) => ({ ...previous, [key]: checked }));
+  };
+
+  const handleClearCache = async () => {
+    if (clearingCache) return;
+    setClearingCache(true);
+    try {
+      await clearRecordsCache();
+      await queryClient.invalidateQueries({ queryKey: ['records'] });
+      message.success('本地记录缓存已清理，正在重新拉取当前区间');
+    } catch (error) {
+      message.error(`清理缓存失败：${String(error)}`);
+    } finally {
+      setClearingCache(false);
+    }
+  };
 
   const toggleRangeMode = () => {
     const next = !rangeMode;
@@ -527,16 +569,16 @@ export default function RecordsPage() {
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <Card size="small">
         <Typography.Title level={4} style={{ margin: 0 }}>
-          全天候记录
+          策略记录
         </Typography.Title>
         <Typography.Text type="secondary">
-          按日观察净值与回撤；悬停查看 ETF 贡献，点击查看完整归因与成交。
+          全天候、纯进攻、纯防守三策略净值对比；换仓区间可切换策略 Tab，悬停查看 ETF 贡献，点击查看完整归因与成交。
         </Typography.Text>
       </Card>
 
       <Card
         size="small"
-        title="全天候走势"
+        title="策略净值走势"
         extra={
           <div className="records-toolbar">
             <Segmented
@@ -599,18 +641,16 @@ export default function RecordsPage() {
                   更新中…
                 </Typography.Text>
               ) : null}
-              <Typography.Link
-                className="records-toolbar__refresh"
-                style={{ fontSize: 11, whiteSpace: 'nowrap' }}
-                title="清除本地记录缓存并重新拉取当前区间，全量重建后可手动刷新"
-                onClick={() => {
-                  void clearRecordsCache().then(() =>
-                    queryClient.invalidateQueries({ queryKey: ['records', 'overview'] }),
-                  );
-                }}
-              >
-                刷新历史
-              </Typography.Link>
+              <Tooltip title="清空浏览器 IndexedDB 中的记录缓存，并重新拉取当前区间（全量重建/发布后使用）">
+                <Button
+                  size="small"
+                  loading={clearingCache}
+                  onClick={() => void handleClearCache()}
+                  style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+                >
+                  清理缓存
+                </Button>
+              </Tooltip>
             </div>
           </div>
         }
@@ -620,71 +660,116 @@ export default function RecordsPage() {
         ) : overview.isLoading ? (
           <Card size="small" loading />
         ) : !data || rows.length < 2 ? (
-          <Empty description="该区间暂无全天候记录" />
+          <Empty description="该区间暂无策略记录" />
         ) : (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
-            <Row gutter={[16, 12]}>
-              <Col xs={12} sm={8} lg={4}>
-                <Statistic
-                  title="区间累计"
-                  value={fmtSignedPct(cumulative)}
-                  valueStyle={{ color: returnColor(cumulative) }}
-                />
-              </Col>
-              <Col xs={12} sm={8} lg={4}>
-                <Statistic
-                  title="最大回撤"
-                  value={fmtSignedPct(maxDrawdown)}
-                  valueStyle={{ color: returnColor(maxDrawdown) }}
-                />
-              </Col>
-              <Col xs={12} sm={8} lg={4}>
-                <Statistic
-                  title={
-                    <Tooltip title="按日收益年化：日收益均值 ÷ 日收益标准差 × √252，无风险利率按 0。">
-                      <span>夏普比率</span>
-                    </Tooltip>
-                  }
-                  value={fmtRatio(sharpe)}
-                />
-              </Col>
-              <Col xs={12} sm={8} lg={4}>
-                <Statistic
-                  title={
-                    <Tooltip title="区间年化收益 ÷ 最大回撤绝对值；最大回撤为 0 时不展示。">
-                      <span>卡玛比率</span>
-                    </Tooltip>
-                  }
-                  value={fmtRatio(calmar)}
-                />
-              </Col>
-              <Col xs={12} sm={8} lg={4}>
-                <Statistic
-                  title="相对沪深300"
-                  value={fmtSignedPct(excess)}
-                  valueStyle={{ color: returnColor(excess) }}
-                />
-              </Col>
-              <Col xs={12} sm={8} lg={4}>
-                <Statistic
-                  title="当前状态"
-                  value={STATE_LABEL[last.state] ?? last.state}
-                  valueStyle={{
-                    color:
-                      last.state === 'defense'
-                        ? 'var(--pentad-amber)'
-                        : last.state === 'attack'
-                          ? 'var(--pentad-up)'
-                          : undefined,
-                  }}
-                  suffix={
-                    <Typography.Text type="secondary">
-                      {last.regime === 'bear' ? '熊市' : last.regime === 'bull' ? '牛市' : '—'}
-                    </Typography.Text>
-                  }
-                />
-              </Col>
-            </Row>
+            {visibleNavMetrics.length > 0 ? (
+              <div className="records-metrics" role="table" aria-label="已勾选曲线区间指标">
+                <div className="records-metrics__row records-metrics__row--head" role="row">
+                  <span role="columnheader">曲线</span>
+                  <span role="columnheader" className="records-metrics__head-num">
+                    区间累计
+                  </span>
+                  <span role="columnheader" className="records-metrics__head-num">
+                    最大回撤
+                  </span>
+                  <Tooltip title="按日收益年化：日收益均值 ÷ 日收益标准差 × √252，无风险利率按 0。">
+                    <span role="columnheader" className="records-metrics__head-num">
+                      夏普比率
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="区间年化收益 ÷ 最大回撤绝对值；最大回撤为 0 时不展示。">
+                    <span role="columnheader" className="records-metrics__head-num">
+                      卡玛比率
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="当前曲线区间累计收益 − 沪深300 区间累计收益；沪深300 自身为基准。">
+                    <span role="columnheader" className="records-metrics__head-num">
+                      相对沪深300
+                    </span>
+                  </Tooltip>
+                  <span role="columnheader">当前状态</span>
+                </div>
+                {visibleNavMetrics.map((series) => {
+                  const status = seriesStatus(series.key, lastRow);
+                  return (
+                    <div key={series.key} className="records-metrics__row" role="row">
+                      <span className="records-metrics__name" role="cell">
+                        <i style={{ backgroundColor: series.color }} />
+                        {series.label}
+                      </span>
+                      <div
+                        className="records-metrics__cell records-metrics__cell--num"
+                        role="cell"
+                      >
+                        <span className="records-metrics__cell-label">区间累计</span>
+                        <span
+                          className="records-metrics__value"
+                          style={{ color: returnColor(series.cumulative) }}
+                        >
+                          {fmtSignedPct(series.cumulative)}
+                        </span>
+                      </div>
+                      <div
+                        className="records-metrics__cell records-metrics__cell--num"
+                        role="cell"
+                      >
+                        <span className="records-metrics__cell-label">最大回撤</span>
+                        <span
+                          className="records-metrics__value"
+                          style={{ color: returnColor(series.maxDrawdown) }}
+                        >
+                          {fmtSignedPct(series.maxDrawdown)}
+                        </span>
+                      </div>
+                      <div
+                        className="records-metrics__cell records-metrics__cell--num"
+                        role="cell"
+                      >
+                        <span className="records-metrics__cell-label">夏普比率</span>
+                        <span className="records-metrics__value">{fmtRatio(series.sharpe)}</span>
+                      </div>
+                      <div
+                        className="records-metrics__cell records-metrics__cell--num"
+                        role="cell"
+                      >
+                        <span className="records-metrics__cell-label">卡玛比率</span>
+                        <span className="records-metrics__value">{fmtRatio(series.calmar)}</span>
+                      </div>
+                      <div
+                        className="records-metrics__cell records-metrics__cell--num"
+                        role="cell"
+                      >
+                        <span className="records-metrics__cell-label">相对沪深300</span>
+                        <span
+                          className="records-metrics__value"
+                          style={{ color: returnColor(series.excess) }}
+                          title={series.key === 'hs300' ? '沪深300 自身为基准' : undefined}
+                        >
+                          {fmtSignedPct(series.excess)}
+                        </span>
+                      </div>
+                      <div className="records-metrics__cell" role="cell">
+                        <span className="records-metrics__cell-label">当前状态</span>
+                        <span
+                          className="records-metrics__state"
+                          style={{ color: status.color }}
+                        >
+                          {status.text}
+                          {status.suffix ? (
+                            <span className="records-metrics__state-suffix">{status.suffix}</span>
+                          ) : null}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                未勾选净值曲线，勾选上方开关后显示对应区间指标。
+              </Typography.Text>
+            )}
             <Space wrap size={8} style={{ fontSize: 12 }}>
               <Typography.Text type="secondary">
                 {data.start} → {data.end} · {data.count} 个交易日
@@ -704,6 +789,29 @@ export default function RecordsPage() {
               ))}
               <Typography.Text type="secondary">背景 = 执行口径（熊市 / 恐慌出清 / 其余宏观象限）；竖线 = 状态切换</Typography.Text>
             </Space>
+            <div className="records-series-toggles">
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                净值曲线
+              </Typography.Text>
+              {NAV_SERIES_OPTIONS.map((item) => (
+                <Checkbox
+                  key={item.key}
+                  checked={navVisibility[item.key]}
+                  onChange={(event) => toggleNavSeries(item.key, event.target.checked)}
+                >
+                  <span className="records-series-toggle-label">
+                    <span
+                      className="records-series-toggle-swatch"
+                      style={{
+                        backgroundColor: item.color,
+                        opacity: navVisibility[item.key] ? 1 : 0.3,
+                      }}
+                    />
+                    {item.label}
+                  </span>
+                </Checkbox>
+              ))}
+            </div>
             <RecordsRangePanel active={rangeMode} stats={rangeStats} onClear={clearRangeSelection} />
             {option ? (
               <div ref={chartContainerRef} className="records-chart-wrap">
@@ -739,7 +847,7 @@ export default function RecordsPage() {
             )}
             <RecordsDangerPanel episodes={dangerEpisodes} />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              上格：沪深300 / MA250 偏离、breadth60 与 10日均上涨ETF占比（蓝虚线 35% 为恐慌出清线）；中格：全天候与沪深300累计净值（红框 = 熊市区间，相邻间隔 ≤{DANGER_MERGE_GAP_DAYS} 个交易日的熊市合并为一段）；下格：回撤。
+              上格：沪深300 / MA250 偏离、breadth60 与 10日均上涨ETF占比（蓝虚线 35% 为恐慌出清线）；中格：按上方开关显示的净值曲线（红框 = 熊市区间，相邻间隔 ≤{DANGER_MERGE_GAP_DAYS} 个交易日的熊市合并为一段）；下格：回撤。
               超过 10 个交易日的区间必标时长与沪深300最大回撤，较短区间尽量标注；
               悬停红色区间可看本段熊市时长、实际熊市天数与沪深300最大回撤，全部区间见上方明细。
               悬停查看当日 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
@@ -749,11 +857,24 @@ export default function RecordsPage() {
       </Card>
 
       {data && rows.length > 0 && (
-        <RecordsSegmentsCard rows={rows} onDayClick={setSelectedDate} />
+        <RecordsSegmentsCard
+          rows={activeSegmentRows}
+          strategy={segmentStrategy}
+          loading={
+            segmentStrategy !== 'allweather' &&
+            (strategyOverview.isLoading || strategyOverview.isFetching)
+          }
+          onStrategyChange={(next) => {
+            setSegmentStrategy(next);
+            setSelectedDate(null);
+          }}
+          onDayClick={setSelectedDate}
+        />
       )}
 
       <RecordDayModal
         date={selectedDate}
+        strategy={segmentStrategy}
         overviewRow={selectedRow}
         onClose={() => setSelectedDate(null)}
       />

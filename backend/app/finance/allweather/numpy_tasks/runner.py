@@ -81,6 +81,16 @@ def run_allweather_numpy(
                 flush=True,
             )
     save_results(conn, results, ALLWEATHER_RULE_VERSION)
+    from app.finance.allweather.numpy_tasks.peers import run_peer_range_numpy
+
+    peers = run_peer_range_numpy(
+        conn,
+        days,
+        reset=reset,
+        first_engine_day=first_engine_day,
+        base_facts=base_facts,
+        verbose=verbose,
+    )
     last = results[-1] if results else None
     return {
         "start": requested_start,
@@ -93,6 +103,7 @@ def run_allweather_numpy(
         "last_state": last.state if last else state.state,
         "last_nav": last.nav if last else state.nav,
         "latest_fact_date": latest,
+        "peers": peers,
         "store": summary(conn),
     }
 

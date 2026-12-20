@@ -146,13 +146,36 @@ def days(
 
 
 @router.get("/days/{date}")
-def day_detail(date: str) -> dict[str, Any]:
-    """某交易日的完整计算详情：状态、收盘持仓、当日 PnL、交易。"""
+def day_detail(
+    date: str,
+    strategy: Optional[str] = None,  # noqa: UP045
+) -> dict[str, Any]:
+    """某交易日的完整计算详情：状态、收盘持仓、当日 PnL、交易。
+
+    strategy 缺省为全天候；可传 pure_attack / pure_defense 读取伴生策略的
+    同名日度记录，供记录页换仓区间 Tab 与日度弹窗使用。
+    """
     day = _date(date)
+    if strategy is not None and strategy not in aw_store.PEER_STRATEGIES:
+        raise HTTPException(status_code=400, detail=f"unknown strategy: {strategy}")
     conn = get_conn()
-    state = conn.execute(
-        "SELECT * FROM allweather_state_daily WHERE date=?", (day,)
-    ).fetchone()
+    if strategy is None:
+        state = conn.execute(
+            "SELECT * FROM allweather_state_daily WHERE date=?", (day,)
+        ).fetchone()
+        pos_table = "allweather_position_daily"
+        pnl_table = "allweather_pnl_daily"
+        trade_table = "allweather_trade_ledger"
+        scope = ""
+    else:
+        state = conn.execute(
+            "SELECT * FROM strategy_state_daily WHERE strategy=? AND date=?",
+            (strategy, day),
+        ).fetchone()
+        pos_table = "strategy_position_daily"
+        pnl_table = "strategy_pnl_daily"
+        trade_table = "strategy_trade_ledger"
+        scope = "strategy=? AND "
     if state is None:
         calendar = conn.execute(
             "SELECT 1 FROM trade_calendar WHERE date=?", (day,)
@@ -168,20 +191,22 @@ def day_detail(date: str) -> dict[str, Any]:
     positions = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM allweather_position_daily WHERE date=? ORDER BY weight DESC, code",
-            (day,),
+            f"SELECT * FROM {pos_table} WHERE {scope}date=? ORDER BY weight DESC, code",
+            (*((strategy,) if strategy is not None else ()), day),
         )
     ]
     pnl = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM allweather_pnl_daily WHERE date=? ORDER BY code", (day,)
+            f"SELECT * FROM {pnl_table} WHERE {scope}date=? ORDER BY code",
+            (*((strategy,) if strategy is not None else ()), day),
         )
     ]
     trades = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM allweather_trade_ledger WHERE date=? ORDER BY seq", (day,)
+            f"SELECT * FROM {trade_table} WHERE {scope}date=? ORDER BY seq",
+            (*((strategy,) if strategy is not None else ()), day),
         )
     ]
     return {

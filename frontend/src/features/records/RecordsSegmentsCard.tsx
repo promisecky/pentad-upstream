@@ -1,7 +1,7 @@
-import { Card, Empty, Grid, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Card, Empty, Grid, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
-import type { RecordsOverviewRow, RecordsPnlRow } from '@/api/types';
+import type { RecordsOverviewRow, RecordsPnlRow, RecordsStrategy } from '@/api/types';
 import { compareByName, fmtNum, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
@@ -353,11 +353,23 @@ const dayColumns: ColumnsType<SegmentDay> = [
 ];
 
 /** 记录下方的换仓区间聚合；只读 overview 序列，点击展开看日度账本。 */
+const STRATEGY_TABS: Array<{ key: RecordsStrategy; label: string }> = [
+  { key: 'allweather', label: '全天候策略' },
+  { key: 'pure_attack', label: '纯进攻策略' },
+  { key: 'pure_defense', label: '纯防守策略' },
+];
+
 export default function RecordsSegmentsCard({
   rows,
+  strategy = 'allweather',
+  onStrategyChange,
+  loading = false,
   onDayClick,
 }: {
   rows: RecordsOverviewRow[];
+  strategy?: RecordsStrategy;
+  onStrategyChange?: (strategy: RecordsStrategy) => void;
+  loading?: boolean;
   onDayClick: (date: string) => void;
 }) {
   const screens = Grid.useBreakpoint();
@@ -483,13 +495,25 @@ export default function RecordsSegmentsCard({
     <Card
       size="small"
       title="换仓区间"
-      extra={<Typography.Text type="secondary">每次换仓一段；展开查看日度账本与 ETF 贡献</Typography.Text>}
+      extra={
+        isMobile ? undefined : (
+          <Typography.Text type="secondary">每次换仓一段；展开查看日度账本与 ETF 贡献</Typography.Text>
+        )
+      }
     >
+      <Tabs
+        size="small"
+        activeKey={strategy}
+        onChange={(key) => onStrategyChange?.(key as RecordsStrategy)}
+        items={STRATEGY_TABS}
+        style={{ marginBottom: 4 }}
+      />
       <Table<SegmentRow>
         size="small"
         rowKey="key"
         columns={isMobile ? mobileColumns : columns}
         dataSource={segments}
+        loading={loading}
         pagination={{
           defaultPageSize: isMobile ? 8 : 10,
           simple: isMobile,
@@ -498,7 +522,7 @@ export default function RecordsSegmentsCard({
         }}
         sticky
         scroll={isMobile ? undefined : { x: 1390 }}
-        locale={{ emptyText: '该区间暂无换仓记录' }}
+        locale={{ emptyText: loading ? '加载中…' : '该区间暂无换仓记录' }}
         expandable={{
           expandRowByClick: true,
           expandedRowRender: (segment) => (

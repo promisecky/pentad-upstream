@@ -6,6 +6,7 @@ import type {
   AllWeatherPosition,
   AllWeatherTrade,
   RecordsOverviewRow,
+  RecordsStrategy,
 } from '@/api/types';
 import { useAllWeatherDay } from '@/features/allweather/useAllWeather';
 import { compareByName, fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
@@ -13,6 +14,11 @@ import { RECORDS_REGIMES, chartRegimeOf } from './recordsChartOption';
 
 const STATE_LABEL: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
 const REGIME_LABEL: Record<string, string> = { bull: '牛市', bear: '熊市' };
+const STRATEGY_LABEL: Record<RecordsStrategy, string> = {
+  allweather: '全天候策略',
+  pure_attack: '纯进攻策略',
+  pure_defense: '纯防守策略',
+};
 
 function stateTag(state: string | null | undefined) {
   if (!state) return <Tag>—</Tag>;
@@ -174,13 +180,15 @@ const tradeColumns: ColumnsType<AllWeatherTrade> = [
 export default function RecordDayModal({
   date,
   overviewRow,
+  strategy = 'allweather',
   onClose,
 }: {
   date: string | null;
   overviewRow?: RecordsOverviewRow;
+  strategy?: RecordsStrategy;
   onClose: () => void;
 }) {
-  const detail = useAllWeatherDay(date);
+  const detail = useAllWeatherDay(date, strategy === 'allweather' ? undefined : strategy);
   const state = detail.data?.state;
   const quadrant = overviewRow ? chartRegimeOf(overviewRow) : null;
   const quadrantMeta = quadrant ? RECORDS_REGIMES[quadrant] : null;
@@ -193,7 +201,7 @@ export default function RecordDayModal({
 
   return (
     <Modal
-      title={date ? `${date} · ${state ? (STATE_LABEL[state.state] ?? state.state) : '日度记录'}` : '日度记录'}
+      title={date ? `${date} · ${STRATEGY_LABEL[strategy]} · ${state ? (STATE_LABEL[state.state] ?? state.state) : '日度记录'}` : '日度记录'}
       open={Boolean(date)}
       onCancel={onClose}
       footer={null}

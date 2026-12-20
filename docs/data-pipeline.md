@@ -487,7 +487,7 @@ api/           只读查询
 |---|---|---|---|
 | 宏观事实 | `finance/macro/numpy_task.py::run_macro_numpy` | `fact_macro_daily` + `fact_macro_split_daily` / `fact_macro_split_event` | 一次装配 close/指数矩阵，向量化滚动均值、广度、涨跌统计、10 日均值；主题份额增长复用拆分归一后的 `theme_flow`；拆分事实由 `etf_share_scale(method='split', ratio>1)` 聚合日度与滚动20交易日口径（客观事实，不含策略判断） |
 | 每日排名 | `finance/rankings/numpy_tasks/run_rankings_numpy` | `ranking_run / ranking_daily / ranking_detail_daily` | 进攻 6 因子矩阵化 + 停牌/缺口标的精确窗口回退 + 拆分风险（行业暴露≥30% 扣 0.20 / 小宽基联动 0.20）预加载/固定扣分 + 读取 `fact_macro_split_daily` T-1 最近行的全市场20日拆分ETF市场级因子（`core8-t1-v13`，全市场同值扣 `min(数量×0.01,0.10)`，不改同日相对名次）；防御面板 + 逐日向量化 z 分/相关性选择；批量事务写三张表 |
-| 全天候日度 | `finance/allweather/numpy_tasks/run_allweather_numpy` | 四张 `allweather_*` 表 | `BatchFactsRepository` 一次预加载宏观/排名/防御明细/行情，按日调用同一个纯引擎 `step_day`，`save_results` 单事务批量落库 |
+| 全天候日度 | `finance/allweather/numpy_tasks/run_allweather_numpy` | 四张 `allweather_*` 表 + 四张 `strategy_*` 表 | `BatchFactsRepository` 一次预加载宏观/排名/防御明细/行情，按日调用同一个纯引擎 `step_day`，`save_results` 单事务批量落库；随后 `run_peer_range_numpy` 用强制牛/熊重建纯进攻和纯防守 |
 
 ```bash
 cd backend

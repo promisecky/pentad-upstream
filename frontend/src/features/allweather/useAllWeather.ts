@@ -13,10 +13,10 @@ export function useAllWeatherDays(params: {
   });
 }
 
-export function useAllWeatherDay(date: string | null) {
+export function useAllWeatherDay(date: string | null, strategy?: string | null) {
   return useQuery({
-    queryKey: ['allweather', 'day', date ?? ''],
-    queryFn: () => fetchAllWeatherDay(date as string),
+    queryKey: ['allweather', 'day', date ?? '', strategy ?? 'allweather'],
+    queryFn: () => fetchAllWeatherDay(date as string, strategy),
     enabled: Boolean(date),
   });
 }
