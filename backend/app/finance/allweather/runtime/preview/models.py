@@ -350,6 +350,10 @@ class PreviewResult:
     previous_day: str | None = None
     state_date: str | None = None
     is_blocked: bool = False
+    split_consensus_active: bool | None = None
+    split_consensus_industries: tuple[str, ...] = ()
+    split_consensus_market_factor: float | None = None
+    split_consensus_industry_factor: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """序列化给前端/快照的 JSON 结构；字段与旧 dict 版本保持完全一致。"""
@@ -383,6 +387,10 @@ class PreviewResult:
                 "overlay_exposure": self.overlay_exposure,
                 "overlay_vol20": self.overlay_vol20,
                 "theme_risk_multiplier": self.theme_risk_multiplier,
+                "split_consensus_active": self.split_consensus_active,
+                "split_consensus_industries": list(self.split_consensus_industries),
+                "split_consensus_market_factor": self.split_consensus_market_factor,
+                "split_consensus_industry_factor": self.split_consensus_industry_factor,
                 "turnover": self.turnover,
                 "trade_count": self.trade_count,
                 "data_note": self.data_note,
@@ -422,6 +430,10 @@ class PreviewResult:
             "overlay_exposure": self.overlay_exposure,
             "overlay_vol20": self.overlay_vol20,
             "theme_risk_multiplier": self.theme_risk_multiplier,
+            "split_consensus_active": self.split_consensus_active,
+            "split_consensus_industries": list(self.split_consensus_industries),
+            "split_consensus_market_factor": self.split_consensus_market_factor,
+            "split_consensus_industry_factor": self.split_consensus_industry_factor,
             "turnover": self.turnover,
             "last_rebalance_date": self.last_rebalance_date,
             "last_rebalance_date_start": self.last_rebalance_date_start,

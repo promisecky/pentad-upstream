@@ -22,6 +22,7 @@
 | `qfq_revision` | 前复权基准版本 | 保证输入口径一致 |
 | `overlay_vol20` | 沪深300 20 日已实现年化波动率 | 由宏观事实回填写入 `fact_macro_daily.hs300_vol20`；全天候读取原始事实后，由策略层按波动率参数计算暴露路径；严格截至当日收盘，旧库字段为空时回退 `index_daily` 重算；供进攻暴露 overlay 使用 |
 | `split_trigger` / `split_penalized_codes` | 拆分 T+1 触发标记与当日命中惩罚代码集合 | 事实层从拆分风险序列计算；仅用于 v7 进攻 `split_clean` 执行规则 |
+| `split_consensus_*` | L2 多经理拆分共识保护开关、行业、命中代码与两腿乘数 | 事实层从 `split_consensus_data` 计算；仅用于 v8 固定节点/`split_clean` 进攻目标缩放 |
 
 ### 输出
 
@@ -341,6 +342,34 @@ next_path_exposure[D] = round(prev_path_exposure
 - 2015-2020：22.12% / 1.32 / -19.43% / 1.14；v4 为 20.68% / 1.20 / -20.81% / 0.99；
 - 924+：66.31% / 2.06 / -12.13% / 5.47；v4 为 69.25% / 2.00 / -14.89% / 4.65；
 - 2021-2024.09：12.13% / 0.73 / -18.98% / 0.64；v4 为 13.29% / 0.76 / -17.99% / 0.74（该段收益/Sharpe 略降，属于保险成本）。
+
+### 行业过热 + 多经理拆分共识双重保护（allweather-v8）
+
+> 规则来源：2026-12-20 在 clean-room v2 数据与本地全量沙盒上验证后冻结的候选；只在固定节点/`split_clean` 的进攻目标构建阶段生效，不改排名、不强制清仓，也不与 v5 `theme_risk_multiplier` 混用字段。
+
+#### 信号定义（严格 T-1）
+
+- 行业主题 ETF 池：主行业取 `etf_industry_exposure` 最大权重行业（无暴露时回退 `etf_category.industry`）；
+- 信号日 `S` 只使用 `A=S-1` 及之前的数据：
+  - 行业等权指数由该行业活跃行业主题 ETF 日收益等权复利；截至 `A` 的 `r60 >= 15%` 或 `r120 >= 25%`，且活跃 ETF 数 ≥3；
+  - 拆分事件：`etf_share_scale.method='split' AND ratio>1`，事件日 `e <= A`，统计 `(A-60, A]` 内去重 ETF 数与去重基金公司数（名称后缀解析）；
+  - L2 强预警条件：`ETF 数 >= 3` 且 `基金公司数 >= 2`；L1 仅观察，不触发本保护；
+- 同一行业首次触发开启 20 个交易日保护窗口；其后 20 个交易日内再次触发并入同一 episode，间隔超过 20 个交易日才算新 episode。
+
+#### 目标权重（进攻专属）
+
+在既有 `overlay_exposure × theme_risk_multiplier` 缩放之后，对固定节点及 `split_clean` 的进攻目标再应用：
+
+- **整体腿**：全部进攻目标权重 `× 0.80`；
+- **行业腿**：目标中命中任一活跃行业暴露 `>= 0.30` 的代码再 `× 0.75`；
+- 其余部分留作现金；防御/现金目标不受影响；不移动 5 日节点、不增加换仓日。
+
+#### 数据与字段
+
+- 纯规则：`app/finance/rankings/split_consensus.py`（阈值/窗口/episode 逻辑）；DB 适配：`split_consensus_data.py`（只读原始表，`load_split_consensus_series` 支持区间预加载与单日回看）；
+- `FactsRepository.split_consensus_flags()` 返回 `SplitConsensusFlags`；批量任务在 `BatchFactsRepository` 预加载，单日/盘中按日加载；`DayFacts` 携带 active/industries/affected_codes/market_factor/industry_factor；
+- `allweather_state_daily` 新增并迁移列：`split_consensus_active`、`split_consensus_industries`、`split_consensus_market_factor`、`split_consensus_industry_factor`；`DayResult`、`/api/allweather/days` 同步输出；`ALLWEATHER_RULE_VERSION = allweather-v8`；
+- 规则为冻结口径（0.75 / 0.80 / 20 交易日 / L2），不再按历史回测调参；L1 只做后续观察扩展。
 
 ### 防御目标
 

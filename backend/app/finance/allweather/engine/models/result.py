@@ -108,3 +108,7 @@ class DayResult:
     overlay_exposure: float = 1.0
     overlay_vol20: float | None = None
     theme_risk_multiplier: float = 1.0
+    split_consensus_active: bool = False
+    split_consensus_industries: tuple[str, ...] = ()
+    split_consensus_market_factor: float = 1.0
+    split_consensus_industry_factor: float = 1.0

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from app.finance.rankings.constants import HOLD_BUFFER_RANK, HOLD_TOP
 from app.finance.rankings.scoring.core.rebalance import rebalance
@@ -33,3 +33,28 @@ def scale_weights(weights: dict[str, float], exposure: float) -> dict[str, float
     if value >= 1.0:
         return dict(weights)
     return {code: round(weight * value, 8) for code, weight in weights.items()}
+
+
+def apply_split_consensus_factors(
+    weights: Mapping[str, float],
+    *,
+    active: bool,
+    market_factor: float,
+    industry_factor: float,
+    affected_codes: frozenset[str] | set[str] | None = None,
+) -> dict[str, float]:
+    """对进攻目标施加拆分共识双重保护：先整体腿，再对命中行业叠加行业腿。
+
+    仅在固定节点或 ``split_clean`` 构建目标时调用；不改变排名、不产生额外换仓日。
+    两层因子均按 0~1 clamp，结果保留 8 位小数；未命中部分自然留作现金。
+    """
+    if not active:
+        return dict(weights)
+    market = min(1.0, max(0.0, float(market_factor)))
+    industry = min(1.0, max(0.0, float(industry_factor)))
+    affected = affected_codes or frozenset()
+    adjusted: dict[str, float] = {}
+    for code, weight in weights.items():
+        factor = market * (industry if code in affected else 1.0)
+        adjusted[str(code)] = round(float(weight) * factor, 8)
+    return adjusted

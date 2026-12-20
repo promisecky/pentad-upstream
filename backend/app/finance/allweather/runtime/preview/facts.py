@@ -5,7 +5,7 @@
 - 宏观：当日已结算事实 / 盘中 projection / 最近已结算 carried；
 - 排名：类型化的盘中排名输入 → AttackDay / DefenseDay；
 - 行情：已落库最近收盘 + 可选的实时行情覆盖；
-- 再补充交易日历、名称、复权版本以及策略层因子（overlay_vol20 / theme_risk_multiplier）。
+- 再补充交易日历、名称、复权版本以及策略层因子（overlay_vol20 / theme_risk_multiplier / 拆分共识保护）。
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from app.finance.allweather.runtime.preview.models import (
 )
 from app.finance.api import get_market_api
 from app.finance.rankings.constants import CORE_ANCHOR, TREASURY_CODE
+from app.finance.rankings.split_consensus import SplitConsensusFlags
 
 
 def build_preview_input(
@@ -66,9 +67,15 @@ def build_preview_input(
     split_codes.update(row.code for row in attack.ranks)
     split_codes.update(row.code for row in defense.candidates)
     split_codes.add(TREASURY_CODE)
-    split_trigger, split_penalized_codes = repository.split_day_flags(
-        request.day, split_codes
+    macro_override = (
+        {"risk_condition": macro.risk_condition} if macro is not None else None
     )
+    split_trigger, split_penalized_codes = repository.split_day_flags(
+        request.day,
+        split_codes,
+        macro_override=macro_override,
+    )
+    consensus = repository.split_consensus_flags(request.day, split_codes)
     facts = _build_day_facts(
         repository,
         request.day,
@@ -78,6 +85,7 @@ def build_preview_input(
         quotes,
         split_trigger=split_trigger,
         split_penalized_codes=split_penalized_codes,
+        consensus=consensus,
     )
     return PreviewInput(
         state=state,
@@ -128,6 +136,7 @@ def _build_day_facts(
     *,
     split_trigger: bool = False,
     split_penalized_codes: frozenset[str] = frozenset(),
+    consensus: SplitConsensusFlags | None = None,
 ) -> DayFacts:
     """把各来源组装成纯引擎唯一认识的事实对象。"""
     return DayFacts(
@@ -143,6 +152,17 @@ def _build_day_facts(
         theme_risk_multiplier=repository.theme_risk_multiplier(day),
         split_trigger=split_trigger,
         split_penalized_codes=split_penalized_codes,
+        split_consensus_active=bool(consensus.active) if consensus is not None else False,
+        split_consensus_industries=consensus.industries if consensus is not None else (),
+        split_consensus_affected_codes=(
+            consensus.affected_codes if consensus is not None else frozenset()
+        ),
+        split_consensus_market_factor=(
+            consensus.market_factor if consensus is not None else 1.0
+        ),
+        split_consensus_industry_factor=(
+            consensus.industry_factor if consensus is not None else 1.0
+        ),
     )
 
 

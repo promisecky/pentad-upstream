@@ -6,6 +6,7 @@ import json
 import sqlite3
 import zlib
 from bisect import bisect_right
+from collections.abc import Mapping
 from typing import Any
 
 from app.finance.allweather.data.store import latest_fact_date
@@ -30,6 +31,7 @@ from app.finance.allweather.engine.sizing import (
 )
 from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION, TREASURY_CODE
+from app.finance.rankings.split_consensus import SplitConsensusFlags
 
 
 class AllWeatherDataError(RuntimeError):
@@ -56,6 +58,7 @@ class FactsRepository:
         self.qfq_revision = adjust_repo.qfq_revision(conn) or ""
         self._split_series = None
         self._split_trigger_days: frozenset[str] = frozenset()
+        self._split_consensus_series = None
         self.macro_rows = {
             str(row["signal_date"])[:10]: dict(row)
             for row in conn.execute("SELECT * FROM fact_macro_daily ORDER BY signal_date")
@@ -399,24 +402,34 @@ class FactsRepository:
             return False, "index_not_settled"
         return True, "ok"
 
-    def _split_context(self, day: str):
+    def _split_context(
+        self,
+        day: str,
+        macro_override: Mapping[str, Any] | None = None,
+    ):
         """返回拆分风险序列与该日是否为有效拆分事件的 T+1 触发日。"""
         from app.finance.rankings.split_risk import split_clean_trigger_days
         from app.finance.rankings.split_risk_data import load_split_risk_series
 
-        if self._split_series is not None:
+        if self._split_series is not None and macro_override is None:
             return self._split_series, day in self._split_trigger_days
-        series = load_split_risk_series(self.conn, day, day)
+        series = load_split_risk_series(
+            self.conn, day, day, macro_override=macro_override
+        )
         trigger = day in split_clean_trigger_days(
             series.events, self.calendar, series.by_day
         )
         return series, trigger
 
     def split_day_flags(
-        self, day: str, codes: set[str] | frozenset[str] | list[str]
+        self,
+        day: str,
+        codes: set[str] | frozenset[str] | list[str],
+        *,
+        macro_override: Mapping[str, Any] | None = None,
     ) -> tuple[bool, frozenset[str]]:
         """计算某日拆分触发标记与给定代码中命中行业/小宽基惩罚的集合（只读）。"""
-        series, trigger = self._split_context(day)
+        series, trigger = self._split_context(day, macro_override=macro_override)
         risk = series.for_day(day)
         penalized = frozenset(
             code
@@ -424,6 +437,24 @@ class FactsRepository:
             if risk.penalty_hit(series.industry_of(code), series.board_of(code)) is not None
         )
         return trigger, penalized
+
+    def split_consensus_flags(
+        self,
+        day: str,
+        codes: set[str] | frozenset[str] | list[str],
+    ) -> SplitConsensusFlags:
+        """计算某日 L2 多经理拆分共识保护因子与命中行业暴露的代码集合（只读）。
+
+        day 为信号日；规则在 split_consensus_data 中只使用 day 前一交易日及之前的
+        行业行情与拆分事件。未触发时返回 active=False、因子均为 1.0；批量任务通过
+        预加载序列复用，单日/盘中路径按日加载；不写数据库。
+        """
+        from app.finance.rankings.split_consensus_data import load_split_consensus_series
+
+        series = self._split_consensus_series
+        if series is None:
+            series = load_split_consensus_series(self.conn, day, day)
+        return series.flags_for_day(day, codes)
 
     def load_day(self, day: str, state: EngineState) -> DayFacts:
         attack = self._attack(day)
@@ -433,6 +464,7 @@ class FactsRepository:
         codes.update(row.code for row in defense.candidates)
         codes.add(TREASURY_CODE)
         split_trigger, split_penalized_codes = self.split_day_flags(day, codes)
+        consensus = self.split_consensus_flags(day, codes)
         return DayFacts(
             date=day,
             calendar=self.calendar,
@@ -446,4 +478,9 @@ class FactsRepository:
             theme_risk_multiplier=self.theme_risk_multiplier(day),
             split_trigger=split_trigger,
             split_penalized_codes=split_penalized_codes,
+            split_consensus_active=consensus.active,
+            split_consensus_industries=consensus.industries,
+            split_consensus_affected_codes=consensus.affected_codes,
+            split_consensus_market_factor=consensus.market_factor,
+            split_consensus_industry_factor=consensus.industry_factor,
         )

@@ -240,6 +240,10 @@ def _plan_target(
         excluded_codes=(
             facts.split_penalized_codes if decision.reason == "split_clean" else None
         ),
+        split_consensus_active=facts.split_consensus_active,
+        split_consensus_affected_codes=facts.split_consensus_affected_codes,
+        split_consensus_market_factor=facts.split_consensus_market_factor,
+        split_consensus_industry_factor=facts.split_consensus_industry_factor,
     )
     if target.status.startswith("blocked_"):
         return _TargetPlan(target=target, is_rebalance=False, reason=target.status)
@@ -405,4 +409,8 @@ def _build_day_result(
         overlay_exposure=signals.overlay_exposure,
         overlay_vol20=facts.overlay_vol20,
         theme_risk_multiplier=signals.theme_risk_multiplier,
+        split_consensus_active=facts.split_consensus_active,
+        split_consensus_industries=facts.split_consensus_industries,
+        split_consensus_market_factor=facts.split_consensus_market_factor,
+        split_consensus_industry_factor=facts.split_consensus_industry_factor,
     )

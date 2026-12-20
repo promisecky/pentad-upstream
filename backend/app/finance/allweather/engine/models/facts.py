@@ -87,3 +87,8 @@ class DayFacts:
     theme_risk_multiplier: float = 1.0  # 行业/主题份额过热结构乘数（0~1，策略层产物）；固定节点进攻缩放，缺省 1.0
     split_trigger: bool = False  # D 是否为有效拆分事件的 T+1（仅当日检查一次持仓命中）
     split_penalized_codes: frozenset[str] = frozenset()  # D 命中行业/小宽基拆分惩罚的代码集合
+    split_consensus_active: bool = False  # D 是否处于 L2 多经理拆分共识保护窗口
+    split_consensus_industries: tuple[str, ...] = ()  # D 触发共识保护的行业列表
+    split_consensus_affected_codes: frozenset[str] = frozenset()  # D 命中活跃行业暴露的目标代码
+    split_consensus_market_factor: float = 1.0  # 整体腿乘数：活跃时 0.80
+    split_consensus_industry_factor: float = 1.0  # 行业腿乘数：命中行业时 0.75

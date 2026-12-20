@@ -32,6 +32,10 @@ _STATE_HISTORY_COLUMNS: tuple[str, ...] = (
     "overlay_exposure",
     "overlay_vol20",
     "theme_risk_multiplier",
+    "split_consensus_active",
+    "split_consensus_industries",
+    "split_consensus_market_factor",
+    "split_consensus_industry_factor",
     "positions_count",
     "turnover",
     "segment_start_date",
@@ -73,6 +77,10 @@ CREATE TABLE IF NOT EXISTS allweather_state_daily (
     overlay_exposure REAL,
     overlay_vol20 REAL,
     theme_risk_multiplier REAL,
+    split_consensus_active INTEGER,
+    split_consensus_industries TEXT,
+    split_consensus_market_factor REAL,
+    split_consensus_industry_factor REAL,
     positions_count INTEGER,
     turnover REAL,
     segment_start_date TEXT,
@@ -151,6 +159,10 @@ _STATE_MIGRATIONS = {
     "overlay_exposure": "REAL",
     "overlay_vol20": "REAL",
     "theme_risk_multiplier": "REAL",
+    "split_consensus_active": "INTEGER",
+    "split_consensus_industries": "TEXT",
+    "split_consensus_market_factor": "REAL",
+    "split_consensus_industry_factor": "REAL",
 }
 
 
@@ -267,6 +279,14 @@ def _state_row(result: DayResult) -> dict[str, Any]:
         "overlay_exposure": _round(result.overlay_exposure),
         "overlay_vol20": _round(result.overlay_vol20),
         "theme_risk_multiplier": _round(result.theme_risk_multiplier),
+        "split_consensus_active": 1 if result.split_consensus_active else 0,
+        "split_consensus_industries": (
+            ",".join(result.split_consensus_industries)
+            if result.split_consensus_industries
+            else ""
+        ),
+        "split_consensus_market_factor": _round(result.split_consensus_market_factor),
+        "split_consensus_industry_factor": _round(result.split_consensus_industry_factor),
         "positions_count": len(result.positions),
         "turnover": _round(result.turnover),
         "segment_start_date": result.segment_start_date,
@@ -364,7 +384,10 @@ def save_results(
             "(date, state_before, state, regime, is_due, is_rebalance, reason, "
             " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
             " contribution_sum, cash_weight_start, cash_weight, overlay_exposure_start, "
-            " overlay_exposure, overlay_vol20, theme_risk_multiplier, positions_count, turnover, "
+            " overlay_exposure, overlay_vol20, theme_risk_multiplier, "
+            " split_consensus_active, split_consensus_industries, "
+            " split_consensus_market_factor, split_consensus_industry_factor, "
+            " positions_count, turnover, "
             " segment_start_date, segment_start_nav, segment_return, closed_segment_return, "
             " macro_date, breadth60, breadth_threshold, up_ratio_ma10, hs300_close, hs300_ma250, "
             " hs300_below_ma250, risk_condition, data_status, data_note, rule_version, "
@@ -372,7 +395,10 @@ def save_results(
             "VALUES (:date, :state_before, :state, :regime, :is_due, :is_rebalance, :reason, "
             " :last_rebalance_date, :days_since_rebalance, :nav_start, :nav, :day_return, "
             " :contribution_sum, :cash_weight_start, :cash_weight, :overlay_exposure_start, "
-            " :overlay_exposure, :overlay_vol20, :theme_risk_multiplier, :positions_count, :turnover, "
+            " :overlay_exposure, :overlay_vol20, :theme_risk_multiplier, "
+            " :split_consensus_active, :split_consensus_industries, "
+            " :split_consensus_market_factor, :split_consensus_industry_factor, "
+            " :positions_count, :turnover, "
             " :segment_start_date, :segment_start_nav, :segment_return, :closed_segment_return, "
             " :macro_date, :breadth60, :breadth_threshold, :up_ratio_ma10, :hs300_close, :hs300_ma250, "
             " :hs300_below_ma250, :risk_condition, :data_status, :data_note, :rule_version, "

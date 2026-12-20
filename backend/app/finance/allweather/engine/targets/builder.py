@@ -13,6 +13,7 @@ from app.finance.allweather.engine.models import (
     Target,
 )
 from app.finance.allweather.engine.targets.attack import (
+    apply_split_consensus_factors,
     build_attack_target,
     equal_weights,
     scale_weights,
@@ -28,11 +29,17 @@ def build_target(
     facts: DayFacts,
     overlay_exposure: float = 1.0,
     excluded_codes: Set[str] | None = None,
+    split_consensus_active: bool = False,
+    split_consensus_affected_codes: Set[str] | None = None,
+    split_consensus_market_factor: float = 1.0,
+    split_consensus_industry_factor: float = 1.0,
 ) -> Target:
     """按目标状态从当日已落库的排名事实构建权重；数据不足返回 blocked_*。
 
     excluded_codes 仅用于拆分 T+1 命中后的进攻 clean 换仓：从已持仓和候选排名中
     同时剔除命中拆分惩罚的代码，再按既有 TOP5/前15缓冲带补足；普通节点传空。
+    split_consensus_* 为 allweather-v8 拆分共识保护：仅对进攻目标生效，整体腿作
+    用于全部进攻代码，行业腿作用于命中的代码集合；防御/现金目标不受影响。
     """
     if target_state == ATTACK:
         attack = facts.attack
@@ -54,7 +61,15 @@ def build_target(
         codes = build_attack_target(held, ranked)
         if not codes:
             return Target({}, "blocked_attack_ranking_empty")
-        return Target(scale_weights(equal_weights(codes), overlay_exposure), "ok")
+        weights = scale_weights(equal_weights(codes), overlay_exposure)
+        weights = apply_split_consensus_factors(
+            weights,
+            active=split_consensus_active,
+            market_factor=split_consensus_market_factor,
+            industry_factor=split_consensus_industry_factor,
+            affected_codes=split_consensus_affected_codes,
+        )
+        return Target(weights, "ok")
 
     if target_state == DEFENSE:
         defense = facts.defense

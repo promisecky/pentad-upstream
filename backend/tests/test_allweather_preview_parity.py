@@ -24,8 +24,9 @@ from app.finance.allweather.runtime.preview.facts import (
     _defense_day,
     _macro_for_snapshot,
     _quotes,
+    build_preview_input,
 )
-from app.finance.allweather.runtime.preview.models import PreviewRankingPayload
+from app.finance.allweather.runtime.preview.models import PreviewBlocked, PreviewRankingPayload
 from app.finance.rankings.constants import ATTACK_RULE_VERSION, DEFENSE_RULE_VERSION
 
 DAY = "2015-01-05"
@@ -175,4 +176,77 @@ def test_preview_macro_carry_ignores_future_rows() -> None:
     )
     assert macro is None
     assert source == "missing"
+    conn.close()
+
+
+def test_preview_passes_macro_risk_condition_to_split_flags(monkeypatch) -> None:
+    conn = _empty_conn()
+    with conn:
+        conn.execute(
+            "UPDATE fact_macro_daily SET risk_condition=1 WHERE signal_date=?",
+            (DAY,),
+        )
+    captured: dict = {}
+
+    def fake_loader(conn, start, end, *, macro_override=None):
+        captured["macro_override"] = macro_override
+        from app.finance.rankings.split_risk import SplitRiskSeries
+
+        return SplitRiskSeries(industries={}, by_day={}, events=())
+
+    monkeypatch.setattr(
+        "app.finance.rankings.split_risk_data.load_split_risk_series", fake_loader
+    )
+    prepared = build_preview_input(
+        conn,
+        PreviewRequest.from_payloads(
+            DAY,
+            market={"trade_date": DAY, "live": False},
+            attack_payload=_empty_payload(),
+            defense_payload=_empty_payload(),
+        ),
+    )
+    assert not isinstance(prepared, PreviewBlocked)
+    assert captured["macro_override"] == {"risk_condition": True}
+    conn.close()
+
+
+def test_preview_passes_split_consensus_flags(monkeypatch) -> None:
+    conn = _empty_conn()
+    from app.finance.rankings.split_consensus import (
+        SplitConsensusDay,
+        SplitConsensusSeries,
+    )
+
+    def fake_loader(conn, start, end):
+        return SplitConsensusSeries(
+            by_day={DAY: SplitConsensusDay(DAY, ("semiconductor",))},
+            exposures={"X": {"semiconductor": 0.6}},
+        )
+
+    monkeypatch.setattr(
+        "app.finance.rankings.split_consensus_data.load_split_consensus_series",
+        fake_loader,
+    )
+    attack_payload = {
+        "trade_date": DAY,
+        "live": False,
+        "rows": [{"code": "X", "attack_rank": 1, "attack_score": 1.0}],
+    }
+    prepared = build_preview_input(
+        conn,
+        PreviewRequest.from_payloads(
+            DAY,
+            market={"trade_date": DAY, "live": False},
+            attack_payload=attack_payload,
+            defense_payload=_empty_payload(),
+        ),
+    )
+    assert not isinstance(prepared, PreviewBlocked)
+    facts = prepared.facts
+    assert facts.split_consensus_active is True
+    assert facts.split_consensus_industries == ("semiconductor",)
+    assert facts.split_consensus_affected_codes == frozenset({"X"})
+    assert facts.split_consensus_market_factor == 0.80
+    assert facts.split_consensus_industry_factor == 0.75
     conn.close()

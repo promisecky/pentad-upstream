@@ -163,6 +163,31 @@ def _official_payload(conn: sqlite3.Connection, state: sqlite3.Row) -> dict[str,
             if "theme_risk_multiplier" in state.keys()
             else None
         ),
+        "split_consensus_active": (
+            bool(state["split_consensus_active"])
+            if "split_consensus_active" in state.keys()
+            and state["split_consensus_active"] is not None
+            else False
+        ),
+        "split_consensus_industries": (
+            [
+                item
+                for item in str(state["split_consensus_industries"] or "").split(",")
+                if item
+            ]
+            if "split_consensus_industries" in state.keys()
+            else []
+        ),
+        "split_consensus_market_factor": (
+            state["split_consensus_market_factor"]
+            if "split_consensus_market_factor" in state.keys()
+            else None
+        ),
+        "split_consensus_industry_factor": (
+            state["split_consensus_industry_factor"]
+            if "split_consensus_industry_factor" in state.keys()
+            else None
+        ),
         "positions_count": state["positions_count"],
         "turnover": state["turnover"],
         "data_status": state["data_status"],

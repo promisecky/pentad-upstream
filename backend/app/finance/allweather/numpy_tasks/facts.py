@@ -66,12 +66,16 @@ class BatchFactsRepository(FactsRepository):
             )
         self._load_quotes(start_day, end_day, needed)
         self._macro_dates = sorted(self.macro_rows)
+        from app.finance.rankings.split_consensus_data import load_split_consensus_series
         from app.finance.rankings.split_risk import split_clean_trigger_days
         from app.finance.rankings.split_risk_data import load_split_risk_series
 
         self._split_series = load_split_risk_series(self.conn, start_day, end_day)
         self._split_trigger_days = split_clean_trigger_days(
             self._split_series.events, self.calendar, self._split_series.by_day
+        )
+        self._split_consensus_series = load_split_consensus_series(
+            self.conn, start_day, end_day
         )
 
     def _load_rankings(self, start_day: str, end_day: str) -> None:

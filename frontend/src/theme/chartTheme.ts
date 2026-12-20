@@ -27,6 +27,7 @@ const DARK_COLOR_MAP: Record<string, string> = {
   '#52c41a': '#73d13d',
   '#389e0d': '#73d13d',
   '#1677ff': '#4096ff',
+  '#2f54eb': '#597ef7',
   '#13c2c2': '#36cfc9',
   '#fa8c16': '#ffa940',
   '#722ed1': '#9254de',
