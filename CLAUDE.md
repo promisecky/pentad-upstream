@@ -109,7 +109,7 @@ The backend closes the data loop itself:
 
 - **Independent timers**: calendar refresh at 00:10 daily; shares backfill at 00:10 for the previous trading day (T+1). Both are separate from the main chain.
 - **Intraday snapshot**: every 60s in trading sessions; one quote batch feeds macro, attack/defense rankings and strategy previews (allweather + pure_attack) with the same `quote_as_of`; writes `today_snapshot` / `fact_macro_intraday` only.
-- **After-close official**: 18:30 and 22:30 on trading days; final ETF/index → adjustment audit → macro → rankings → allweather append/upsert.
+- **After-close official**: 18:30 and 22:30 on trading days; final ETF/index → adjustment audit → macro → rankings → allweather append/upsert. Daily ETF close uses a batch realtime-quote fast path after 16:15 (one quote batch writes today's OHLCV for all active codes; latest qfq close equals raw close); only codes whose quote `prev_close` differs from the stored prior close (cash dividend/split) fetch a qfq overlap window to infer/apply the adjustment event; codes without history fall back to K-line backfill.
 - **Rebuild**: manual only (`POST /api/ops/rebuild` or the Ops page), never scheduled.
 - `TaskRunner` executes one task at a time; `scheduler/plan.py` only decides what is due. `PENTAD_ENABLE_SCHEDULER=0` disables timers; `scheduler.lock` prevents duplicate schedulers across processes.
 

@@ -33,9 +33,20 @@ class MarketDataService:
     def ensure_daily(
         self, day: str, codes: Sequence[str] | None = None
     ) -> dict[str, Any]:
+        """确保某交易日的 ETF 日线终值落库。
+
+        日常当日盘后（16:15 终值就绪后）走批量行情快路径：一次批量报价写当日
+        OHLCV，仅当批量行情 ``prev_close`` 与本地前收不一致（除权/拆分）时才为
+        异常标的补拉 qfq 重叠 K 线；历史日期或未到终值时刻回退逐只 K 线路径。
+        只写 ``etf_daily``（及复权事件/变化日志），不触碰派生表；上游批量行情
+        整体不可用时自动回退旧 K 线路径，结果字段与 ``backfill_daily`` 兼容。
+        """
         selected = list(codes) if codes is not None else self.missing_codes(day)
         if not selected:
             return {"etfs": 0, "rows": 0, "blocked": False}
+        is_today = day == datetime.now().date().isoformat()
+        if is_today and jobs.final_bar_ready():
+            return jobs.backfill_daily_close(day, codes=selected)
         return jobs.backfill_daily(codes=selected)
 
     def backfill_daily_full(self) -> dict[str, Any]:

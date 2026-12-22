@@ -109,11 +109,28 @@ def infer_overlap_event(
     while tail_start > 0 and same[tail_start - 1]:
         tail_start -= 1
     post = len(pairs) - tail_start
-    if post < min_post or tail_start < min_pre:
+    if post == 0:
+        # 当日盘后首次拿到新除权基准：本地还没有 ex_date 当天行，重叠窗口全是除权前数据；
+        # 源数据最新日期晚于本地最新日期时，把第一条新日期视为 ex_date。
+        source_dates = {str(b["date"])[:10] for b in source_bars if b.get("date")}
+        stored_dates = {str(b["date"])[:10] for b in stored_bars if b.get("date")}
+        if not stored_dates:
+            return None
+        newest_stored = max(stored_dates)
+        new_dates = sorted(date for date in source_dates if date > newest_stored)
+        if not new_dates:
+            return None
+        ex_date = new_dates[0]
+        post_samples = len(new_dates)
+        pre_pairs = [(old, src) for _, old, src in pairs]
+    elif post < min_post or tail_start < min_pre:
         return None
-    pre_pairs = [(old, src) for _, old, src in pairs[:tail_start]]
+    else:
+        ex_date = pairs[tail_start][0]
+        post_samples = post
+        pre_pairs = [(old, src) for _, old, src in pairs[:tail_start]]
     factor, offset, residual = affine_fit(pre_pairs)
-    ref_price = sum(old for _, old, _ in pairs[:tail_start]) / tail_start
+    ref_price = sum(old for old, _ in pre_pairs) / len(pre_pairs)
     if residual > max(ABS_TOL, REL_TOL * max(abs(ref_price), 1e-9)):
         return None
     if transform_is_identity(factor, offset, atol=max(ABS_TOL, 0.002 * abs(ref_price))):
@@ -122,14 +139,13 @@ def infer_overlap_event(
         return None
     if abs(offset) > abs(ref_price) * MAX_CASH_OFFSET_RATIO and abs(factor - 1.0) > MIN_EVENT_MOVE:
         return None
-    ex_date = pairs[tail_start][0]
     return InferredEvent(
         ex_date=ex_date,
         factor=factor,
         offset=offset,
         kind=classify_event(factor, offset, ref_price),
-        pre_samples=tail_start,
-        post_samples=post,
+        pre_samples=len(pre_pairs),
+        post_samples=post_samples,
         residual=residual,
     )
 

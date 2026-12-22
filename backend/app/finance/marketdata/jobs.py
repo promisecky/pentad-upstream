@@ -6,9 +6,10 @@
 
 from __future__ import annotations
 
+import math
 import time
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
@@ -33,6 +34,7 @@ from app.finance.marketdata.sources import adjust as adjust_fetch
 from app.finance.marketdata.sources import etf_list as list_fetch
 from app.finance.marketdata.sources import index_kline as index_fetch
 from app.finance.marketdata.sources import kline as kline_fetch
+from app.finance.marketdata.sources import realtime as realtime_fetch
 from app.finance.marketdata.sources import shares as shares_fetch
 
 ADJUST_OVERLAP_TRADING_DAYS = 20
@@ -148,11 +150,11 @@ def _raw_closes(bars: list[dict]) -> dict[str, float]:
     }
 
 
-def _handle_adjust_event(code: str, source_bars: list[dict], stored: list[dict]) -> None:
+def _handle_adjust_event(code: str, source_bars: list[dict], stored: list[dict]):
     """重叠窗口发现分红/折算: 可信基准立即套用, 否则排队等全量修复。"""
     event = adjust_pure.infer_overlap_event(source_bars, stored)
     if event is None:
-        return
+        return None
     conn = get_conn()
     with conn:
         if adjust_repo.is_trusted(conn, code):
@@ -168,6 +170,7 @@ def _handle_adjust_event(code: str, source_bars: list[dict], stored: list[dict])
                 note=f"overlap event {event.ex_date} {event.kind}",
             )
     print(f"[ADJUST] {code} {event.ex_date} {event.kind} factor={event.factor:.6f} offset={event.offset:.6f}")
+    return event
 
 
 def _mark_full_pull(code: str, end: str) -> None:
@@ -285,6 +288,177 @@ def backfill_daily(
         "rows": rows_total,
         "blocked": blocked,
         "list_dates": etf_repo.backfill_list_dates(),
+    }
+
+
+def _previous_trading_day(calendar: Sequence[str], day: str) -> str | None:
+    idx = bisect_left(calendar, day)
+    if idx >= len(calendar) or str(calendar[idx])[:10] != day:
+        return None
+    return str(calendar[idx - 1])[:10] if idx > 0 else None
+
+
+def _quote_number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _quote_bar(day: str, quote: Mapping[str, object] | None) -> dict | None:
+    """把收盘后的批量行情转换为当日日K行；今天 qfq 最新收盘与未复权收盘相等。"""
+    if not isinstance(quote, Mapping):
+        return None
+    stamp = str(quote.get("time") or "")
+    price = _quote_number(quote.get("price"))
+    if not stamp.startswith(day) or price is None or price <= 0:
+        return None
+    open_price = _quote_number(quote.get("open"))
+    high = _quote_number(quote.get("high"))
+    low = _quote_number(quote.get("low"))
+    volume = _quote_number(quote.get("volume"))
+    high = high if high is not None and high > 0 else price
+    low = low if low is not None and low > 0 else price
+    return {
+        "date": day,
+        "open": open_price if open_price is not None and open_price > 0 else price,
+        "close": price,
+        "high": max(high, price),
+        "low": min(low, price),
+        "volume": volume,
+        "raw_close": price,
+    }
+
+
+def _reconcile_quote_adjustment(
+    code: str,
+    day: str,
+    prev_day: str | None,
+    calendar: Sequence[str],
+    quote: Mapping[str, object],
+    stored_prev_close: float,
+):
+    """批量行情的调整昨收与本地前收不一致 → 仅对该标的补拉 qfq 重叠窗口推断除权/拆分。"""
+    quote_prev = _quote_number(quote.get("prev_close"))
+    if quote_prev is None or quote_prev <= 0:
+        return None
+    tolerance = max(adjust_pure.ABS_TOL, adjust_pure.REL_TOL * abs(stored_prev_close))
+    if abs(quote_prev - stored_prev_close) <= tolerance:
+        return None
+    audit_start = _audit_start(prev_day or day, day, list(calendar))
+    source = kline_fetch.fetch_kline(code, start_date=audit_start, end_date=day)
+    stored = [
+        row
+        for row in daily_repo.window(code, audit_start, day)
+        if str(row["date"])[:10] < day
+    ]
+    if not source or not stored:
+        print(
+            f"[ADJUST] {code} quote prev_close mismatch "
+            f"({stored_prev_close:.4f} -> {quote_prev:.4f}) but qfq window missing"
+        )
+        return None
+    return _handle_adjust_event(code, source, stored)
+
+
+def backfill_daily_close(
+    day: str,
+    codes: Sequence[str] | None = None,
+    *,
+    quotes: Mapping[str, Mapping[str, object]] | None = None,
+    calendar: Sequence[str] | None = None,
+    on_progress: OnProgress | None = None,
+) -> dict:
+    """盘后日常收盘更新：用一次性批量行情写当日 OHLCV，仅异常除权/拆分才补拉 K 线。
+
+    业务作用：替代逐只拉 20 日 qfq + raw K 线的日常路径，供盘后确认在收盘终值
+    就绪后调用。批量行情（腾讯约 100 只/批）一次拿到全市场当日 OHLCV；因为前复权
+    最新一根与未复权收盘恒等，直接同时写入 ``close`` / ``raw_close``。
+    只有批量行情里的 ``prev_close`` 与本地上一交易日收盘出现偏差（除权/拆分等
+    公司行为）时，才对异常标的补拉 qfq 重叠窗口执行复权事件推断与应用；没有
+    完整历史的新标的回退到 K 线全量回填。批量行情不可用时整体回退旧 K 线路径。
+    """
+    selected = list(codes or [])
+    if not selected:
+        return {"etfs": 0, "rows": 0, "blocked": False, "source": "quotes"}
+    if quotes is None:
+        quotes = realtime_fetch.fetch_quotes(selected, timeout=30.0)
+    if not quotes:
+        result = backfill_daily(codes=selected, on_progress=on_progress)
+        return {**result, "source": "kline_fallback"}
+    if calendar is None:
+        calendar = get_calendar_api().all_dates()
+    conn = get_conn()
+    stats = daily_repo.stats_per_code()
+    prev_day = _previous_trading_day(calendar, day)
+    prev_closes: dict[str, float] = {}
+    if prev_day:
+        for row in conn.execute(
+            "SELECT code, close FROM etf_daily WHERE date=? AND close IS NOT NULL",
+            (prev_day,),
+        ):
+            close = float(row["close"]) if row["close"] is not None else 0.0
+            if close > 0:
+                prev_closes[str(row["code"])] = close
+    bars: list[tuple[str, dict]] = []
+    fallback: list[str] = []
+    adjustments: list[dict] = []
+    for code in selected:
+        bar = _quote_bar(day, quotes.get(code))
+        if code not in stats:
+            if bar is not None:
+                fallback.append(code)
+            continue
+        if bar is None:
+            continue
+        stored_prev = prev_closes.get(code)
+        quote_prev = _quote_number(quotes[code].get("prev_close"))
+        if (
+            stored_prev is not None
+            and quote_prev is not None
+            and quote_prev > 0
+            and abs(quote_prev - stored_prev)
+            > max(adjust_pure.ABS_TOL, adjust_pure.REL_TOL * abs(stored_prev))
+        ):
+            event = _reconcile_quote_adjustment(
+                code,
+                day,
+                prev_day,
+                calendar,
+                quotes[code],
+                stored_prev,
+            )
+            if event is not None:
+                adjustments.append(
+                    {
+                        "code": code,
+                        "ex_date": event.ex_date,
+                        "kind": event.kind,
+                        "factor": event.factor,
+                        "offset": event.offset,
+                    }
+                )
+        bars.append((code, bar))
+    written = 0
+    total = len(bars)
+    for index, (code, bar) in enumerate(bars, 1):
+        written += daily_repo.upsert_rows(code, [bar])
+        if index == total or index % 200 == 0:
+            _report(on_progress, index, total, f"{index}/{total} 日线(批量行情)")
+    fallback_result: dict | None = None
+    if fallback:
+        fallback_result = backfill_daily(codes=fallback, on_progress=on_progress)
+    total_rows = written + int((fallback_result or {}).get("rows") or 0)
+    return {
+        "etfs": len(selected),
+        "rows": total_rows,
+        "blocked": bool((fallback_result or {}).get("blocked")),
+        "list_dates": (fallback_result or {}).get("list_dates")
+        if fallback_result is not None
+        else etf_repo.backfill_list_dates(),
+        "source": "quotes",
+        "adjustments": adjustments,
+        "fallback_codes": len(fallback),
     }
 
 
