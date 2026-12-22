@@ -2,7 +2,8 @@
 
 只读口径（不写任何表、不计算 preview）：
 - 今日已结算：读当日 official；若当日为实际换仓日，返回今日正式换仓；
-- 今日未结算且在交易时段：读定时任务物化的 `allweather_preview` 快照：
+- 今日未结算且在交易时段：读定时任务物化的对应策略 preview 快照
+  （全天候 `allweather_preview` / 纯进攻 `pure_attack_preview`）：
     * preview 显示实际换仓 → 今日模拟换仓（不落库）；
     * 今日为固定调仓日但被阻断/尚未换仓 → 今日调仓日等待/阻断；
 - 其余情况：读截至今日最近一次 `is_rebalance=1` 的正式记录；
@@ -20,6 +21,7 @@ from typing import Any
 from app.application.queries.today import rebalance_calendar
 from app.core.db import get_conn
 from app.finance.allweather.api import get_api as get_allweather_api
+from app.finance.allweather.data.store import PURE_ATTACK
 from app.finance.allweather.reasons import reason_text
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.today.data import repo as today_repo
@@ -456,8 +458,13 @@ def _section(
 def _official_today(
     api: Any,
     today: str,
+    strategy: str | None = None,
 ) -> Mapping[str, Any] | None:
-    official = api.latest_official(today)
+    official = (
+        api.latest_official(today)
+        if strategy is None
+        else api.latest_strategy_official(strategy, today)
+    )
     if not isinstance(official, Mapping):
         return None
     if str(official.get("date") or "")[:10] != today:
@@ -468,8 +475,9 @@ def _official_today(
 def _preview_today(
     conn: sqlite3.Connection,
     today: str,
+    preview_kind: str = today_repo.PREVIEW_KIND,
 ) -> tuple[Mapping[str, Any], str | None] | None:
-    snapshot = today_repo.latest(conn, today_repo.PREVIEW_KIND, today)
+    snapshot = today_repo.latest(conn, preview_kind, today)
     if snapshot is None:
         return None
     payload = snapshot.get("payload")
@@ -484,8 +492,13 @@ def _preview_today(
 def _latest_official_rebalance_section(
     today: str,
     api: Any,
+    strategy: str | None = None,
 ) -> TodayRebalanceSection:
-    latest = api.latest_rebalance(today)
+    latest = (
+        api.latest_rebalance(today)
+        if strategy is None
+        else api.latest_strategy_rebalance(strategy, today)
+    )
     if not isinstance(latest, Mapping):
         data = _data_from_view(
             mode="empty",
@@ -519,9 +532,12 @@ def _resolve_section(
     today: str,
     conn: sqlite3.Connection,
     calendar_fields: dict[str, Any],
+    *,
+    strategy: str | None = None,
+    preview_kind: str = today_repo.PREVIEW_KIND,
 ) -> TodayRebalanceSection:
     api = get_allweather_api()
-    official_today = _official_today(api, today)
+    official_today = _official_today(api, today, strategy)
     if official_today is not None:
         view = _view_from_payload(official_today)
         if view.is_rebalance:
@@ -551,12 +567,12 @@ def _resolve_section(
                 as_of=_as_of_payload(official_today, today),
                 data=data,
             )
-        return _latest_official_rebalance_section(today, api)
+        return _latest_official_rebalance_section(today, api, strategy)
 
     trading_day = get_calendar_api().is_trading_day(today)
     fixed_node = bool(calendar_fields.get("is_rebalance_day"))
     if trading_day:
-        preview = _preview_today(conn, today)
+        preview = _preview_today(conn, today, preview_kind)
         if preview is not None:
             payload, snapshot_at = preview
             view = _view_from_payload(payload)
@@ -592,7 +608,7 @@ def _resolve_section(
                     as_of=_as_of_payload(payload, snapshot_at),
                     data=data,
                 )
-            return _latest_official_rebalance_section(today, api)
+            return _latest_official_rebalance_section(today, api, strategy)
         if fixed_node:
             phase = _window_phase(moment, is_today_rebalance=True, settled=False)
             data = _data_from_view(
@@ -607,7 +623,7 @@ def _resolve_section(
                 as_of=None,
                 data=data,
             )
-    return _latest_official_rebalance_section(today, api)
+    return _latest_official_rebalance_section(today, api, strategy)
 
 
 def rebalance(
@@ -625,4 +641,29 @@ def rebalance(
     conn = get_conn()
     fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
     section = _resolve_section(moment, today, conn, fields)
+    return section.to_dict()
+
+
+def pure_attack_rebalance(
+    now: datetime | None = None,
+    *,
+    calendar_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """纯进攻换仓 section（只读）：盘中读 pure_attack_preview，其余读正式换仓记录。
+
+    与全天候共享固定调仓日历和返回结构，但只读取 pure_attack 的正式记录/预览快照，
+    不混用全天候持仓；不写数据库、不计算 preview。
+    """
+    moment = now or datetime.now()
+    today = moment.date().isoformat()
+    conn = get_conn()
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    section = _resolve_section(
+        moment,
+        today,
+        conn,
+        fields,
+        strategy=PURE_ATTACK,
+        preview_kind=today_repo.PURE_ATTACK_PREVIEW_KIND,
+    )
     return section.to_dict()

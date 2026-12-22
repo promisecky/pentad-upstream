@@ -250,3 +250,86 @@ def test_preview_passes_split_consensus_flags(monkeypatch) -> None:
     assert facts.split_consensus_market_factor == 0.80
     assert facts.split_consensus_industry_factor == 0.75
     conn.close()
+
+
+def test_pure_attack_preview_matches_peer_official_blocked() -> None:
+    from app.finance.allweather.data.store import PURE_ATTACK
+
+    conn = _empty_conn()
+    run_day_if_stale(conn, DAY)
+    official = conn.execute(
+        "SELECT state, reason, is_rebalance, data_status, data_note "
+        "FROM strategy_state_daily WHERE strategy=? AND date=?",
+        (PURE_ATTACK, DAY),
+    ).fetchone()
+    assert official is not None
+
+    preview = build_today_preview(
+        conn,
+        PreviewRequest.from_payloads(
+            DAY,
+            market={"trade_date": DAY, "live": False},
+            attack_payload=_empty_payload(),
+            defense_payload=_empty_payload(),
+            strategy=PURE_ATTACK,
+        ),
+    )
+
+    assert preview.status == "blocked"
+    assert preview.state == official["state"]
+    assert preview.reason == official["reason"]
+    assert bool(preview.is_rebalance) == bool(official["is_rebalance"])
+    assert preview.data_status == official["data_status"]
+    assert preview.data_note == official["data_note"]
+    assert preview.engine_rule_version == ALLWEATHER_RULE_VERSION
+    conn.close()
+
+
+def test_pure_attack_preview_forces_bull_and_displays_actual_bear_regime() -> None:
+    from app.finance.allweather.data.store import PURE_ATTACK
+
+    conn = _empty_conn()
+    codes = [f"51{index:04d}" for index in range(1, 6)]
+    with conn:
+        conn.execute(
+            "UPDATE fact_macro_daily SET risk_condition=1, breadth60=0.2, "
+            " hs300_close=3800, hs300_ma250=4200, hs300_below_ma250=1, "
+            " up_ratio_ma10=0.5 WHERE signal_date=?",
+            (DAY,),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO index_daily (date, code, close) VALUES (?, '000300', 3800)",
+            (DAY,),
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO etf_daily (date, code, close, raw_close) "
+            "VALUES (?, ?, ?, ?)",
+            [(DAY, code, 1.0 + index * 0.1, 1.0 + index * 0.1) for index, code in enumerate(codes)],
+        )
+    attack_payload = {
+        "trade_date": DAY,
+        "live": False,
+        "rows": [
+            {"code": code, "attack_rank": index, "attack_score": 1.0 - index * 0.01}
+            for index, code in enumerate(codes, 1)
+        ],
+    }
+    preview = build_today_preview(
+        conn,
+        PreviewRequest.from_payloads(
+            DAY,
+            market={"trade_date": DAY, "live": False},
+            attack_payload=attack_payload,
+            defense_payload=_empty_payload(),
+            strategy=PURE_ATTACK,
+        ),
+    ).to_dict()
+
+    assert preview["status"] == "ok"
+    assert preview["state"] == "attack"
+    assert preview["regime"] == "bear"
+    assert preview["is_rebalance"] is True
+    assert preview["reason"] == "initial_buy"
+    assert preview["trade_count"] == 5
+    assert {row["code"] for row in preview["positions"]} == set(codes)
+    conn.close()

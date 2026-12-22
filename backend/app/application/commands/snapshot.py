@@ -7,11 +7,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Callable, Optional
 
 from app.core.db import get_conn
 from app.finance.allweather.api import AllWeatherAPI, PreviewRequest
+from app.finance.allweather.data.store import PURE_ATTACK
 from app.finance.api import MarketDataAPI
 from app.finance.calendar.api import CalendarAPI
 from app.finance.rankings.build import build_intraday_rankings
@@ -88,22 +90,32 @@ class CaptureIntradaySnapshot:
             attack = attack_snapshot["payload"] if attack_snapshot else None
             defense = defense_snapshot["payload"] if defense_snapshot else None
 
-        preview = self.allweather.preview(
-            PreviewRequest.from_payloads(
-                day,
-                market=macro,
-                attack_payload=attack,
-                defense_payload=defense,
-                quotes=live_quotes,
-            )
+        request = PreviewRequest.from_payloads(
+            day,
+            market=macro,
+            attack_payload=attack,
+            defense_payload=defense,
+            quotes=live_quotes,
         )
+        preview = self.allweather.preview(request)
         save_snapshot(conn, today_repo.PREVIEW_KIND, day, snapshot_at, preview.to_dict())
+        pure_attack_preview = self.allweather.preview(
+            replace(request, strategy=PURE_ATTACK)
+        )
+        save_snapshot(
+            conn,
+            today_repo.PURE_ATTACK_PREVIEW_KIND,
+            day,
+            snapshot_at,
+            pure_attack_preview.to_dict(),
+        )
         if report:
-            report(f"策略 preview={preview.status}")
+            report(f"策略 preview={preview.status} pure_attack={pure_attack_preview.status}")
         return {
             "trade_date": day,
             "as_of": snapshot_at,
             "macro": macro,
             "ranking_updated": ranking_updated,
             "strategy_status": preview.status,
+            "pure_attack_status": pure_attack_preview.status,
         }

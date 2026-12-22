@@ -380,6 +380,13 @@ export interface TodayRebalanceSection {
   data: TodayRebalanceData;
 }
 
+/** 今日页纯进攻伴生策略 section：强制宏观为牛，独立读取 strategy_* 表与纯进攻快照。 */
+export interface TodayPureAttackOverview {
+  strategy: TodayStrategyOverview;
+  official: TodayOfficialSection;
+  rebalance: TodayRebalanceSection;
+}
+
 export interface TodaySegmentPoint {
   close_start: number;
   close_end: number;
@@ -409,10 +416,14 @@ export interface TodayOverview {
   strategy: TodayStrategyOverview;
   official: TodayOfficialSection;
   rebalance: TodayRebalanceSection;
+  pure_attack: TodayPureAttackOverview;
 }
 
 /** 策略依据上下文（/api/today/context）：60 秒刷新节奏。 */
 export interface TodayContext {
   rankings: TodayRankingsSection;
   segment: TodaySegment;
+  pure_attack: {
+    segment: TodaySegment;
+  };
 }

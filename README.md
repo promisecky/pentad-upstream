@@ -2,7 +2,7 @@
 
 从 Pentad 主项目中拆出的**数据字典-only** 前后端：只保留六类事实的浏览能力，
 不包含其他策略状态机或回测；记录页展示全天候及其伴生纯进攻/纯防守策略的净值、换仓区间与日度明细。
-后端包含事实读取、数据生成链路与薄调度；今日页额外提供全天候盘中调仓预估
+后端包含事实读取、数据生成链路与薄调度；今日页提供全天候与纯进攻的盘中策略预估/持仓对照
 （与正式日度共用同一引擎，只读不落库）。
 
 ## 页面
@@ -32,7 +32,7 @@
   全天候 v7 在执行层增加：有效拆分 T+1 若命中当前进攻持仓（行业或小宽基惩罚），当日收盘立即触发 `split_clean` 换仓，剔除命中代码并按当日降权排名补足目标，固定 5 日节点不变。
   全天候 v8 增加“行业过热 + 多经理拆分共识”双重保护（`allweather-v8`）：截至 T-1 行业等权指数 r60≥15% 或 r120≥25%，且滚动 60 个交易日内同行业至少 3 只 ETF、至少 2 家基金公司拆分时，首次触发后 20 个交易日内，固定节点（及 `split_clean`）进攻目标整体乘 0.80、其中对活跃行业暴露≥30% 的 ETF 再乘 0.75；L1 仅观察，不改排名、不强制清仓，防御/现金目标不受影响。状态表记录 `split_consensus_active / split_consensus_industries / split_consensus_market_factor / split_consensus_industry_factor`。
   仅改进攻排名与执行，不改原始数据、主题份额增长因子与防御排名。历史排名与全天候已按 NumPy 任务重建。
-  伴生策略：`pure_attack`（强制牛市始终进攻，保留 overlay/主题乘数/split_clean/v8 双保护）与 `pure_defense`（强制熊市始终防御 40/60 逆波动），结果写入 `strategy_state_daily / strategy_position_daily / strategy_pnl_daily / strategy_trade_ledger`（以 `strategy` 列区分）；每日盘后 patch 与 NumPy 全量重建同步更新两者，snapshot 暂不包含。
+  伴生策略：`pure_attack`（强制牛市始终进攻，保留 overlay/主题乘数/split_clean/v8 双保护）与 `pure_defense`（强制熊市始终防御 40/60 逆波动），结果写入 `strategy_state_daily / strategy_position_daily / strategy_pnl_daily / strategy_trade_ledger`（以 `strategy` 列区分）；每日盘后 patch 与 NumPy 全量重建同步更新两者；盘中 snapshot 与全天候同批计算 `pure_attack_preview`（纯防守暂不包含），今日页据此展示纯进攻当前持仓与最近一次换仓对照。
 - 份额拆分完整逻辑（事实层 → `split_risk` 单事件规则 → 进攻排名 / 全天候 `split_clean` → `allweather-v8` 多经理共识双保护 → 策略执行关系）见 [`docs/share-split-rules.md`](docs/share-split-rules.md)。
 - ETF 份额拆分客观事实（L2 宏观事实）：`fact_macro_split_daily` 按交易日记录当日拆分事件数/不同 ETF 数/比例合计与最大值，
   以及截至当日滚动 20 个交易日的拆分事件数、不同 ETF 数（`split_etf_count_20d`）与比例聚合；`fact_macro_split_event`
@@ -85,16 +85,18 @@
 
 “今日数据”展示盘中 snapshot 和盘后拼链的结果：
 
-- **盘中快照**：宏观与排名采样，只写 `today_snapshot` / `fact_macro_intraday`。
+- **盘中快照**：宏观、排名与策略预估采样，只写 `today_snapshot` / `fact_macro_intraday`。
 - **盘后结算**：把当日最终 ETF、宏观、排名和全天候结果追加/更新到冷库。
 - **当前持仓**：始终取最近一次正式记录，盘中不变；同时展示最近正式日的 ETF 级收益归因
   （按开盘前/换仓前持仓）和收盘后当前持仓（换仓后）。
+- **纯进攻对照**：全天候持仓/换仓下方单独展示纯进攻策略（强制宏观为牛）的当前持仓与最近一次换仓，
+  并标注实际宏观状态；盘中随同批 `pure_attack_preview` 快照更新当日盈亏与模拟换仓，仅供对照进攻端持仓。
 - **文档入口**：宏观卡的「熊牛说明」、策略卡的「策略说明」、进攻/防御排名标题旁的「因子说明」
   分别跳到 `/docs` 的对应文章。
 
 “记录”页只读 `/api/records/overview`：按日返回全天候净值、回撤、沪深300 相对净值、
 宏观四象限输入和每日 ETF 贡献；响应同时带 `meta.latest_date/rule_version/qfq_revision`。
-下方换仓区间由前端按 `is_rebalance` 聚合，悬停图表可查看当日状态、全天候与沪深300区间累计收益、ETF 涨跌/贡献，
+下方换仓区间由前端按 `is_rebalance` 聚合，悬停图表可查看当日状态、已勾选曲线的区间累计/当日收益及各自盘前持仓与 ETF 涨跌/贡献（全天候直接来自 overview，纯进攻/纯防守在勾选或切换区间 Tab 时按需加载），
 点击日度行可查看当日状态、持仓归因与成交。
 
 记录页把每日原始行缓存在浏览器 IndexedDB：首次加载所选区间后，后续进入只拉最近
@@ -258,5 +260,5 @@ cd backend
 - 策略引擎只剩**全天候（allweather）**一套；不包含 `core` / `gated` / `defense`
   三套策略的状态机、节点、账本、NAV、回测与交易记录。
 - 每日排名里的“进攻/防御”只是全天候选股和字典展示用的排名事实，不是三套策略。
-- 包含盘中排名快照，但只写 snapshot，不写官方 `ranking_*` 表；仅保留全天候盘中预估。
+- 包含盘中排名快照，但只写 snapshot，不写官方 `ranking_*` 表；盘中策略预估仅覆盖全天候与纯进攻。
 - 不接券商、不做真实下单；预估和执行建议都只展示。

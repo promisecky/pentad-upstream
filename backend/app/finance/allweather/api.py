@@ -53,6 +53,31 @@ class AllWeatherAPI(Protocol):
         """只读返回截至 `day`（含）最近一次实际换仓日（`is_rebalance=1`）的正式记录；无记录返回 None。"""
         ...
 
+    def latest_strategy_official(
+        self,
+        strategy: str,
+        day: str | None = None,
+    ) -> dict[str, Any] | None:
+        """只读返回截至 `day`（含）某伴生策略（`pure_attack|pure_defense`）最新正式记录。
+
+        读取 `strategy_*` 四表并按 `strategy` 过滤，返回与 `latest_official` 相同形状的
+        日度记录（状态、净值、持仓、PnL、交易与提示）；无记录返回 None，非法策略抛
+        ValueError。仅供今日页等只读查询使用，不写任何表。
+        """
+        ...
+
+    def latest_strategy_rebalance(
+        self,
+        strategy: str,
+        day: str | None = None,
+    ) -> dict[str, Any] | None:
+        """只读返回截至 `day`（含）某伴生策略最近一次实际换仓日正式记录。
+
+        读取 `strategy_*` 四表并按 `strategy` 过滤，返回形状与 `latest_rebalance`
+        一致；无换仓记录返回 None，非法策略抛 ValueError。只读、不写任何表。
+        """
+        ...
+
 
 # 进程内单例；首次调用时才导入具体实现，避免 finance 模块初始化顺序耦合。
 _API: AllWeatherAPI | None = None

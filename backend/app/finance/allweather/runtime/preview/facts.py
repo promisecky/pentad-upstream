@@ -14,7 +14,11 @@ import sqlite3
 from collections.abc import Mapping
 
 from app.finance.allweather.data.facts import FactsRepository
-from app.finance.allweather.data.store import load_checkpoint
+from app.finance.allweather.data.store import (
+    PEER_STRATEGIES,
+    load_checkpoint,
+    load_strategy_checkpoint,
+)
 from app.finance.allweather.engine.models import (
     AttackDay,
     AttackRank,
@@ -45,7 +49,10 @@ def build_preview_input(
 ) -> PreviewInput | PreviewBlocked:
     """主方法：读取上一官方断点 → 组装宏观/排名/行情 → 生成 DayFacts。"""
     repository = FactsRepository(conn)
-    state = _load_previous_state(conn, request.day, repository)
+    strategy = request.strategy
+    if strategy != "allweather" and strategy not in PEER_STRATEGIES:
+        raise ValueError(f"unknown preview strategy: {strategy}")
+    state = _load_previous_state(conn, request.day, repository, strategy)
     if isinstance(state, PreviewBlocked):
         return state
 
@@ -94,6 +101,7 @@ def build_preview_input(
         macro_source=macro_source,
         ranking_dates=frozenset(item for item in (attack_date, defense_date) if item),
         ranking_live=request.attack.live or request.defense.live,
+        strategy=strategy,
     )
 
 
@@ -101,15 +109,20 @@ def _load_previous_state(
     conn: sqlite3.Connection,
     day: str,
     repository: FactsRepository,
+    strategy: str = "allweather",
 ) -> EngineState | PreviewBlocked:
-    """读取上一官方 checkpoint，并校验日期与交易日历连续。"""
+    """读取上一官方 checkpoint（全天候或伴生策略），并校验日期与交易日历连续。"""
     calendar = repository.calendar
     if day not in calendar:
         return PreviewBlocked("blocked_calendar_missing")
 
     index = calendar.index(day)
     previous_day = calendar[index - 1] if index > 0 else None
-    state = load_checkpoint(conn, day)
+    state = (
+        load_checkpoint(conn, day)
+        if strategy == "allweather"
+        else load_strategy_checkpoint(conn, strategy, day)
+    )
     first_day = repository.first_trading_day(CORE_ANCHOR)
     if state is None:
         if day != first_day:

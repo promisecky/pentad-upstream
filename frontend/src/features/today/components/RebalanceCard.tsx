@@ -1,4 +1,5 @@
 import { Alert, Card, Empty, Space, Tag, Tooltip, Typography } from 'antd';
+import type { ReactNode } from 'react';
 import type {
   TodayAllweatherPreview,
   TodayOfficial,
@@ -206,17 +207,23 @@ export default function RebalanceCard({
   strategy,
   loading,
   error,
+  titlePrefix = '',
+  strategyTag,
 }: {
   section?: TodayRebalanceSection;
   strategy?: TodayStrategySection;
   loading?: boolean;
   error?: unknown;
+  /** 卡片标题前缀，如“纯进攻 · ”；默认空字符串。 */
+  titlePrefix?: string;
+  /** 标题旁策略标签（如“强制牛市”），用于区分伴生策略。 */
+  strategyTag?: ReactNode;
 }) {
   if (error) {
     return <Alert type="error" showIcon message="换仓情况加载失败" description={String(error)} />;
   }
   if (!section) {
-    return <Card size="small" title="换仓情况" loading={loading} />;
+    return <Card size="small" title={`${titlePrefix}换仓情况`} loading={loading} />;
   }
   const data = section.data;
   const kind = data.rebalance_kind;
@@ -242,7 +249,8 @@ export default function RebalanceCard({
       size="small"
       title={
         <Space wrap size={8}>
-          <Typography.Text strong>{cardTitle(section)}</Typography.Text>
+          <Typography.Text strong>{titlePrefix}{cardTitle(section)}</Typography.Text>
+          {strategyTag}
           {verdictTag(strategy)}
           {isOfficial ? <Tag color="green">已落库</Tag> : null}
           {isSimulated ? <Tag color="orange">实时模拟 · 不落库</Tag> : null}

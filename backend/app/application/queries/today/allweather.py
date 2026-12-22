@@ -1,4 +1,8 @@
-"""全天候 section：最新正式记录与今日策略视图（preview/official 模式）。"""
+"""全天候 section：最新正式记录与今日策略视图（preview/official 模式）。
+
+同一组读取逻辑也用于纯进攻伴生策略（读取 strategy_* 表与 pure_attack_preview 快照）；
+伴生策略的预估由盘中快照任务与全天候同批生成，不在此处计算。
+"""
 
 from __future__ import annotations
 
@@ -9,14 +13,22 @@ from app.application.queries.today.common import _now, _today
 from app.application.queries.today.status import status
 from app.core.db import get_conn
 from app.finance.allweather.api import get_api as get_allweather_api
+from app.finance.allweather.data.store import PURE_ATTACK
 from app.finance.calendar.api import get_api as get_calendar_api
 from app.finance.today.data import repo as today_repo
 
 
-def official(now: datetime | None = None) -> dict[str, Any]:
-    """最新已落库全天候正式记录 section；供当前持仓与正式策略回退共用。"""
-    today = _today(_now(now))
-    official_data = get_allweather_api().latest_official(today)
+def _load_official(strategy: str | None, today: str) -> dict[str, Any] | None:
+    api = get_allweather_api()
+    if strategy is None:
+        return api.latest_official(today)
+    return api.latest_strategy_official(strategy, today)
+
+
+def _official_section(now: datetime | None, strategy: str | None) -> dict[str, Any]:
+    moment = _now(now)
+    today = _today(moment)
+    official_data = _load_official(strategy, today)
     return {
         "source": "official",
         "as_of": (official_data or {}).get("created_at") or (official_data or {}).get("date"),
@@ -24,14 +36,19 @@ def official(now: datetime | None = None) -> dict[str, Any]:
     }
 
 
-def strategy(now: datetime | None = None) -> dict[str, Any]:
-    """今日策略视图元信息；preview 模式携带实时预估 payload，official 模式由 official section 提供数据。"""
+def _strategy_section(
+    now: datetime | None,
+    *,
+    strategy: str | None,
+    preview_kind: str,
+) -> dict[str, Any]:
+    """读取今日策略视图：已结算用 official；盘中只读已物化的对应策略 preview 快照。"""
     moment = _now(now)
     today = _today(moment)
     status_data = status(now=moment)
 
     if status_data["mode"] == "settled":
-        official_data = get_allweather_api().latest_official(today)
+        official_data = _load_official(strategy, today)
         return {
             "mode": "official",
             "source": "official",
@@ -42,7 +59,7 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
     calendar = get_calendar_api()
     if calendar.is_trading_day(today) and status_data["session"] != "pre_open":
         conn = get_conn()
-        snapshot = today_repo.latest(conn, today_repo.PREVIEW_KIND, today)
+        snapshot = today_repo.latest(conn, preview_kind, today)
         if snapshot is not None:
             payload = snapshot["payload"]
             return {
@@ -53,10 +70,38 @@ def strategy(now: datetime | None = None) -> dict[str, Any]:
             }
         # 未到定时快照窗口或尚无物化快照时，不在此处计算 preview；回退最近正式记录。
 
-    official_data = get_allweather_api().latest_official(today)
+    official_data = _load_official(strategy, today)
     return {
         "mode": "official",
         "source": "official",
         "as_of": (official_data or {}).get("created_at"),
         "preview": None,
     }
+
+
+def official(now: datetime | None = None) -> dict[str, Any]:
+    """最新已落库全天候正式记录 section；供当前持仓与正式策略回退共用。"""
+    return _official_section(now, None)
+
+
+def strategy(now: datetime | None = None) -> dict[str, Any]:
+    """今日全天候策略视图元信息；preview 模式携带实时预估 payload，official 模式由 official section 提供数据。"""
+    return _strategy_section(
+        now,
+        strategy=None,
+        preview_kind=today_repo.PREVIEW_KIND,
+    )
+
+
+def pure_attack_official(now: datetime | None = None) -> dict[str, Any]:
+    """最新已落库纯进攻正式记录 section；供今日页纯进攻当前持仓与正式回退共用。"""
+    return _official_section(now, PURE_ATTACK)
+
+
+def pure_attack_strategy(now: datetime | None = None) -> dict[str, Any]:
+    """今日纯进攻策略视图；盘中只读 pure_attack_preview 快照，否则回退正式记录。"""
+    return _strategy_section(
+        now,
+        strategy=PURE_ATTACK,
+        preview_kind=today_repo.PURE_ATTACK_PREVIEW_KIND,
+    )

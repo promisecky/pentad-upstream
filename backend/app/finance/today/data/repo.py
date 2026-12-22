@@ -1,6 +1,6 @@
 """今日数据快照仓储：按 (trade_date, snapshot_at, kind) 读取压缩 JSON。
 
-allweather_preview 是盘中策略物化快照，只供今日页总览读取。
+allweather_preview / pure_attack_preview 是盘中策略物化快照，只供今日页总览读取。
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any
 from app.core.config import SNAPSHOT_INTERVAL_SEC
 
 PREVIEW_KIND = "allweather_preview"
+PURE_ATTACK_PREVIEW_KIND = "pure_attack_preview"
 RETENTION_DAYS = 30
 # 盘中排名与快照同频（60 秒一轮），页面只读取该值做展示。
 RANKING_INTERVAL_SEC = SNAPSHOT_INTERVAL_SEC

@@ -156,6 +156,8 @@ class PreviewRequest:
     attack: PreviewRankingPayload = field(default_factory=PreviewRankingPayload)
     defense: PreviewRankingPayload = field(default_factory=PreviewRankingPayload)
     quotes: Mapping[str, PreviewQuote] | None = None
+    # allweather 为正式全天候；pure_attack/pure_defense 为伴生策略预估。
+    strategy: str = "allweather"
 
     @classmethod
     def from_payloads(
@@ -166,6 +168,7 @@ class PreviewRequest:
         attack_payload: Mapping[str, Any] | None = None,
         defense_payload: Mapping[str, Any] | None = None,
         quotes: Mapping[str, Any] | None = None,
+        strategy: str = "allweather",
     ) -> PreviewRequest:
         return cls(
             day=day,
@@ -173,6 +176,7 @@ class PreviewRequest:
             attack=PreviewRankingPayload.from_payload(attack_payload),
             defense=PreviewRankingPayload.from_payload(defense_payload),
             quotes=quotes_from_payload(quotes),
+            strategy=strategy,
         )
 
 
@@ -186,6 +190,7 @@ class PreviewInput:
     macro_source: str
     ranking_dates: frozenset[str]
     ranking_live: bool
+    strategy: str = "allweather"
 
 
 @dataclass(frozen=True)

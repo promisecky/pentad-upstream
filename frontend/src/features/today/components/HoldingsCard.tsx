@@ -1,5 +1,6 @@
 import { Alert, Card, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import type { ReactNode } from 'react';
 import type {
   TodayAllweatherPreview,
   TodayOfficialSection,
@@ -181,20 +182,30 @@ export default function HoldingsCard({
   segment,
   loading,
   error,
+  titlePrefix = '',
+  strategyTag,
+  strategyNote,
 }: {
   section?: TodayOfficialSection;
   preview?: TodayAllweatherPreview | null;
   segment?: TodaySegment;
   loading?: boolean;
   error?: unknown;
+  /** 卡片标题前缀，如“纯进攻 · ”；默认空字符串。 */
+  titlePrefix?: string;
+  /** 标题旁策略标签（如“强制牛市”），用于区分伴生策略。 */
+  strategyTag?: ReactNode;
+  /** 卡片底部补充说明，用于标注策略口径而非正式信号。 */
+  strategyNote?: string;
 }) {
   if (error) {
     return <Alert type="error" showIcon message="当前持仓加载失败" description={String(error)} />;
   }
+  const title = `${titlePrefix}当前持仓`;
   const official = section?.data;
   if (!official) {
     return (
-      <Card size="small" title="当前持仓" loading={loading}>
+      <Card size="small" title={title} loading={loading}>
         {loading ? null : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无正式持仓" />}
       </Card>
     );
@@ -232,7 +243,8 @@ export default function HoldingsCard({
       size="small"
       title={
         <Space wrap size={8}>
-          <Typography.Text strong>当前持仓</Typography.Text>
+          <Typography.Text strong>{title}</Typography.Text>
+          {strategyTag}
           <Tag>持仓截至 {official.date}</Tag>
           {live ? (
             <Tag color="processing">盘中实时 · {live.date ?? '今日'}</Tag>
@@ -293,6 +305,11 @@ export default function HoldingsCard({
         scroll={{ x: segment?.start_date ? 640 : 560 }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前空仓（现金 100%）" /> }}
       />
+      {strategyNote ? (
+        <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+          {strategyNote}
+        </Typography.Text>
+      ) : null}
       <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
         {dataStatus === 'blocked'
           ? '该日正式记录存在数据阻断提示。'

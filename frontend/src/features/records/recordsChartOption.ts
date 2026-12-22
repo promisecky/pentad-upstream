@@ -16,6 +16,11 @@ const DD_COLOR = '#faad14';
 export type NavSeriesKey = 'allweather' | 'pure_attack' | 'pure_defense' | 'hs300';
 export type NavSeriesVisibility = Record<NavSeriesKey, boolean>;
 
+/** 伴生策略按日期的盘前持仓/PnL；按需加载，缺失时 tooltip 不展示该策略持仓。 */
+export type RecordsStrategyPnlMaps = Partial<
+  Record<'pure_attack' | 'pure_defense', Record<string, RecordsPnlRow[]>>
+>;
+
 export const NAV_SERIES_OPTIONS: Array<{
   key: NavSeriesKey;
   label: string;
@@ -347,6 +352,7 @@ function tooltipHtml(
   index: number,
   dangerEpisodes: DangerEpisode[],
   visible: NavSeriesVisibility,
+  strategyPnl?: RecordsStrategyPnlMaps,
 ): string {
   const row = rows[index];
   if (!row) return '';
@@ -362,7 +368,6 @@ function tooltipHtml(
       : row.state === 'attack'
         ? 'var(--pentad-up)'
         : 'var(--pentad-muted)';
-  const pnl = [...(row.pnl ?? [])].sort(compareByName);
   const firstNav = rows.find((item) => item.nav != null)?.nav ?? null;
   const cumulative = firstNav != null && firstNav > 0 ? row.nav / firstNav - 1 : null;
   const firstPureAttack = rows.find((item) => item.pure_attack_nav != null)?.pure_attack_nav ?? null;
@@ -474,19 +479,60 @@ function tooltipHtml(
         metricHtml('结构风控乘数', pctText(row.theme_risk_multiplier, 2)),
       ]
     : [];
-  const detailHtml = visible.allweather
-    ? [
-        `<div class="records-tooltip__metrics">${detailMetrics.join('')}</div>`,
+  const detailMetricsHtml = visible.allweather
+    ? `<div class="records-tooltip__metrics">${detailMetrics.join('')}</div>`
+    : '';
+
+  // 持仓区跟随已勾选曲线：全天候（当日防御或进攻）与纯进攻/纯防守各自的盘前持仓并列展示。
+  const holdingSections: Array<{
+    key: 'allweather' | 'pure_attack' | 'pure_defense';
+    label: string;
+    color: string;
+    daily: number | null;
+    pnl: RecordsPnlRow[];
+  }> = [];
+  if (visible.allweather) {
+    holdingSections.push({
+      key: 'allweather',
+      label: '全天候',
+      color: STRATEGY_COLOR,
+      daily: row.day_return,
+      pnl: row.pnl ?? [],
+    });
+  }
+  if (visible.pure_attack && strategyPnl?.pure_attack?.[row.date] !== undefined) {
+    holdingSections.push({
+      key: 'pure_attack',
+      label: '纯进攻',
+      color: PURE_ATTACK_COLOR,
+      daily: pureAttackDaily,
+      pnl: strategyPnl.pure_attack[row.date],
+    });
+  }
+  if (visible.pure_defense && strategyPnl?.pure_defense?.[row.date] !== undefined) {
+    holdingSections.push({
+      key: 'pure_defense',
+      label: '纯防守',
+      color: PURE_DEFENSE_COLOR,
+      daily: pureDefenseDaily,
+      pnl: strategyPnl.pure_defense[row.date],
+    });
+  }
+  const holdingsHtml = holdingSections
+    .map((section) => {
+      const pnl = [...section.pnl].sort(compareByName);
+      return [
         '<div class="records-tooltip__section">',
-        '<span>盘前持仓 · 当日贡献</span>',
-        `<span class="records-tooltip__section-total">合计 <span class="${toneClass(row.day_return)}">${signedPctText(row.day_return)}</span></span>`,
+        `<span class="records-tooltip__section-title"><i style="background:${section.color}"></i>${section.label} · 盘前持仓</span>`,
+        `<span class="records-tooltip__section-total">合计 <span class="${toneClass(section.daily)}">${signedPctText(section.daily)}</span></span>`,
         '</div>',
         pnl.length
           ? '<div class="records-tooltip__columns"><span>标的</span><span>权重</span><span>涨跌</span><span>贡献</span></div>' +
             pnl.map(contributionHtml).join('')
           : '<div class="records-tooltip__empty">空仓，无 ETF 贡献</div>',
-      ].join('')
-    : '';
+      ].join('');
+    })
+    .join('');
 
   const drawdownItems: Array<{ label: string; value: number | null; color?: string }> = [];
   if (visible.allweather) {
@@ -539,7 +585,8 @@ function tooltipHtml(
     '</div>',
     dangerTooltipHtml(dangerEpisode, index, row),
     comparisonHtml,
-    detailHtml,
+    detailMetricsHtml,
+    holdingsHtml,
     '<div class="records-tooltip__footer">',
     `广度 ${pctText(row.breadth60)} / 阈值 ${pctText(row.breadth_threshold)} · ` +
       `10日均上涨ETF ${pctText(row.up_ratio_ma10, 1)} · ` +
@@ -559,6 +606,7 @@ export function buildRecordsChartOption(
   chartHeight?: number,
   chartWidth?: number,
   visibleNavSeries: NavSeriesVisibility = DEFAULT_NAV_SERIES_VISIBILITY,
+  strategyPnl?: RecordsStrategyPnlMaps,
 ): EChartsOption | null {
   const rows = data.rows;
   if (rows.length < 2) return null;
@@ -735,7 +783,9 @@ export function buildRecordsChartOption(
         const index = (params as Array<{ dataIndex?: number }>).find(
           (item) => typeof item.dataIndex === 'number',
         )?.dataIndex;
-        return index == null ? '' : tooltipHtml(rows, index, dangerEpisodes, visibleNavSeries);
+        return index == null
+          ? ''
+          : tooltipHtml(rows, index, dangerEpisodes, visibleNavSeries, strategyPnl);
       },
     },
     legend: {

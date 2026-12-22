@@ -1,9 +1,11 @@
-import { Col, Row, Space } from 'antd';
+import { Space, Tag } from 'antd';
 import HoldingsCard from '@/features/today/components/HoldingsCard';
 import MacroSnapshotCard from '@/features/today/components/MacroSnapshotCard';
+import PureAttackSection from '@/features/today/components/PureAttackSection';
 import RankingsSection from '@/features/today/components/RankingsSection';
 import RebalanceCard from '@/features/today/components/RebalanceCard';
 import StrategyDecisionCard from '@/features/today/components/StrategyDecisionCard';
+import StrategyPairCard, { StrategyPairCol } from '@/features/today/components/StrategyPairCard';
 import TodayStatusBar from '@/features/today/components/TodayStatusBar';
 import { useTodayContext, useTodayOverview } from '@/features/today/useToday';
 
@@ -12,8 +14,9 @@ import { useTodayContext, useTodayOverview } from '@/features/today/useToday';
  * 1. 现在是什么时段、看到的是哪类数据；
  * 2. 宏观环境（今天市场在什么温度、breadth 是否触发阈值）；
  * 3. 今天该做什么、组合怎样、盈亏从哪来、下次何时调仓；
- * 4. 当前持仓（最新已落库正式日）与换仓情况（今日模拟/正式或最近一次换仓）左右并排；
- * 5. 排名依据（常驻展示，与策略结论同屏对照）。
+ * 4. 全天候外卡内：当前持仓（最新已落库正式日）与换仓情况（今日模拟/正式或最近一次换仓）左右并排；
+ * 5. 纯进攻外卡内：强制牛市下的当前持仓与最近一次换仓，盘中随同批快照更新；
+ * 6. 排名依据（常驻展示，与策略结论同屏对照）。
  */
 export default function TodayData() {
   const overview = useTodayOverview();
@@ -57,8 +60,15 @@ export default function TodayData() {
         loading={overview.isLoading}
         error={overview.error}
       />
-      <Row gutter={[16, 16]} align="stretch">
-        <Col xs={24} xl={12}>
+      <StrategyPairCard
+        title="全天候策略"
+        tags={
+          <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+            实际执行
+          </Tag>
+        }
+      >
+        <StrategyPairCol>
           <HoldingsCard
             section={data?.official}
             preview={data?.strategy.mode === 'preview' ? data.strategy.preview : null}
@@ -66,16 +76,22 @@ export default function TodayData() {
             loading={overview.isLoading}
             error={overview.error}
           />
-        </Col>
-        <Col xs={24} xl={12}>
+        </StrategyPairCol>
+        <StrategyPairCol>
           <RebalanceCard
             section={data?.rebalance}
             strategy={strategySection}
             loading={overview.isLoading}
             error={overview.error}
           />
-        </Col>
-      </Row>
+        </StrategyPairCol>
+      </StrategyPairCard>
+      <PureAttackSection
+        section={data?.pure_attack}
+        segment={context.data?.pure_attack?.segment}
+        loading={overview.isLoading}
+        error={overview.error}
+      />
       <RankingsSection
         section={context.data?.rankings}
         segment={segment}

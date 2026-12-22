@@ -331,10 +331,25 @@ a {
   font-weight: 600;
 }
 
+.records-tooltip__section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.records-tooltip__section-title > i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  flex: none;
+}
+
 .records-tooltip__section-total {
   color: var(--pentad-muted);
   font-size: 10px;
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .records-tooltip__columns {
@@ -1049,6 +1064,30 @@ a {
   width: 14px;
   height: 3px;
   border-radius: 2px;
+}
+
+.strategy-pair-card > .ant-card-head {
+  padding-inline: 12px;
+}
+
+.strategy-pair-card > .ant-card-head .ant-card-head-title {
+  padding: 8px 0;
+}
+
+.strategy-pair-card > .ant-card-body {
+  padding: 12px;
+  background: var(--pentad-bg);
+}
+
+.strategy-pair-card .ant-card {
+  box-shadow: none;
+}
+
+.strategy-pair-card__note {
+  margin-bottom: 10px;
+  color: var(--pentad-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .records-metrics {

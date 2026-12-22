@@ -400,7 +400,8 @@ next_path_exposure[D] = round(prev_path_exposure
 - 展示用 `macro` / `regime` 会替换回当日**实际宏观**，避免把强制方向误显示为真实宏观；`overlay_exposure` / `theme_risk_multiplier` 等字段照常记录（防御目标不使用它们）；
 - 持久化在独立四张表 `strategy_state_daily` / `strategy_position_daily` / `strategy_pnl_daily` / `strategy_trade_ledger`，主键带 `strategy` 列（`pure_attack` / `pure_defense`）；`rule_version` 记录 `allweather-v8`，共享 `allweather_history_revision`；
 - **写入链路**：`run_day_if_stale` 在全天候单日写入后调用 `runtime.peers.run_peer_day_if_stale` 追加两策略；`run_allweather_numpy` 在全量区间写入后调用 `numpy_tasks.peers.run_peer_range_numpy` 同步重建两策略（`reset` 时先清区间）；两者缺失历史断点时拒绝中途起跑，提示先全量重建；
-- **记录页**：`/api/records/overview` 在每个全天候行附 `pure_attack_nav` / `pure_defense_nav`；`/api/records/strategies/{pure_attack|pure_defense}` 返回完整区间行与 `pnl` 供换仓区间 Tab；`/api/allweather/days/{date}?strategy=...` 返回对应日度持仓/归因/成交；`snapshot` 与盘中 preview 暂不包含伴生策略。
+- **记录页**：`/api/records/overview` 在每个全天候行附 `pure_attack_nav` / `pure_defense_nav`；`/api/records/strategies/{pure_attack|pure_defense}` 返回完整区间行与 `pnl` 供换仓区间 Tab；`/api/allweather/days/{date}?strategy=...` 返回对应日度持仓/归因/成交；
+- **今日页**：`/api/today` 新增 `pure_attack`（`strategy` / `official` / `rebalance`），`/api/today/context` 新增 `pure_attack.segment`；盘中预估由 `CaptureIntradaySnapshot` 用同批行情/排名通过 `step_peer_day` 生成并写入 `pure_attack_preview` 快照（强制牛市决策、展示实际宏观），页面标注「强制牛市」与实际宏观状态，仅供进攻端对照；`pure_defense` 暂未进入盘中 snapshot/preview。
 
 ## 6. 收益与执行
 

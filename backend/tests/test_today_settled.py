@@ -586,18 +586,32 @@ def test_today_overview_and_context_shapes() -> None:
     moment = datetime(2026, 1, 5, 10, 0)
 
     overview = today_overview.overview(now=moment)
-    assert set(overview) == {"status", "calendar", "macro", "strategy", "official", "rebalance"}
+    assert set(overview) == {
+        "status",
+        "calendar",
+        "macro",
+        "strategy",
+        "official",
+        "rebalance",
+        "pure_attack",
+    }
     assert overview["official"]["data"]["date"] == day
     assert overview["strategy"]["mode"] == "official"
     assert overview["strategy"]["preview"] is None
     assert "is_rebalance_day" not in overview["rebalance"]
     assert "server_now" not in overview["rebalance"]
+    assert set(overview["pure_attack"]) == {"strategy", "official", "rebalance"}
+    assert overview["pure_attack"]["strategy"]["mode"] == "official"
+    assert set(overview["pure_attack"]["official"]) == {"source", "as_of", "data"}
+    assert "is_rebalance_day" not in overview["pure_attack"]["rebalance"]
 
     context = today_overview.context(now=moment)
-    assert set(context) == {"rankings", "segment"}
+    assert set(context) == {"rankings", "segment", "pure_attack"}
     assert "is_rebalance_day" not in context["rankings"]
     assert context["segment"]["latest_day_was_rebalance"] is True
     assert "is_rebalance_day" not in context["segment"]
+    assert set(context["pure_attack"]) == {"segment"}
+    assert "mode" in context["pure_attack"]["segment"]
 
 
 def test_records_overview_returns_nav_and_hs300_series() -> None:
@@ -632,3 +646,185 @@ def test_records_overview_returns_nav_and_hs300_series() -> None:
     assert data["meta"]["rule_version"] == ALLWEATHER_RULE_VERSION
     assert data["meta"]["qfq_revision"] is None
     assert data["meta"]["history_revision"]
+
+
+def _seed_pure_attack_rows(conn, day: str) -> None:
+    prev = "2026-01-02"
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO strategy_state_daily "
+            "(strategy, date, state_before, state, regime, is_due, is_rebalance, reason, "
+            " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
+            " contribution_sum, cash_weight_start, cash_weight, overlay_exposure_start, "
+            " overlay_exposure, positions_count, turnover, segment_start_date, segment_start_nav, "
+            " segment_return, closed_segment_return, data_status, data_note, rule_version, created_at) "
+            "VALUES ('pure_attack', ?, 'attack', 'attack', 'bull', 1, 1, 'attack_rotate', ?, 0, "
+            " 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2, 0.5, ?, 1.0, 0.0, NULL, 'ok', '', ?, ?)",
+            (prev, prev, prev, ALLWEATHER_RULE_VERSION, f"{prev} 18:30:00"),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO strategy_state_daily "
+            "(strategy, date, state_before, state, regime, is_due, is_rebalance, reason, "
+            " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
+            " contribution_sum, cash_weight_start, cash_weight, overlay_exposure_start, "
+            " overlay_exposure, positions_count, turnover, segment_start_date, segment_start_nav, "
+            " segment_return, closed_segment_return, data_status, data_note, rule_version, created_at) "
+            "VALUES ('pure_attack', ?, 'attack', 'attack', 'bear', 1, 1, 'attack_rotate', ?, 5, "
+            " 1.0, 1.0105, 0.0105, 0.0105, 0.0, 0.0, 1.0, 1.0, 2, 0.1, ?, 1.0, 0.0, 0.0105, "
+            " 'ok', '', ?, ?)",
+            (day, day, prev, ALLWEATHER_RULE_VERSION, f"{day} 18:30:00"),
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_position_daily "
+            "(strategy, date, code, name, sleeve, weight, close, price_date, stale, entry_date) "
+            "VALUES ('pure_attack', ?, ?, ?, 'attack', ?, ?, ?, 0, ?)",
+            [
+                (day, "510300", "沪深300ETF", 0.5, 4.08, day, day),
+                (day, "511010", "国债ETF", 0.5, 100.1, day, day),
+            ],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_pnl_daily "
+            "(strategy, date, code, name, sleeve, weight_start, close_start, close_end, "
+            " day_return, contribution, stale) "
+            "VALUES ('pure_attack', ?, ?, ?, 'attack', 0.5, ?, ?, ?, ?, 0)",
+            [
+                (day, "510300", "沪深300ETF", 4.0, 4.08, 0.02, 0.01),
+                (day, "511010", "国债ETF", 100.0, 100.1, 0.001, 0.0005),
+            ],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO strategy_trade_ledger "
+            "(strategy, date, seq, code, name, action, prev_weight, target_weight, "
+            " delta_weight, price, price_date, stale, reason) "
+            "VALUES ('pure_attack', ?, ?, ?, ?, 'buy', 0.0, 0.5, 0.5, ?, ?, 0, 'attack_rotate')",
+            [
+                (day, 1, "510300", "沪深300ETF", 4.08, day),
+                (day, 2, "511010", "国债ETF", 100.1, day),
+            ],
+        )
+
+
+def test_today_pure_attack_sections_use_strategy_tables() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    _seed_pure_attack_rows(conn, day)
+    with conn:
+        conn.execute(
+            "UPDATE allweather_state_daily SET is_rebalance=1 WHERE date='2026-01-02'"
+        )
+        conn.execute(
+            "UPDATE allweather_state_daily SET is_rebalance=1, "
+            "closed_segment_return=0.0105 WHERE date=?",
+            (day,),
+        )
+    moment = datetime(2026, 1, 5, 20, 0)
+
+    section = today_query.pure_attack_official(now=moment)
+    official = section["data"]
+    assert section["source"] == "official"
+    assert official["date"] == day
+    assert official["state"] == "attack"
+    assert official["regime"] == "bear"
+    assert len(official["positions"]) == 2
+    assert len(official["trades"]) == 2
+    assert abs(sum(row["contribution"] for row in official["pnl"]) - official["day_return"]) < 1e-9
+
+    rebalance = today_rebalance.pure_attack_rebalance(now=moment)
+    assert rebalance["source"] == "official"
+    assert rebalance["data"]["mode"] == "official_today"
+    assert rebalance["data"]["date"] == day
+    assert rebalance["data"]["trade_count"] == 2
+
+    segment = today_query.pure_attack_segment(now=moment)
+    assert segment["mode"] == "closed"
+    assert segment["start_date"] == "2026-01-02"
+    assert segment["end_date"] == day
+    assert abs(segment["portfolio_return"] - 0.0105) < 1e-9
+    assert abs(segment["by_code"]["510300"]["return"] - 0.02) < 1e-9
+    # 全天候自己的区间统计不被纯进攻策略覆盖。
+    allweather_segment = today_query.segment(now=moment)
+    assert allweather_segment["start_date"] == "2026-01-02"
+    assert abs(allweather_segment["portfolio_return"] - 0.0105) < 1e-9
+
+    overview = today_overview.overview(now=moment)
+    assert overview["pure_attack"]["official"]["data"]["date"] == day
+    assert overview["pure_attack"]["rebalance"]["data"]["mode"] == "official_today"
+
+
+def test_today_pure_attack_preview_reads_its_own_snapshot() -> None:
+    ensure_schemas()
+    conn = get_conn()
+    day = _seed(conn)
+    _seed_pure_attack_rows(conn, day)
+    next_day = "2030-01-07"
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO trade_calendar (date) VALUES (?)", (next_day,))
+    payload = {
+        "facts_mode": "preview",
+        "date": next_day,
+        "is_rebalance": True,
+        "is_due": True,
+        "reason": "attack_rotate",
+        "reason_text": "进攻组合定期换仓",
+        "state_before": "attack",
+        "state": "attack",
+        "regime": "bear",
+        "nav": 1.02,
+        "trades": [
+            {
+                "seq": 1,
+                "code": "510300",
+                "name": "沪深300ETF",
+                "action": "buy",
+                "prev_weight": 0.0,
+                "target_weight": 1.0,
+                "delta_weight": 1.0,
+                "price": 4.1,
+                "price_date": next_day,
+                "stale": False,
+                "reason": "attack_rotate",
+                "reason_text": "进攻组合定期换仓",
+                "day_return": 0.0,
+            }
+        ],
+        "positions": [
+            {
+                "code": "510300",
+                "name": "沪深300ETF",
+                "sleeve": "attack",
+                "weight": 1.0,
+                "close": 4.1,
+                "price_date": next_day,
+                "entry_date": next_day,
+                "stale": False,
+                "day_return": 0.0,
+            }
+        ],
+        "pnl": [],
+        "warnings": [],
+        "generated_at": f"{next_day} 10:00:15",
+    }
+    save_snapshot(
+        conn,
+        "pure_attack_preview",
+        next_day,
+        f"{next_day} 10:00:15",
+        payload,
+    )
+    moment = datetime(2030, 1, 7, 10, 0, 30)
+
+    strategy = today_query.pure_attack_strategy(now=moment)
+    assert strategy["mode"] == "preview"
+    assert strategy["source"] == "preview"
+    assert strategy["as_of"] == f"{next_day} 10:00:15"
+    assert strategy["preview"] == payload
+    # 只有纯进攻快照，不应污染全天候的正式回退。
+    assert today_query.strategy(now=moment)["mode"] == "official"
+
+    rebalance = today_rebalance.pure_attack_rebalance(now=moment)
+    assert rebalance["source"] == "preview"
+    assert rebalance["data"]["mode"] == "simulated_today"
+    assert rebalance["data"]["is_today"] is True
+    assert rebalance["data"]["trade_count"] == 1

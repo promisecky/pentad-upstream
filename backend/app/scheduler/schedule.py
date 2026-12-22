@@ -57,7 +57,7 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "task_name": "盘中快照",
         "schedule": "交易日 09:15–11:30 / 13:00–15:05，每 60 秒",
         "schedule_detail": "仅由定时任务触发；交易时段每 60 秒抓取一批行情，宏观、进攻/防御排名与策略 preview 同批写入",
-        "action": "抓取实时行情，计算盘中宏观广度、生成进攻/防御排名快照与全天候策略 preview；不写正式事实表。",
+        "action": "抓取实时行情，计算盘中宏观广度、生成进攻/防御排名快照与全天候/纯进攻策略 preview；不写正式事实表。",
         "tables": ["fact_macro_intraday", "today_snapshot"],
         "python_method": "app.application.commands.snapshot.CaptureIntradaySnapshot.run",
         "python_impl": [

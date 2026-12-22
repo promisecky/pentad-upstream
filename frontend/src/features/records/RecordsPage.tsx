@@ -33,12 +33,13 @@ import {
   recordsPlotBand,
   type NavSeriesKey,
   type NavSeriesVisibility,
+  type RecordsStrategyPnlMaps,
 } from './recordsChartOption';
 import { clearRecordsCache } from './recordsCache';
 import { DANGER_MERGE_GAP_DAYS, findDangerEpisodes } from './recordsDanger';
 import { computeVisibleNavMetrics } from './recordsMetrics';
 import { computeRangeStats, type RangeSelection } from './recordsRange';
-import type { RecordsOverviewRow, RecordsStrategy } from '@/api/types';
+import type { RecordsOverviewRow, RecordsPnlRow, RecordsStrategy } from '@/api/types';
 import { useRecordsOverview, useRecordsStrategy } from './useRecords';
 
 type Range = '1y' | '3y' | 'all' | 'custom' | `saved:${string}`;
@@ -240,13 +241,27 @@ export default function RecordsPage() {
   const overview = useRecordsOverview(start);
   const data = overview.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  const strategyOverview = useRecordsStrategy(
-    segmentStrategy === 'allweather' ? null : segmentStrategy,
+  // 纯进攻/纯防守曲线勾选或换仓区间 Tab 需要时加载完整行（含每日 pnl），按同一 queryKey 复用。
+  const pureAttackStrategy = useRecordsStrategy(
+    navVisibility.pure_attack || segmentStrategy === 'pure_attack' ? 'pure_attack' : null,
     start,
   );
+  const pureDefenseStrategy = useRecordsStrategy(
+    navVisibility.pure_defense || segmentStrategy === 'pure_defense' ? 'pure_defense' : null,
+    start,
+  );
+  const activeSegmentStrategy =
+    segmentStrategy === 'pure_attack'
+      ? pureAttackStrategy
+      : segmentStrategy === 'pure_defense'
+        ? pureDefenseStrategy
+        : null;
   const activeSegmentRows = useMemo(
-    () => (segmentStrategy === 'allweather' ? rows : strategyOverview.data?.rows ?? []),
-    [segmentStrategy, rows, strategyOverview.data],
+    () =>
+      segmentStrategy === 'allweather'
+        ? rows
+        : activeSegmentStrategy?.data?.rows ?? [],
+    [segmentStrategy, rows, activeSegmentStrategy?.data],
   );
   const dangerEpisodes = useMemo(() => findDangerEpisodes(rows), [rows]);
   const baseChartHeight = screens.md ? 680 : 540;
@@ -267,6 +282,26 @@ export default function RecordsPage() {
     () => computeVisibleNavMetrics(rows, navVisibility),
     [rows, navVisibility],
   );
+  const strategyPnl = useMemo<RecordsStrategyPnlMaps>(() => {
+    const map: RecordsStrategyPnlMaps = {};
+    const toPnlMap = (sourceRows?: RecordsOverviewRow[]) => {
+      const byDate: Record<string, RecordsPnlRow[]> = {};
+      for (const row of sourceRows ?? []) byDate[row.date] = row.pnl ?? [];
+      return byDate;
+    };
+    if (navVisibility.pure_attack && pureAttackStrategy.data) {
+      map.pure_attack = toPnlMap(pureAttackStrategy.data.rows);
+    }
+    if (navVisibility.pure_defense && pureDefenseStrategy.data) {
+      map.pure_defense = toPnlMap(pureDefenseStrategy.data.rows);
+    }
+    return map;
+  }, [
+    navVisibility.pure_attack,
+    navVisibility.pure_defense,
+    pureAttackStrategy.data,
+    pureDefenseStrategy.data,
+  ]);
 
   const hideRangeBand = useCallback(() => {
     if (rangeBandRef.current) rangeBandRef.current.style.display = 'none';
@@ -405,9 +440,10 @@ export default function RecordsPage() {
             chartHeight,
             chartWidth ?? undefined,
             navVisibility,
+            strategyPnl,
           )
         : null,
-    [data, isMobile, dangerEpisodes, chartHeight, chartWidth, navVisibility],
+    [data, isMobile, dangerEpisodes, chartHeight, chartWidth, navVisibility, strategyPnl],
   );
 
   const lastRow = rows[rows.length - 1];
@@ -850,7 +886,7 @@ export default function RecordsPage() {
               上格：沪深300 / MA250 偏离、breadth60 与 10日均上涨ETF占比（蓝虚线 35% 为恐慌出清线）；中格：按上方开关显示的净值曲线（红框 = 熊市区间，相邻间隔 ≤{DANGER_MERGE_GAP_DAYS} 个交易日的熊市合并为一段）；下格：回撤。
               超过 10 个交易日的区间必标时长与沪深300最大回撤，较短区间尽量标注；
               悬停红色区间可看本段熊市时长、实际熊市天数与沪深300最大回撤，全部区间见上方明细。
-              悬停查看当日 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
+              悬停查看已勾选策略的当日持仓与 ETF 贡献，点击任意日期查看完整持仓、归因与成交。
             </Typography.Text>
           </Space>
         )}
@@ -862,7 +898,7 @@ export default function RecordsPage() {
           strategy={segmentStrategy}
           loading={
             segmentStrategy !== 'allweather' &&
-            (strategyOverview.isLoading || strategyOverview.isFetching)
+            Boolean(activeSegmentStrategy?.isLoading || activeSegmentStrategy?.isFetching)
           }
           onStrategyChange={(next) => {
             setSegmentStrategy(next);

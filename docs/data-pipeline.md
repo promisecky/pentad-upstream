@@ -125,7 +125,7 @@
 - 高频、短缓存、可失败
 - 盘中宏观是**估算**，不是正式事实
 - 每轮只抓一批行情，宏观、排名与策略 preview 共享同一批价格；排名结果写 snapshot
-- 只由调度器的盘中定时任务触发；今日页只读 `allweather_preview` 快照，不在请求路径计算 preview，也不提供手动写 snapshot / patch 入口
+- 只由调度器的盘中定时任务触发；今日页只读 `allweather_preview` / `pure_attack_preview` 快照，不在请求路径计算 preview，也不提供手动写 snapshot / patch 入口
 - 不能把 snapshot 当成 official 数据使用
 
 ---
@@ -357,8 +357,8 @@ watermark + 1 个交易日 → today
 ETF 实时行情（批量，同一批）
   → 盘中宏观估算
   → 盘中排名（同一批行情）
-  → 全天候 preview（同一批行情）
-  → snapshot 表（不写 official）
+  → 全天候 preview + 纯进攻 preview（同一批行情）
+  → snapshot 表（allweather_preview / pure_attack_preview，不写 official）
 ```
 
 特点：

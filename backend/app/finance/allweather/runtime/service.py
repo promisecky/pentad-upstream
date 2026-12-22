@@ -24,3 +24,19 @@ class AllWeatherService:
 
     def latest_rebalance(self, day: str | None = None) -> dict[str, Any] | None:
         return official.latest_rebalance(get_conn(), day)
+
+    def latest_strategy_official(
+        self,
+        strategy: str,
+        day: str | None = None,
+    ) -> dict[str, Any] | None:
+        """读取伴生策略最新正式记录；只读，无记录返回 None。"""
+        return official.latest_strategy_official(get_conn(), strategy, day)
+
+    def latest_strategy_rebalance(
+        self,
+        strategy: str,
+        day: str | None = None,
+    ) -> dict[str, Any] | None:
+        """读取伴生策略最近一次实际换仓记录；只读，无记录返回 None。"""
+        return official.latest_strategy_rebalance(get_conn(), strategy, day)
