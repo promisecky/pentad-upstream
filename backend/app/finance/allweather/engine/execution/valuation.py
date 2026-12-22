@@ -28,8 +28,17 @@ def mark_holdings_to_close(
     returns: list[tuple[Holding, float, float | None, float | None, bool]] = []
     day_return = 0.0
     for holding in holdings:
-        close_end, price_date, stale = _quote_close(quotes.get(holding.code), holding.close)
+        quote = quotes.get(holding.code)
+        close_end, price_date, stale = _quote_close(quote, holding.close)
         close_start = holding.close
+        if (
+            quote is not None
+            and not quote.stale
+            and quote.price_date == date
+            and quote.prev_close is not None
+            and quote.prev_close > 0
+        ):
+            close_start = quote.prev_close
         ret = (
             0.0
             if close_start is None or close_end is None or close_start <= 0

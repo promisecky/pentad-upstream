@@ -67,21 +67,28 @@ def _etf_names(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def _quotes(conn: sqlite3.Connection, day: str) -> dict[str, tuple[float | None, float | None]]:
-    """code -> (close, pct)；优先未复权收盘，缺失回退前复权。"""
+    """code -> (close, pct)；展示价优先未复权，涨跌幅用前复权收盘计算以跨过除权日。"""
     prev = conn.execute("SELECT MAX(date) FROM etf_daily WHERE date < ?", (day,)).fetchone()
     prev_day = str(prev[0])[:10] if prev and prev[0] else None
-    prices: dict[str, dict[str, float]] = {day: {}, prev_day or "": {}}
+    display: dict[str, dict[str, float]] = {day: {}, prev_day or "": {}}
+    adjusted: dict[str, dict[str, float]] = {day: {}, prev_day or "": {}}
     if prev_day:
         for row in conn.execute(
-            "SELECT date, code, COALESCE(raw_close, close) AS px FROM etf_daily WHERE date IN (?, ?)",
+            "SELECT date, code, COALESCE(raw_close, close) AS px, close AS adj "
+            "FROM etf_daily WHERE date IN (?, ?)",
             (day, prev_day),
         ):
+            date_text = str(row["date"])
+            code = str(row["code"])
             if row["px"] is not None:
-                prices[str(row["date"])][str(row["code"])] = float(row["px"])
+                display[date_text][code] = float(row["px"])
+            if row["adj"] is not None:
+                adjusted[date_text][code] = float(row["adj"])
     out: dict[str, tuple[float | None, float | None]] = {}
-    for code, close in prices[day].items():
-        before = prices.get(prev_day or "", {}).get(code)
-        pct = (close / before - 1.0) if before else None
+    for code, close in display[day].items():
+        before = adjusted.get(prev_day or "", {}).get(code)
+        adj_close = adjusted[day].get(code)
+        pct = (adj_close / before - 1.0) if before and adj_close is not None else None
         out[code] = (close, pct)
     return out
 

@@ -400,7 +400,10 @@ def build_intraday_rankings(
             row.setdefault("code", str(code))
             row.setdefault("name", names.get(str(code)))
             row.setdefault("last_close", quote.get("price"))
-            row.setdefault("last_pct", quote.get("pct"))
+            if quote.get("pct") is not None:
+                row["last_pct"] = quote.get("pct")
+            else:
+                row.setdefault("last_pct", None)
             row.setdefault("selected", False)
             row["prev_rank"] = prev_defense.get(str(code))
             rows.append(row)

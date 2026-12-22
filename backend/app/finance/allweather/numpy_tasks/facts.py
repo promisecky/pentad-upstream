@@ -292,8 +292,17 @@ class BatchFactsRepository(FactsRepository):
             price_date_key = int(keys[index])
             close = float(closes[index])
             if price_date_key == day_key:
+                prev_close = (
+                    float(closes[index - 1])
+                    if index > 0 and float(closes[index - 1]) > 0
+                    else None
+                )
                 result[code] = Quote(
-                    code=code, close=close, price_date=str(day)[:10], stale=False
+                    code=code,
+                    close=close,
+                    price_date=str(day)[:10],
+                    stale=False,
+                    prev_close=prev_close,
                 )
             else:
                 result[code] = Quote(

@@ -8,12 +8,17 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Quote:
-    """某只 ETF 在计算日的收盘快照；price_date < date 时 stale=True。"""
+    """某只 ETF 在计算日的收盘快照；price_date < date 时 stale=True。
+
+    prev_close 是除权日已按前复权口径调整的昨收；有值时优先作为当日收益基准，
+    避免现金分红/拆分日沿用旧 checkpoint 收盘价造成虚假跌幅。
+    """
 
     code: str
     close: float | None
     price_date: str | None
     stale: bool
+    prev_close: float | None = None
 
 
 @dataclass(frozen=True)

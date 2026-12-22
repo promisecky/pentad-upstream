@@ -358,10 +358,30 @@ class FactsRepository:
             for row in rows
             if row["close"] is not None
         }
+        prev_rows = self.conn.execute(
+            "SELECT code, close FROM ("
+            " SELECT code, close, ROW_NUMBER() OVER ("
+            "  PARTITION BY code ORDER BY date DESC) AS rn"
+            " FROM etf_daily WHERE close IS NOT NULL AND code IN (" + placeholders + ")"
+            " AND date < ?"
+            ") WHERE rn = 1",
+            (*ordered, day),
+        ).fetchall()
+        previous_closes = {
+            str(row["code"]): float(row["close"])
+            for row in prev_rows
+            if float(row["close"]) > 0
+        }
         for code in ordered:
             hit = exact.get(code)
             if hit is not None:
-                result[code] = Quote(code=code, close=hit[1], price_date=hit[0], stale=False)
+                result[code] = Quote(
+                    code=code,
+                    close=hit[1],
+                    price_date=hit[0],
+                    stale=False,
+                    prev_close=previous_closes.get(code),
+                )
                 continue
             row = self.conn.execute(
                 "SELECT date, close FROM etf_daily WHERE code=? AND date<=? AND close IS NOT NULL "

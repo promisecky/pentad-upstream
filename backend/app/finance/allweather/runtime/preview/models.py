@@ -110,10 +110,14 @@ class PreviewRankingPayload:
 
 @dataclass(frozen=True)
 class PreviewQuote:
-    """统一盘中行情批次中的单只现价；time 为上游行情时间。"""
+    """统一盘中行情批次中的单只现价；time 为上游行情时间。
+
+    prev_close 是上游已按除权调整的昨收，用于除权日当日收益计算。
+    """
 
     price: float
     time: str | None = None
+    prev_close: float | None = None
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any] | None) -> PreviewQuote | None:
@@ -127,9 +131,18 @@ class PreviewQuote:
         ):
             return None
         raw_time = payload.get("time")
+        raw_prev = payload.get("prev_close")
+        prev_close = (
+            float(raw_prev)
+            if not isinstance(raw_prev, bool)
+            and isinstance(raw_prev, (int, float))
+            and float(raw_prev) > 0
+            else None
+        )
         return cls(
             price=float(raw_price),
             time=None if raw_time is None else str(raw_time),
+            prev_close=prev_close,
         )
 
 

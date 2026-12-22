@@ -296,6 +296,8 @@ def _position_return(
         return held_returns[code]
     quote = quotes.get(code)
     before = previous.get(code)
+    if quote is not None and quote.prev_close is not None and quote.prev_close > 0:
+        before = quote.prev_close
     if quote is None or quote.close is None or quote.stale or not before:
         return None
     return round(float(quote.close) / before - 1.0, 8)

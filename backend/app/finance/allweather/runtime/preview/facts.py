@@ -339,7 +339,13 @@ def _quotes(
                 continue
             stamp = item.time or ""
             if stamp.startswith(day) and item.price > 0:
-                quotes[str(code)] = Quote(str(code), float(item.price), day, False)
+                quotes[str(code)] = Quote(
+                    str(code),
+                    float(item.price),
+                    day,
+                    False,
+                    prev_close=item.prev_close,
+                )
         return quotes
     if not fetch_live:
         return quotes
@@ -350,6 +356,23 @@ def _quotes(
     for code, item in (live or {}).items():
         stamp = str((item or {}).get("time") or "")
         price = (item or {}).get("price")
-        if stamp.startswith(day) and price is not None and float(price) > 0:
-            quotes[str(code)] = Quote(str(code), float(price), day, False)
+        prev_close = (item or {}).get("prev_close")
+        if (
+            stamp.startswith(day)
+            and price is not None
+            and float(price) > 0
+        ):
+            quotes[str(code)] = Quote(
+                str(code),
+                float(price),
+                day,
+                False,
+                prev_close=(
+                    float(prev_close)
+                    if isinstance(prev_close, (int, float))
+                    and not isinstance(prev_close, bool)
+                    and float(prev_close) > 0
+                    else None
+                ),
+            )
     return quotes
