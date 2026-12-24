@@ -44,7 +44,43 @@ export default function LessonZhizhi() {
         </Paragraph>
       </Section>
 
-      <Section title="3. 知耻：承认浮盈不是到手的钱">
+      <Section title="3. 先避开会死的地方">
+        <Paragraph>
+          <Text strong style={{ fontSize: 15 }}>
+            “如果你知道你会死在哪里，那你就不要去那里。”
+          </Text>
+          <Text type="secondary"> —— 查理·芒格</Text>
+        </Paragraph>
+        <Paragraph>
+          这句话放在策略里特别贴切。策略真正要解决的不是“怎么赚得最多”，而是先回答：
+          <Text strong>什么情况下这套系统会死？</Text>
+          然后尽量不去那些地方。
+        </Paragraph>
+        <Space direction="vertical" size={6}>
+          <Text>· 熊市里还满仓进攻，靠硬扛等反弹；</Text>
+          <Text>· 单一行业或主题仓位过度集中，遇到行业过热后的拆分共识和持续杀估值；</Text>
+          <Text>· 回撤太大，导致心态崩掉、在底部停止执行；</Text>
+          <Text>· 因为一次数据错误、除权处理错误或临时情绪改动规则，导致净值曲线和真实收益失真；</Text>
+          <Text>· 为了追上市场热点频繁改参数、改规则，最后把系统改成了另一套东西。</Text>
+        </Space>
+        <Paragraph style={{ marginTop: 12 }}>
+          所以全天候里的宏观牛熊、波动率暴露路径、主题风险乘数、拆分风险与拆分共识保护，
+          本质上不是在预测哪里涨得最好，而是在回避那些可能造成
+          <Text strong>不可恢复回撤</Text>
+          或
+          <Text strong>系统失效</Text>
+          的位置。全区间数据也说明了这一点：沪深300 最大回撤 -46.70%，纯进攻 -26.65%，
+          全天候 -17.51%。全天候的收益不是靠某次赌对方向，而是靠长期守住“不被迫离场”的底线。
+        </Paragraph>
+        <Alert
+          type="info"
+          showIcon
+          message="先确保不会在错误的时间被迫离场"
+          description="策略和人生其实一样：不是为了赢过所有人，而是先避开会让自己出局的地方，再耐心等待时间发挥作用。"
+        />
+      </Section>
+
+      <Section title="4. 知耻：承认浮盈不是到手的钱">
         <Paragraph>
           知耻不是自责，也不是骂自己看错；知耻是不自欺。
           浮盈不是已经到手的钱，市场不欠你一个回本，过去的判断也不能成为继续冒险的理由。
@@ -56,7 +92,7 @@ export default function LessonZhizhi() {
         </Space>
       </Section>
 
-      <Section title="4. 具体动作">
+      <Section title="5. 具体动作">
         <Space direction="vertical" size={6}>
           <Text>· 把参照点从“最高点”换成“今天收盘”。</Text>
           <Text>· 先问目标：现在是赚钱，还是保本？目标不同，仓位不同。</Text>
@@ -65,7 +101,7 @@ export default function LessonZhizhi() {
         </Space>
       </Section>
 
-      <Section title="5. 自检">
+      <Section title="6. 自检">
         <Space direction="vertical" size={6}>
           <Text>· 我现在的目标，是赚钱还是保本？</Text>
           <Text>· 如果今天空仓，我还会买成现在这样吗？</Text>
