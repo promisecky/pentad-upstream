@@ -3,6 +3,7 @@ import type { ColumnsType } from 'antd/es/table';
 import type { ReactNode } from 'react';
 import type {
   TodayAllweatherPreview,
+  TodayOfficial,
   TodayOfficialSection,
   TodayPreviewPosition,
   TodaySegment,
@@ -173,8 +174,45 @@ function holdingRows(
 }
 
 /**
- * 今日页左卡：始终展示已落库最新交易日的正式持仓。
- * 盘中不随 preview 变化；收益/贡献补全自同一正式日的 PnL 记录。
+ * 盘中当前实际持仓：换仓日 preview.positions 是模拟目标，当前真实持仓取
+ * held_positions（旧快照兼容：用换仓前 pnl 行按当日收益漂移拼出）。
+ */
+function heldPositionsFromPreview(
+  preview: TodayAllweatherPreview,
+  official: TodayOfficial,
+): TodayPreviewPosition[] | undefined {
+  if (Array.isArray(preview.held_positions)) return preview.held_positions;
+  if (!preview.is_rebalance) return preview.positions;
+  const pnl = preview.pnl ?? [];
+  if (!pnl.length) return undefined;
+  const officialByCode = new Map(
+    (official.positions ?? []).map((position) => [position.code, position]),
+  );
+  const dayReturn = pnl.reduce((sum, row) => sum + (row.contribution ?? 0), 0);
+  const denominator = 1 + dayReturn;
+  return pnl.map((row) => {
+    const base = officialByCode.get(row.code);
+    const returnValue = row.day_return ?? 0;
+    return {
+      code: row.code,
+      name: row.name ?? base?.name,
+      sleeve: row.sleeve ?? preview.state_before ?? null,
+      weight:
+        denominator > 0
+          ? (row.weight_start * (1 + returnValue)) / denominator
+          : row.weight_start,
+      close: row.close_end ?? null,
+      price_date: row.stale ? null : (preview.date ?? null),
+      entry_date: base?.entry_date,
+      day_return: returnValue,
+      stale: Boolean(row.stale),
+    };
+  });
+}
+
+/**
+ * 今日页左卡：展示当前实际持仓并随盘中快照盯市。
+ * 非换仓日持仓跟随上一正式日；换仓日仍展示收盘前实际持仓，右侧单独展示模拟目标。
  */
 export default function HoldingsCard({
   section,
@@ -211,11 +249,16 @@ export default function HoldingsCard({
     );
   }
 
-  // 非换仓日的盘中预估跟随最新正式持仓，只更新实时行情与当日盈亏，不改持仓/权重归属。
-  const live = preview && !preview.is_rebalance && preview.positions?.length ? preview : null;
+  const heldPositions = preview ? heldPositionsFromPreview(preview, official) : undefined;
+  const live = preview && preview.nav != null && heldPositions !== undefined ? preview : null;
   const payload = live ?? official;
   const unavailable = pnlUnavailable(payload.pnl, live?.price_mode ?? null);
-  const rows = holdingRows(payload.positions, payload.pnl, segment, Boolean(live));
+  const rows = live
+    ? holdingRows(heldPositions ?? [], live.pnl, segment, true)
+    : holdingRows(official.positions, official.pnl, segment, false);
+  const cashWeight = live
+    ? (live.held_cash_weight ?? (live.is_rebalance ? live.cash_weight_start : live.cash_weight))
+    : official.cash_weight;
   const segmentReturn = unavailable ? null : portfolioSegmentReturn(segment, live, official);
   const segmentStartDate =
     segment?.mode === 'closed' ? segment.end_date : (segment?.start_date ?? null);
@@ -235,7 +278,7 @@ export default function HoldingsCard({
   const positionsCount = live
     ? rows.length
     : (official.positions_count ?? official.positions?.length ?? rows.length);
-  const state = live?.state ?? official.state;
+  const state = live ? (live.state_before ?? live.state) : official.state;
   const dataStatus = live ? live.data_status : official.data_status;
 
   return (
@@ -247,7 +290,10 @@ export default function HoldingsCard({
           {strategyTag}
           <Tag>持仓截至 {official.date}</Tag>
           {live ? (
-            <Tag color="processing">盘中实时 · {live.date ?? '今日'}</Tag>
+            <>
+              <Tag color="processing">盘中实时 · {live.date ?? '今日'}</Tag>
+              {live.is_rebalance ? <Tag color="orange">换仓前实际持仓</Tag> : null}
+            </>
           ) : (
             <Tag color="green">已落库</Tag>
           )}
@@ -269,7 +315,7 @@ export default function HoldingsCard({
           </Tag>
         </span>
         <span>持仓 {positionsCount} 只</span>
-        <span>现金 {fmtPct(payload.cash_weight, 2)}</span>
+        <span>现金 {fmtPct(cashWeight, 2)}</span>
         <span>净值 {fmtNum(payload.nav, 4)}</span>
         <span>
           当日收益{' '}
@@ -314,7 +360,9 @@ export default function HoldingsCard({
         {dataStatus === 'blocked'
           ? '该日正式记录存在数据阻断提示。'
           : live
-            ? `持仓来自 ${official.date} 收盘正式记录；现价、当日涨跌、本段涨跌与贡献按 ${live.date ?? '今日'} 盘中快照实时更新，不落库。`
+            ? live.is_rebalance
+              ? `当前实际持仓仍为 ${official.date} 收盘持仓；现价、当日涨跌、本段涨跌与贡献按 ${live.date ?? '今日'} 盘中快照实时更新，不落库；右侧为今日模拟换仓目标，收盘结算后才成为正式持仓。`
+              : `持仓来自 ${official.date} 收盘正式记录；现价、当日涨跌、本段涨跌与贡献按 ${live.date ?? '今日'} 盘中快照实时更新，不落库。`
             : `当前持仓对标已落库的最新交易日（${official.date}）收盘。`}
       </Typography.Text>
     </Card>

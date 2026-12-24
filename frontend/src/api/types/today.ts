@@ -187,6 +187,10 @@ export interface TodayAllweatherPreview {
   price_mode?: AllweatherPriceMode | null;
   pnl?: AllweatherPnlRow[];
   positions?: TodayPreviewPosition[];
+  /** 当前实际持仓（换仓前上一正式日持仓按盘中价盯市）；换仓日 positions 是模拟目标。 */
+  held_positions?: TodayPreviewPosition[];
+  /** 当前实际现金权重（换仓前盯市），与目标 cash_weight 不同。 */
+  held_cash_weight?: number | null;
   trades?: TodayPreviewTrade[];
   generated_at?: string | null;
 }

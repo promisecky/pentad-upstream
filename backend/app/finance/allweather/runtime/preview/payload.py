@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime
 
 from app.finance.allweather import ALLWEATHER_RULE_VERSION
-from app.finance.allweather.engine.models import DayResult, Quote
+from app.finance.allweather.engine.models import DayResult, Holding, Quote
 from app.finance.allweather.reasons import reason_text, warnings_from_note
 from app.finance.allweather.runtime.preview.models import (
     PreviewInput,
@@ -70,6 +70,13 @@ def build_preview_payload(
     positions = _position_rows(
         result, held_returns, quotes, previous_closes, day
     )
+    held_positions, held_cash_weight = _held_position_rows(
+        prepared.state.holdings,
+        prepared.state.cash_weight,
+        result,
+        quotes,
+        day,
+    )
     trades = _trade_rows(result, held_returns, quotes, previous_closes)
 
     return PreviewResult(
@@ -115,6 +122,8 @@ def build_preview_payload(
         price_mode=price_mode,
         pnl=pnl,
         positions=positions,
+        held_positions=held_positions,
+        held_cash_weight=held_cash_weight,
         trades=trades,
         generated_at=_stamp(),
     )
@@ -167,6 +176,8 @@ def blocked_result(
         price_mode="carried_close",
         pnl=(),
         positions=(),
+        held_positions=(),
+        held_cash_weight=None,
         trades=(),
         generated_at=_stamp(),
         previous_day=previous_day,
@@ -235,6 +246,56 @@ def _position_rows(
         )
         for holding in result.positions
     )
+
+
+def _held_position_rows(
+    previous_holdings: tuple[Holding, ...],
+    previous_cash_weight: float,
+    result: DayResult,
+    quotes: dict[str, Quote],
+    day: str,
+) -> tuple[tuple[PreviewPosition, ...], float | None]:
+    """当前实际持仓盯市：换仓前上一正式日持仓 + 今日盘中价，权重按当日收益漂移。
+
+    与 `positions` 的区别：换仓日 `positions` 是收盘模拟目标，`held_positions` 始终是
+    此刻真实持有的标的；现金权重同样取换仓前现金盯市值，而不是目标现金。
+    """
+    previous_by_code = {holding.code: holding for holding in previous_holdings}
+    raw_day_return = sum(float(row.contribution) for row in result.pnl)
+    denominator = 1.0 + raw_day_return
+    rows: list[PreviewPosition] = []
+    for row in result.pnl:
+        previous = previous_by_code.get(row.code)
+        quote = quotes.get(row.code)
+        weight = (
+            float(row.weight_start) * (1.0 + float(row.day_return)) / denominator
+            if denominator > 0
+            else float(row.weight_start)
+        )
+        price_date = (
+            quote.price_date
+            if quote is not None and quote.price_date
+            else (previous.price_date if previous is not None else None)
+        )
+        rows.append(
+            PreviewPosition(
+                code=row.code,
+                name=row.name or (previous.name if previous is not None else None),
+                weight=round(weight, 8),
+                close=row.close_end,
+                price_date=price_date,
+                entry_date=previous.entry_date if previous is not None else None,
+                day_return=row.day_return,
+                stale=bool(row.stale),
+                sleeve=row.sleeve or result.state_before,
+            )
+        )
+    cash = (
+        round(float(previous_cash_weight) / denominator, 8)
+        if denominator > 0
+        else round(float(previous_cash_weight), 8)
+    )
+    return tuple(rows), cash
 
 
 def _trade_rows(

@@ -332,4 +332,42 @@ def test_pure_attack_preview_forces_bull_and_displays_actual_bear_regime() -> No
     assert preview["reason"] == "initial_buy"
     assert preview["trade_count"] == 5
     assert {row["code"] for row in preview["positions"]} == set(codes)
+    assert preview["held_positions"] == []
+    assert preview["held_cash_weight"] == 1.0
     conn.close()
+
+
+def test_held_positions_mark_previous_holdings_to_intraday_before_rebalance() -> None:
+    from types import SimpleNamespace
+
+    from app.finance.allweather.engine.models import Holding, PnlRow
+    from app.finance.allweather.runtime.preview.payload import _held_position_rows
+
+    day = "2026-12-24"
+    previous = (
+        Holding("A", "ETF-A", 0.6, 10.0, "2026-12-23", "2026-12-01"),
+        Holding("B", "ETF-B", 0.4, 20.0, "2026-12-23", "2026-12-01"),
+    )
+    pnl = (
+        PnlRow(day, "A", "ETF-A", 0.6, 10.0, 10.5, 0.05, 0.03, False, "defense"),
+        PnlRow(day, "B", "ETF-B", 0.4, 20.0, 19.6, -0.02, -0.008, False, "defense"),
+    )
+    result = SimpleNamespace(pnl=pnl, state_before="defense")
+    from app.finance.allweather.engine.models import Quote
+
+    quotes = {
+        "A": Quote("A", 10.5, day, False),
+        "B": Quote("B", 19.6, day, False),
+    }
+    held, cash = _held_position_rows(previous, 0.0, result, quotes, day)
+
+    assert [row.code for row in held] == ["A", "B"]
+    assert held[0].close == 10.5 and held[1].close == 19.6
+    assert held[0].day_return == 0.05 and held[1].day_return == -0.02
+    assert held[0].price_date == day and held[1].price_date == day
+    assert held[0].entry_date == "2026-12-01" and held[1].entry_date == "2026-12-01"
+    # 权重按当日收益漂移：0.6*1.05/1.022 与 0.4*0.98/1.022，而非换仓目标权重。
+    assert abs(held[0].weight - 0.6 * 1.05 / 1.022) < 1e-8
+    assert abs(held[1].weight - 0.4 * 0.98 / 1.022) < 1e-8
+    assert abs(sum(row.weight for row in held) - 1.0) < 1e-7
+    assert cash == 0.0

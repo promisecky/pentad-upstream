@@ -363,6 +363,10 @@ class PreviewResult:
     price_mode: str
     pnl: tuple[PreviewPnlRow, ...]
     positions: tuple[PreviewPosition, ...]
+    # 当前实际持仓（换仓前的上一正式日持仓按盘中价盯市）；换仓日 positions 是模拟目标，
+    # held_positions 仍保留真实持仓，供今日页实时观察。
+    held_positions: tuple[PreviewPosition, ...]
+    held_cash_weight: float | None
     trades: tuple[PreviewTrade, ...]
     generated_at: str
     previous_day: str | None = None
@@ -416,6 +420,8 @@ class PreviewResult:
                 "skipped": [item.to_dict() for item in self.skipped],
                 "pnl": [item.to_dict() for item in self.pnl],
                 "positions": [item.to_dict() for item in self.positions],
+                "held_positions": [item.to_dict() for item in self.held_positions],
+                "held_cash_weight": self.held_cash_weight,
                 "trades": [item.to_dict() for item in self.trades],
                 "quote_as_of": self.quote_as_of,
                 "price_mode": self.price_mode,
@@ -464,6 +470,8 @@ class PreviewResult:
             "price_mode": self.price_mode,
             "pnl": [item.to_dict() for item in self.pnl],
             "positions": [item.to_dict() for item in self.positions],
+            "held_positions": [item.to_dict() for item in self.held_positions],
+            "held_cash_weight": self.held_cash_weight,
             "trades": [item.to_dict() for item in self.trades],
             "generated_at": self.generated_at,
         }
