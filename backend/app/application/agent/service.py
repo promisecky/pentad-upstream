@@ -170,6 +170,9 @@ def _scope_snapshot(conn: Any, context: AgentContext, limit: int = 160) -> dict[
         clauses.append(f"e.code IN ({placeholders})")
         params.extend(selected)
     else:
+        if filters.get("unclassified"):
+            clauses.append("e.status='active'")
+            clauses.append("(c.code IS NULL OR c.category IS NULL OR TRIM(c.category)='')")
         if filters.get("category"):
             clauses.append("c.category=?")
             params.append(str(filters["category"]))

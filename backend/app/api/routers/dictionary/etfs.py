@@ -156,16 +156,21 @@ def etf_categories(
     industry: Optional[str] = Query(default=None),  # noqa: UP045
     board: Optional[str] = Query(default=None),  # noqa: UP045
     q: Optional[str] = Query(default=None),  # noqa: UP045
+    unclassified: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    """ETF 静态分类清单读模型：汇总 + 分类/行业/宽基板块定义 + 规则配置 + 当前页只读行。"""
+    """ETF 静态分类清单读模型：汇总 + 分类/行业/宽基板块定义 + 规则配置 + 当前页只读行。
+
+    `unclassified=true` 只返回在册且尚无有效分类的标的（与自动分类任务目标一致）。
+    """
     try:
         result = category_repo.list_categories(
             category=category,
             industry=industry,
             board=board,
             q=q,
+            unclassified=unclassified,
             page=page,
             page_size=page_size,
         )

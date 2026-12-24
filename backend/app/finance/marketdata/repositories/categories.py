@@ -289,6 +289,20 @@ def summary(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     total = int(total_row[0] or 0)
     active = int(total_row[1] or 0)
     delisted = int(total_row[2] or 0)
+    classified = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM etfs e JOIN etf_category c ON c.code=e.code "
+            "WHERE c.category IS NOT NULL AND TRIM(c.category) <> ''"
+        ).fetchone()[0]
+        or 0
+    )
+    active_classified = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM etfs e JOIN etf_category c ON c.code=e.code "
+            "WHERE e.status='active' AND c.category IS NOT NULL AND TRIM(c.category) <> ''"
+        ).fetchone()[0]
+        or 0
+    )
     category_counts = {item.value: 0 for item in metadata_repo.list_categories(conn)}
     for category, count in conn.execute(
         "SELECT c.category, COUNT(*) FROM etfs e JOIN etf_category c ON c.code=e.code "
@@ -315,6 +329,10 @@ def summary(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
         "total": total,
         "active": active,
         "delisted": delisted,
+        "classified": classified,
+        "unclassified": max(total - classified, 0),
+        "active_classified": active_classified,
+        "active_unclassified": max(active - active_classified, 0),
         "category_counts": category_counts,
         "industry_counts": industry_counts,
         "board_counts": board_counts,
@@ -326,11 +344,16 @@ def list_categories(
     industry: str | None = None,
     board: str | None = None,
     q: str | None = None,
+    unclassified: bool = False,
     page: int = 1,
     page_size: int = 50,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
-    """返回 ETF 分类管理页读模型：汇总 + 数据库选项定义 + 当前页行。"""
+    """返回 ETF 分类管理页读模型：汇总 + 数据库选项定义 + 当前页行。
+
+    `unclassified=True` 只筛选在册且 `etf_category` 无有效 category 的标的，
+    与自动分类任务和页面的「在册未分类」口径一致。
+    """
     conn = conn or get_conn()
     metadata_repo.ensure_metadata_schema(conn)
     category_defs = metadata_repo.list_categories(conn)
@@ -365,9 +388,18 @@ def list_categories(
     ):
         code = str(row[0])
         name = str(row[1]) if row[1] is not None else ""
-        category_value = str(row[7]) if row[7] is not None else None
+        status_value = str(row[3])
+        raw_category = row[7]
+        category_value = (
+            str(raw_category).strip()
+            if raw_category is not None and str(raw_category).strip()
+            else None
+        )
         industry_value = str(row[8]) if row[8] is not None else None
         board_value = str(row[9]) if row[9] is not None else None
+        if unclassified:
+            if status_value != "active" or category_value is not None:
+                continue
         if category and category_value != category:
             continue
         if industry and industry_value != industry:
@@ -402,7 +434,7 @@ def list_categories(
                 "code": code,
                 "name": name,
                 "fund_type": str(row[2]) if row[2] is not None else None,
-                "status": str(row[3]),
+                "status": status_value,
                 "list_date": row[4],
                 "last_seen_at": row[5],
                 "delisted_at": row[6],

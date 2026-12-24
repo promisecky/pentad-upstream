@@ -72,6 +72,10 @@ def test_sync_static_categories_populates_existing_and_is_idempotent() -> None:
     summary = repo.summary(conn)
     assert summary["total"] == 5
     assert summary["active"] == 5
+    assert summary["classified"] == 4
+    assert summary["unclassified"] == 1
+    assert summary["active_classified"] == 4
+    assert summary["active_unclassified"] == 1
     assert "confirmed" not in summary and "unmarked" not in summary
     assert summary["category_counts"]["industry_theme"] == 1
     assert summary["category_counts"]["broad"] == 2
@@ -127,6 +131,39 @@ def test_list_categories_filters_paginates_and_searches() -> None:
     assert len(first["rows"]) == 2 and len(second["rows"]) == 2
     assert [row["code"] for row in first["rows"]] == ["158078", "159915"]
     assert [row["code"] for row in second["rows"]] == ["510300", "512480"]
+    conn.close()
+
+
+def test_unclassified_summary_and_active_filter() -> None:
+    conn = _conn()
+    _insert_etfs(
+        conn,
+        [
+            ("512480", "半导体ETF"),
+            ("999998", "新发未分类ETF"),
+            ("999997", "已退市未分类ETF"),
+        ],
+    )
+    with conn:
+        conn.execute("UPDATE etfs SET status='delisted' WHERE code='999997'")
+    repo.sync_static_categories(conn)
+
+    summary = repo.summary(conn)
+    assert summary["total"] == 3
+    assert summary["active"] == 2
+    assert summary["delisted"] == 1
+    assert summary["classified"] == 1
+    assert summary["unclassified"] == 2
+    assert summary["active_classified"] == 1
+    assert summary["active_unclassified"] == 1
+
+    filtered = repo.list_categories(unclassified=True, conn=conn)
+    assert filtered["total"] == 1
+    assert [row["code"] for row in filtered["rows"]] == ["999998"]
+    assert filtered["rows"][0]["category"] is None
+
+    row = repo.list_categories(q="999998", conn=conn)["rows"][0]
+    assert row["category"] is None
     conn.close()
 
 

@@ -118,6 +118,7 @@ export const fetchEtfCategories = (params: EtfCategoriesQuery = {}) => {
   if (params.industry) search.set('industry', params.industry);
   if (params.board) search.set('board', params.board);
   if (params.q) search.set('q', params.q);
+  if (params.unclassified) search.set('unclassified', 'true');
   return getJson<EtfCategoriesResponse>(`/api/etfs/categories?${search.toString()}`);
 };
 

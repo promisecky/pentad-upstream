@@ -69,9 +69,13 @@ export default function EtfCategoryPage() {
   });
 
   const { data, isLoading, error } = useEtfCategories({
-    category: categoryFilter === 'all' ? undefined : categoryFilter,
+    category:
+      categoryFilter === 'all' || categoryFilter === 'unclassified'
+        ? undefined
+        : categoryFilter,
     industry: industryFilter === 'all' ? undefined : industryFilter,
     board: boardFilter === 'all' ? undefined : boardFilter,
+    unclassified: categoryFilter === 'unclassified' ? true : undefined,
     q: keyword.trim() || undefined,
     page,
     page_size: pageSize,
@@ -115,9 +119,24 @@ export default function EtfCategoryPage() {
   const boardDescriptionOf = (value: string | null | undefined) =>
     boards.find((item) => item.value === value)?.description ?? null;
 
-  const summaryItems: Array<{ label: string; value: number; accent?: boolean }> = [
+  const activeCount = summary?.active ?? 0;
+  const activeClassified = summary?.active_classified ?? 0;
+  const activeUnclassified = summary?.active_unclassified ?? 0;
+
+  const summaryItems: Array<{
+    label: string;
+    value: number;
+    accent?: boolean;
+    warning?: boolean;
+  }> = [
     { label: '全部', value: summary?.total ?? 0 },
-    { label: '在册', value: summary?.active ?? 0 },
+    { label: '在册', value: activeCount },
+    { label: '在册已分类', value: activeClassified },
+    {
+      label: '在册未分类',
+      value: activeUnclassified,
+      warning: activeUnclassified > 0,
+    },
     ...categories.map((item) => ({
       label: item.label,
       value: summary?.category_counts?.[item.value] ?? 0,
@@ -127,12 +146,21 @@ export default function EtfCategoryPage() {
 
   const listFilters = useMemo(() => {
     const filters: Record<string, unknown> = {};
-    if (categoryFilter !== 'all') filters.category = categoryFilter;
+    if (categoryFilter === 'unclassified') filters.unclassified = true;
+    else if (categoryFilter !== 'all') filters.category = categoryFilter;
     if (industryFilter !== 'all') filters.industry = industryFilter;
     if (boardFilter !== 'all') filters.board = boardFilter;
     if (keyword.trim()) filters.q = keyword.trim();
     return filters;
   }, [boardFilter, categoryFilter, industryFilter, keyword]);
+
+  const selectUnclassified = () => {
+    setCategoryFilter('unclassified');
+    setIndustryFilter('all');
+    setBoardFilter('all');
+    setPage(1);
+    setSelectedCodes([]);
+  };
 
   const agentContext: EtfCategoryAgentContext = useMemo(() => {
     if (activeTab === 'exposures') {
@@ -199,7 +227,9 @@ export default function EtfCategoryPage() {
             {row.category_label ?? labelOf(row.category)}
           </Tag>
         ) : (
-          <Typography.Text type="secondary">未分类</Typography.Text>
+          <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+            未分类
+          </Tag>
         ),
     },
     {
@@ -288,9 +318,19 @@ export default function EtfCategoryPage() {
         size="small"
         title="ETF 分类与配置"
         extra={
-          <Typography.Text style={{ fontSize: 12, color: SECONDARY_TEXT }}>
-            共 {total} 只 · {categories.length} 个分类
-          </Typography.Text>
+          <Space size={8} wrap>
+            <Typography.Text style={{ fontSize: 12, color: SECONDARY_TEXT }}>
+              当前结果 {total} 只
+            </Typography.Text>
+            <Tag
+              color={activeUnclassified > 0 ? 'warning' : 'success'}
+              style={{ marginInlineEnd: 0 }}
+            >
+              {activeUnclassified > 0
+                ? `在册未分类 ${activeUnclassified} 只`
+                : `在册已全部分类 ${activeClassified}/${activeCount}`}
+            </Tag>
+          </Space>
         }
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -308,33 +348,65 @@ export default function EtfCategoryPage() {
 
           {activeTab === 'list' && (
             <>
+              {activeUnclassified > 0 && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message={`有 ${activeUnclassified} 只在册 ETF 尚未分类`}
+                  description="每日 00:20 的自动分类任务会在 ETF 清单刷新成功后分析新增标的；也可以现在筛选并手动设置分类。"
+                  action={
+                    <Button
+                      size="small"
+                      disabled={categoryFilter === 'unclassified'}
+                      onClick={selectUnclassified}
+                    >
+                      {categoryFilter === 'unclassified' ? '已筛选' : '只看未分类'}
+                    </Button>
+                  }
+                />
+              )}
               <div
                 style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'baseline',
-                  gap: '6px 18px',
                   paddingBottom: 10,
                   borderBottom: `1px solid ${BORDER_COLOR}`,
                 }}
               >
-                {summaryItems.map((item) => (
-                  <span key={item.label} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 5 }}>
-                    <Typography.Text style={{ fontSize: 12, color: SECONDARY_TEXT }}>
-                      {item.label}
-                    </Typography.Text>
-                    <Typography.Text
-                      strong
-                      style={{
-                        fontSize: 15,
-                        fontVariantNumeric: 'tabular-nums',
-                        color: item.accent ? 'var(--pentad-blue)' : undefined,
-                      }}
-                    >
-                      {item.value}
-                    </Typography.Text>
-                  </span>
-                ))}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'baseline',
+                    gap: '6px 18px',
+                  }}
+                >
+                  {summaryItems.map((item) => (
+                    <span key={item.label} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 5 }}>
+                      <Typography.Text style={{ fontSize: 12, color: SECONDARY_TEXT }}>
+                        {item.label}
+                      </Typography.Text>
+                      <Typography.Text
+                        strong
+                        style={{
+                          fontSize: 15,
+                          fontVariantNumeric: 'tabular-nums',
+                          color: item.warning
+                            ? 'var(--pentad-amber)'
+                            : item.accent
+                              ? 'var(--pentad-blue)'
+                              : undefined,
+                        }}
+                      >
+                        {item.value}
+                      </Typography.Text>
+                    </span>
+                  ))}
+                </div>
+                <Typography.Text
+                  style={{ display: 'block', marginTop: 4, fontSize: 11, color: SECONDARY_TEXT }}
+                >
+                  判定口径：etf_category 中存在非空 category 记录即已分类；在册未分类由每日 00:20
+                  自动分类任务处理。
+                </Typography.Text>
               </div>
 
               <div
@@ -357,6 +429,7 @@ export default function EtfCategoryPage() {
                   }}
                   options={[
                     { value: 'all', label: '全部分类' },
+                    { value: 'unclassified', label: `在册未分类（${activeUnclassified}）` },
                     ...categoryOptions,
                   ]}
                 />
@@ -423,6 +496,7 @@ export default function EtfCategoryPage() {
                 loading={isLoading}
                 columns={columns}
                 dataSource={rows}
+                rowClassName={(row) => (row.category ? '' : 'etf-category-unclassified-row')}
                 rowSelection={{
                   selectedRowKeys: selectedCodes,
                   onChange: (keys) => setSelectedCodes(keys.map((key) => String(key))),
@@ -440,7 +514,15 @@ export default function EtfCategoryPage() {
                   },
                 }}
                 scroll={{ x: 1040 }}
-                locale={{ emptyText: <Empty description="无匹配标的" /> }}
+                locale={{
+                  emptyText: (
+                    <Empty
+                      description={
+                        categoryFilter === 'unclassified' ? '在册 ETF 已全部分类' : '无匹配标的'
+                      }
+                    />
+                  ),
+                }}
               />
             </>
           )}

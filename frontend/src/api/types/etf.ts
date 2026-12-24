@@ -48,6 +48,12 @@ export interface EtfCategorySummary {
   total: number;
   active: number;
   delisted: number;
+  /** 全部 ETF 中有非空 category 记录 / 无记录的数量。 */
+  classified: number;
+  unclassified: number;
+  /** 在册 ETF 中已分类 / 未分类的数量（自动分类任务与页面主口径）。 */
+  active_classified: number;
+  active_unclassified: number;
   category_counts: Record<EtfCategoryValue, number>;
   industry_counts: Record<EtfIndustryValue, number>;
   board_counts: Record<EtfBoardValue, number>;
@@ -109,6 +115,8 @@ export interface EtfCategoriesQuery {
   industry?: EtfIndustryValue;
   board?: EtfBoardValue;
   q?: string;
+  /** true 时只返回在册且尚无有效分类的 ETF。 */
+  unclassified?: boolean;
   page?: number;
   page_size?: number;
 }

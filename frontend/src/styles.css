@@ -85,6 +85,11 @@ a {
   background: var(--pentad-held-bg) !important;
 }
 
+/* ETF 分类页：未分类行用警示底色，便于在长清单中直接定位。 */
+.etf-category-unclassified-row > td {
+  background: var(--pentad-warning-bg) !important;
+}
+
 .app-content {
   padding: 24px;
 }
