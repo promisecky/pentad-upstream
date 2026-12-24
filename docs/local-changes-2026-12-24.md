@@ -815,3 +815,226 @@ cd frontend && npm run dev   # 5177，/api 代理到 127.0.0.1:8003
 
 - 记录页 IndexedDB 版本已升至 `8`，首次打开会自动拉取新 overview（含 `attack_cash_nav`）；如有旧数据残留，可点“清理缓存”。
 - 生产环境目前未改动业务代码；后续发布时注意 `ALLWEATHER_RULE_VERSION` 为 `allweather-v11`，服务启动/读取旧结果时可能触发规则版本校验失败，需先完成重建或按发布流程处理。
+
+---
+
+## 10. 补充分析：2018-10-18 红色熊市背景为何有仓位、35% 阈值从哪来
+
+> 本节为 2026-12-24 追加的排查记录，用于回答记录页截图中的疑问：  
+> `2018-10-18` 弹窗显示「防御 / 危险/熊市」，但全天候有 50% 银行 ETF 仓位、牛攻熊空还有 5 只进攻 ETF 仓位。  
+> 结论分为两部分：全天候的 50% 防御仓是规则内行为；牛攻熊空当天的进攻仓是 `attack_cash` 复用全天候状态相关 `classify_regime` 产生的口径问题，需要修复（本次只记录，不改生产业务代码）。
+
+### 10.1 当天数据快照
+
+宏观事实 `fact_macro_daily`：
+
+| 日期 | `risk_condition` | `hs300_close` | `hs300_ma250` | `breadth60` | `up_ratio_ma10` |
+|---|---:|---:|---:|---:|---:|
+| 2018-10-15 | 1 | 3126.45 | 3801.97 | 6.48% | 35.04% |
+| 2018-10-16 | 1 | 3100.97 | 3799.03 | 3.67% | 34.93% |
+| 2018-10-17 | 1 | 3118.25 | 3795.97 | 4.76% | 33.54% |
+| 2018-10-18 | 1 | 3044.39 | 3792.59 | 2.75% | 32.63% |
+| 2018-10-19 | 1 | 3134.95 | 3789.52 | 7.14% | 32.70% |
+| 2018-10-22 | 1 | 3270.27 | 3786.95 | 22.12% | 41.98% |
+
+- 2018-10-18 原始宏观确实处于危险象限：沪深300 在 MA250 下方，且 `breadth60=2.75% < 30%`，`risk_condition=1`。
+- 该日 `up_ratio_ma10=32.63%`，正好落在 **30%～35%** 的滞回带内，这是全天候和牛攻熊空出现不同牛熊判定的直接原因。
+
+策略状态：
+
+| 日期 | 全天候 state / regime / reason | 牛攻熊空 state / regime / reason |
+|---|---|---|
+| 2018-10-15 | defense / bear / defense_hold | cash / bear / bear_cash_hold |
+| 2018-10-16 | defense / bear / defense_hold | cash / bull / initial_hold |
+| 2018-10-17 | defense / bear / defense_rebalance | attack / bull / initial_buy |
+| 2018-10-18 | defense / bear / defense_hold | attack / bull / attack_hold |
+| 2018-10-19 | defense / bear / defense_hold | attack / bull / attack_hold |
+| 2018-10-22 | defense / bear / defense_hold | cash / bear / cash_enter |
+| 2018-10-23 | defense / bear / defense_hold | cash / bear / bear_cash_hold |
+
+其他关键持仓数据：
+
+- 全天候 2018-10-18：`cash_weight=0.50483351`，持仓仅 `512800 银行ETF华宝`，`weight=0.49516649`，`entry_date=2018-08-28`。
+- 牛攻熊空 2018-10-18：5 只进攻 ETF（`510050`、`510180`、`510310`、`510360`、`512800`），单只权重约 `9.3%`，合计 `46.44%`，`cash_weight=53.56%`；这是 `attack` 状态按 overlay 暴露缩放后的结果。
+- 2018-10-17 是轮动节点，也是允许建仓日（`trade_calendar` 序号 6803，`is_entry_node=True`、`is_rebalance_node=True`）；2018-10-18 不是调仓日（`is_rebalance=0`）。
+
+### 10.2 全天候的 50% 银行 ETF 是防御规则，不是异常
+
+`allweather-v11` 的防御规则要点（`backend/app/finance/allweather/engine/targets/defense.py`、`backend/app/finance/rankings/targets.py`）：
+
+1. 防御不再配置国债，权益预算 `EQUITY_WEIGHT=1.0`；
+2. 防御排名 `selected` 候选按逆波动率分配；
+3. 单只上限为权益预算的 `50%`，无法分配的剩余留作现金；
+4. 没有 `selected` 或排名缺失时保持现金（`defense_empty_cash` / `defense_missing_cash`）。
+
+具体到 2018-10-17：
+
+- 防御排名 `ranking_daily` 中只有 `512800 银行ETF华宝` 的 `status_kind=selected`；
+- 其余第 2～12 名均为「MA60 水下」（`ma60_below`），按规则跳过，不进入 `selected`；
+- 因而防御目标只有 1 只 ETF，单只受 50% 上限约束，目标为 `50% 512800 + 50% 现金`；
+- 2018-10-17 交易账本显示对 `512800` 小额买入，权重从 `49.682875%` 回到 `50%`；
+- 2018-10-18 不是换仓日，只做价格漂移：银行 ETF 当日下跌后权重变为 `49.52%`，现金变为 `50.48%`，对应弹窗中的 `50.0% / 50.48%`。
+
+因此，红色背景下的全天气候持仓是**防御组合**，并非“熊市空仓策略”的进攻仓。
+
+### 10.3 35%/30% 阈值的来源与历史
+
+#### 10.3.1 引入时间
+
+35% 和 30% 阈值不是本次本地改动新增的，而是基线提交：
+
+```text
+9f09723 feat(allweather): 熊市规则加入恐慌出清滞回并同步宏观图表  (2026-12-15)
+```
+
+该提交做了以下改动：
+
+- `backend/app/core/contracts.py` 新增：
+  - `PANIC_EXHAUSTION_UP_RATIO = 0.35`（进攻/现金转入防御：`<=35%` 不新开防御）
+  - `PANIC_EXIT_UP_RATIO = 0.30`（已在防御：`<=30%` 的更深恐慌才允许退出防御）
+- `backend/app/finance/allweather/engine/regime.py` 将原来的：
+
+  ```python
+  return BEAR if macro.risk_condition else BULL
+  ```
+
+  改为危险象限内再叠加 `up_ratio_ma10` 过滤，并引入 `prev_state` 相关滞回：
+
+  ```python
+  threshold = PANIC_EXIT_UP_RATIO if prev_state == DEFENSE else PANIC_EXHAUSTION_UP_RATIO
+  if macro.up_ratio_ma10 <= threshold:
+      return BULL
+  return BEAR
+  ```
+
+- `docs/allweather-rules.md`、记录页背景/熊市区间、宏观图表同步按新执行口径展示，并升级当时的规则版本。
+
+本次本地未提交改动对这两个文件的差异只有：
+
+- `regime.py` 的一行注释：把“固定节点退出防御”改成“偶数允许日退出防御”；
+- `contracts.py` 的 `EQUITY_WEIGHT` 从 `0.40` 改为 `1.0`（防御权益预算 100%、不配国债）；
+- 阈值 `0.35` / `0.30` 本身未改动。
+
+#### 10.3.2 设计意图
+
+`up_ratio_ma10` 是当日上涨权益 ETF 占比的 10 日均值，常态约 50%。在危险象限里：
+
+- `<=35%` 视为短期极端恐慌出清，避免在恐慌底部新开防御（避免刚转防御就遇到反弹）；
+- 已经在防御中时，使用更低的 `30%` 作为退出阈值，形成滞回带，避免在 35% 边界附近反复切换（俗称“左右挨打”）。
+
+这套规则原本是给**全天候防御进出**用的，属于“执行口径”，不是裸的每日风险象限定义：
+
+| 口径 | 定义 |
+|---|---|
+| 裸宏观风险象限 | `risk_condition=True`（危险象限），不考虑 `up_ratio_ma10` 与当前持仓状态 |
+| 全天候执行 regime | 危险象限 + `up_ratio_ma10` 过滤；且 `prev_state==DEFENSE` 用 30%，其余用 35%；对应 bear / bull |
+| 记录页背景 | 读取全天候 `allweather_state_daily.regime`，并在危险象限但全天候判 bull 时单独标为「恐慌出清」 |
+
+#### 10.3.3 和“之前规则”的关系
+
+- **相对 9f09723（2026-12-15）之前**：确实规则变了。之前是 `bear = risk_condition`，没有 35%/30% 过滤；9f09723 之后才加入恐慌出清过滤与防御滞回。这是基线已经发生的规则演进，不是本次未提交改动引入的。
+- **相对当前 HEAD 的全天候规则**：一致。当前 `docs/allweather-rules.md` 已明确写出 35%/30% 的定义，记录页红色背景/灰色「恐慌出清」也按该口径展示。
+- **相对本次新增的牛攻熊空语义**：不一致，见下一节。
+
+### 10.4 为什么红色背景下牛攻熊空还有仓位
+
+牛攻熊空的实现位于 `backend/app/finance/allweather/runtime/peers.py`：
+
+```python
+if strategy == ATTACK_CASH:
+    result = step_day(prev_state, facts, bear_target=CASH)
+    return result, result.state_after
+```
+
+`step_day` 内部调用 `step.py` 的 `_classify_market`：
+
+```python
+return classify_regime(facts.macro, prev_state.state)
+```
+
+问题链路：
+
+1. `attack_cash` 只会在 `cash` / `attack` 之间切换，永远不会进入 `defense`；
+2. `classify_regime` 只有在 `prev_state == DEFENSE` 时才使用 30% 滞回，否则使用 35%；
+3. 所以 `attack_cash` 在 2018-10-16～10-18 都使用 35% 阈值；
+4. 这三天 `up_ratio_ma10` 分别为 34.93%、33.54%、32.63%，全部 `<=35%`，虽然 `risk_condition=1`，仍被判成 `BULL`；
+5. 2018-10-17 恰好是偶数允许建仓日，`decision` 命中 `cash + bull + allow_entry`，触发 `initial_buy` 买入进攻组合；
+6. 2018-10-18 不是调仓日，`bull + attack` 走 `attack_hold`，继续持有 5 只进攻 ETF；
+7. 直到 2018-10-22 `up_ratio_ma10=41.98% > 35%`，才重新判为 `BEAR`，触发 `cash_enter` 清仓。
+
+与此同时，全天候因为已经在 `defense`，使用 30% 滞回阈值：2018-10-18 的 32.63% `>30%`，仍判 `BEAR`，所以背景为红色。
+
+也就是说：
+
+- **背景红** = 全天候执行 regime 判熊，不是裸宏观 `risk_condition` 直接着色，也不是牛攻熊空自身的 regime；
+- **牛攻熊空有仓位** = 它自身被 35% 恐慌出清线判成了 `BULL` 并建仓；
+- 二者来自同一套 `classify_regime` 的 `prev_state` 分支，只是全天候和牛攻熊空的上一状态不同，导致同日判定分裂。
+
+这不是我们给牛攻熊空定义的“牛市进攻、熊市空仓”。牛攻熊空的规则文档（`docs/allweather-rules.md` 伴生策略一节、记录页文案）写的是：
+
+> 使用当日实际宏观；牛市沿用全天候的进攻轮动/目标/风控保护，进攻遇熊当日收盘立即清仓保持现金（`cash_enter`），熊市空仓期间继续持币（`bear_cash_hold`），转牛后在偶数允许建仓日重新进入进攻（`initial_buy`）；不进入防御状态。
+
+按这段规则，2018-10-18 处于危险象限且 `risk_condition=1`，牛攻熊空不应该持有进攻仓。
+
+### 10.5 修复方案待确认
+
+本次只记录问题，不修改生产业务代码。回家后可按以下方案确认后再改：
+
+#### 方案 A（推荐，语义最干净）：拆分“每日市场 regime”与“全天候防御滞回”
+
+- 让 `classify_regime`（或新增独立的 `classify_market_regime`）只负责每日市场状态，输出不依赖策略当前状态，供记录页背景、牛攻熊空和其他伴生策略共用；
+- 把全天候的 `prev_state == DEFENSE ? 30% : 35%` 滞回逻辑移到全天候自身的 `decision` / `step` 层，仅影响“是否允许防御退出”，不再改变基础市场 regime；
+- 好处：背景、全天候、牛攻熊空对同一天的基础 regime 一致；牛攻熊空在危险象限遵循自身规则，不再把 35% 防御过滤当成买入信号；
+- 成本：会影响全天候在 30%～35% 滞回带的部分历史状态/净值，需要升级 `ALLWEATHER_RULE_VERSION`，同步改文档/测试并全量重建全天候与三个伴生策略；属于规则变更，不能悄悄上线。
+
+#### 方案 B（最小改动，只修牛攻熊空判定）：牛攻熊空按裸宏观危险象限判熊
+
+- `attack_cash` 的牛熊判定直接使用 `risk_condition`（或传入不做恐慌出清过滤的 regime 判定）：
+  - `risk_condition=True` → 熊市 → 现金 / `bear_cash_hold`；
+  - `risk_condition=False` → 牛市 → 偶数允许建仓日 `initial_buy`、轮动节点 `attack_rotate`；
+- 2018-10-16～10-19 都为 `risk_condition=1`，牛攻熊空会保持现金，2018-10-18 红色背景下不再有进攻仓；
+- 需要重算 `attack_cash` 全历史，并确认 `nav`、`reason`、记录页曲线/指标/区间 Tab 都更新；建议同时升级规则版本并清理前端 IndexedDB 缓存；
+- 代价：在「危险象限但全天候判 bull（恐慌出清灰色背景）」的日子，牛攻熊空会空仓，而全天候可能持有进攻，这是策略定义不同的正常结果，但页面文案最好说明“牛攻熊空按危险象限判熊”。
+
+#### 方案 C（对齐全天气候执行 regime）
+
+- 让牛攻熊空直接复用全天候的每日执行 `regime`（包括 35%/30% 过滤后的结果），则背景与牛攻熊空状态永远一致；
+- 2018-10-18 全天候 `bear`，牛攻熊空会空仓，能解决截图问题；
+- 但危险象限中 `up_ratio_ma10 <=35%` 的恐慌出清日，全天候会判 `bull`，牛攻熊空也会在偶数日重新进攻——这可能仍与“熊市空仓”的直觉冲突。除非确认“恐慌出清也算牛市”，否则不如方案 A/B 清晰。
+
+### 10.6 修复后的验收点（供回家修改时对照）
+
+以方案 B 为例，重建 `attack_cash` 后预期：
+
+```sql
+-- 2018-10-18 应为空仓（state=cash），而不是 attack_hold
+SELECT strategy, date, state, regime, reason, cash_weight
+FROM strategy_state_daily
+WHERE strategy='attack_cash'
+  AND date BETWEEN '2018-10-15' AND '2018-10-23'
+ORDER BY date;
+
+-- 2018-10-18 应无持仓行
+SELECT COUNT(*) FROM strategy_position_daily
+WHERE strategy='attack_cash' AND date='2018-10-18';
+```
+
+页面验收：
+
+1. `/records` 选 2018-10-18：红色熊市背景仍由全天候 regime 决定；牛攻熊空持仓区应显示「空仓，无 ETF 贡献」，而不是 5 只 ETF；
+2. 全天候防御仓仍为 `512800 银行ETF华宝` 约 50% + 现金约 50%，保持不变；
+3. 检查 2018-10-15～10-23 牛攻熊空状态切换顺序，确认 `cash_enter` 只在实际熊市发生、`initial_buy` 只在实际牛市且偶数允许日发生；
+4. 查看记录页五条净值曲线、夏普/卡玛/最大回撤、换仓区间 Tab「牛攻熊空策略」、日度弹窗是否仍能打开并对齐。
+
+### 10.7 相关文件索引
+
+- `backend/app/core/contracts.py`：`PANIC_EXHAUSTION_UP_RATIO` / `PANIC_EXIT_UP_RATIO` / `EQUITY_WEIGHT`
+- `backend/app/finance/allweather/engine/regime.py`：`classify_regime`
+- `backend/app/finance/allweather/engine/step.py`：`_classify_market`、`step_day`
+- `backend/app/finance/allweather/engine/decision.py`：`decide_day`
+- `backend/app/finance/allweather/runtime/peers.py`：`step_peer_day` 的 `ATTACK_CASH` 分支
+- `backend/app/finance/allweather/engine/targets/defense.py`、`backend/app/finance/rankings/targets.py`：防御 100% 权益预算与单只 50% 上限
+- `frontend/src/features/records/recordsChartOption.ts`：`chartRegimeOf`、背景/区间/提示框
+- `frontend/src/features/records/recordsDanger.ts`：熊市区间（合并间隔）逻辑
+- `backend/app/application/queries/records.py`：`/api/records/overview` 的 `regime` 取自 `allweather_state_daily`
+- `docs/allweather-rules.md`：规则定义与伴生策略说明
