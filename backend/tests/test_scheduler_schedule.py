@@ -50,17 +50,30 @@ def _jobs(app: _App, now: datetime, last_snapshot: datetime | None = None) -> di
     return {job["key"]: job for job in payload["jobs"]}
 
 
-def test_schedule_has_five_jobs_and_next_times() -> None:
+def test_schedule_has_six_jobs_and_next_times() -> None:
     jobs = _jobs(_App(_Tasks()), datetime(2026, 12, 14, 23, 30))
 
-    assert list(jobs) == ["etf_list", "calendar", "snapshot", "settlement", "shares"]
+    assert list(jobs) == [
+        "etf_list",
+        "etf_auto_classify",
+        "calendar",
+        "snapshot",
+        "settlement",
+        "shares",
+    ]
     assert jobs["etf_list"]["next_run_at"] == "2026-12-15 00:05:00"
+    assert jobs["etf_auto_classify"]["next_run_at"] == "2026-12-15 00:20:00"
     assert jobs["calendar"]["next_run_at"] == "2026-12-15 00:10:00"
     assert jobs["shares"]["next_run_at"] == "2026-12-15 00:10:00"
     assert jobs["snapshot"]["next_run_at"] == "2026-12-15 09:15:00"
     assert jobs["settlement"]["next_run_at"] == "2026-12-15 18:30:00"
     assert jobs["settlement"]["cycle_seconds"] == 72000
     assert jobs["etf_list"]["python_method"] == "app.application.commands.etf_list.RefreshEtfList.run"
+    assert (
+        jobs["etf_auto_classify"]["python_method"]
+        == "app.application.commands.etf_auto_classify.AutoClassifyNewEtfs.run"
+    )
+    assert "etf_category" in jobs["etf_auto_classify"]["tables"]
     assert jobs["calendar"]["python_method"] == "app.application.commands.calendar.RefreshCalendar.run"
     assert "trade_calendar" in jobs["calendar"]["tables"]
 

@@ -185,7 +185,8 @@ def _scope_snapshot(conn: Any, context: AgentContext, limit: int = 160) -> dict[
             params.extend([needle, needle])
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     rows = conn.execute(
-        "SELECT e.code, e.name, c.category, c.industry, c.board "
+        "SELECT e.code, e.name, e.fund_type, e.list_date, e.track_index, "
+        "c.category, c.industry, c.board "
         f"FROM etfs e LEFT JOIN etf_category c ON c.code=e.code{where} "
         "ORDER BY e.code",
         params,
@@ -200,9 +201,9 @@ def _scope_snapshot(conn: Any, context: AgentContext, limit: int = 160) -> dict[
     for row in rows:
         code = str(row[0])
         name = str(row[1] or "")
-        category = str(row[2]) if row[2] is not None else None
-        primary = str(row[3]) if row[3] is not None else None
-        board = str(row[4]) if row[4] is not None else None
+        category = str(row[5]) if row[5] is not None else None
+        primary = str(row[6]) if row[6] is not None else None
+        board = str(row[7]) if row[7] is not None else None
         weights = exposure_by_code.get(code) or ({primary: 1.0} if primary else {})
         exposures = [
             {"industry": ind, "label": industry_labels.get(ind, ind), "weight": round(w, 4)}
@@ -220,6 +221,9 @@ def _scope_snapshot(conn: Any, context: AgentContext, limit: int = 160) -> dict[
             {
                 "code": code,
                 "name": name,
+                "fund_type": str(row[2]) if row[2] is not None else None,
+                "list_date": str(row[3])[:10] if row[3] else None,
+                "track_index": str(row[4]) if row[4] is not None else None,
                 "category": category,
                 "category_label": category_labels.get(category, category) if category else None,
                 "industry": primary,
@@ -285,8 +289,9 @@ def _user_prompt(
 class CategoryAgentService:
     """ETF 分类内嵌 Agent 服务：提示词配置、模型分析与受控变更应用。
 
-    模型调用只读数据库并返回建议，不直接写库；所有建议变更必须由用户确认后经
-    `apply_changes` 走与网页相同的后端校验入口。provider 与连接工厂可注入用于测试。
+    模型调用只读数据库并返回建议，不直接写库；页面手动变更由用户确认后、定时自动分类
+    只对未分类目标新代码筛选后，统一经 `apply_changes` 走与网页相同的后端校验入口。
+    provider 与连接工厂可注入用于测试。
     """
 
     def __init__(self, provider_resolver=get_provider, conn_factory=get_conn) -> None:
@@ -343,11 +348,12 @@ class CategoryAgentService:
         )
 
     def apply_changes(self, raw_changes: Any) -> dict[str, Any]:
-        """应用用户已确认的 Agent 受控变更，复用网页写入的后端校验入口。
+        """应用用户已确认或自动分类任务筛选后的 Agent 受控变更，复用网页校验写入口。
 
         支持 set_classification / set_exposures / set_board_industries；按顺序逐条写入，
         每条成功变更自行递增分类版本并写 etf_data_change，不自动触发重建。任一条校验
         失败时抛 ValueError（带序号；此前条目已提交，不保证回滚）；空变更返回 applied=0。
+        自动分类任务的代码/动作范围限制在其命令层完成，本方法不区分调用来源。
         """
         changes, warnings = _normalize_changes(raw_changes)
         if not changes:

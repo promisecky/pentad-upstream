@@ -155,10 +155,10 @@
   半导体拆分时达到 30% 阈值，会扣 0.20，不再因为主行业是资源而漏判。
 
 
-## 9. 内嵌分类 Agent（手动）
+## 9. 内嵌分类 Agent（手动 + 自动新增分类）
 
 分类页「管理与 Agent → Agent 分析」内嵌一个只做分析与建议的 Agent，用于简单数据分析、纠错和行业暴露优化。
-手动触发，不参与定时任务，也不直接写库。
+页面手动触发时只返回建议、不直接写库；另有每日 00:20 的新增 ETF 自动分类定时任务复用同一 Agent 与校验写入口（见 9.5）。
 
 ### 9.1 配置与密钥
 
@@ -169,7 +169,10 @@
 - 后端密钥优先级：本次请求 `api_key` → 环境变量 `DEEPSEEK_API_KEY` → `PENTAD_AGENT_API_KEY`；
   `/agent/config` 只返回环境变量密钥是否已配置的布尔值，绝不返回密钥内容；
 - 未配置密钥时仍能查看提示词/协议，发起 chat 返回 400 并提示缺少 DeepSeek API Key；
-  后续服务器定时任务可直接通过环境变量提供密钥。
+  定时任务需要的密钥只从后端环境变量读取：后端启动时会调用 `load_agent_env()`，按
+  `PENTAD_AGENT_ENV_FILE`（未设置则 `~/.config/pentad/agent.env`）加载本机私有 env 文件，
+  只补未设置的 `DEEPSEEK_API_KEY` / `PENTAD_AGENT_API_KEY` / `DEEPSEEK_MODEL` / `DEEPSEEK_BASE_URL`，
+  不覆盖已有环境变量、不打印内容；文件建议 `chmod 600` 且不得提交仓库。
 
 ### 9.2 提示词与协议
 
@@ -250,7 +253,19 @@
 - `POST /api/etfs/categories/agent/apply` 顺序调用与网页相同的校验写入入口（`classification_admin` /
   `metadata.set_board_industries`），不提供 Agent 专用写表路径；逐条提交、遇错带序号抛 ValueError
   （此前已成功的条目不回滚）；不自动触发重建；
-- Agent 是手动行为，不写入 `ops_task_run`、不参与定时任务；密钥不落库、不写日志。
+- 页面手动调用不写入 `ops_task_run`、不参与定时任务；自动新增分类任务由调度器触发并写入执行记录；密钥不落库、不写日志。
+
+### 9.5 新增 ETF 自动分类定时任务
+
+- 调度：每日 00:20 且当天 ETF 清单 00:05 刷新成功后；任务键 `etf_auto_classify:{date}`，无未分类标的时只读检查后直接成功，不调用模型；
+  失败后按 30 分钟冷却重试。实现入口 `AutoClassifyNewEtfs.run`（`application/commands/etf_auto_classify.py`）。
+- 目标范围：`etfs.status='active'` 且 `etf_category` 无关联记录的 ETF；按代码排序，每批 20 只、单次最多 40 只
+  （超出部分留待后续轮次）。把这些代码放入 Agent 的 `selected_codes`，用户消息附带名称/类型/上市日/跟踪指数。
+- 自动写入硬限制：只允许这些目标新代码的 `set_classification` 与 `set_exposures`，先分类后暴露；
+  `set_board_industries`、非本批目标代码、已被分类的代码都会被跳过并记录 warning；行业暴露仍走
+  `classification_admin.save_industry_exposures`，分类仍走 `save_category_association`，与网页校验完全一致。
+- 写入后按原有机制递增 `etf_category_revision` 并记录 `etf_data_change` 待修复；任务本身不直接重建派生数据。
+  无法确定的标的保留未分类，任务结果记录 `remaining`，下次定时任务继续分析。密钥不写入任务结果或日志。
 
 ## 10. 分类管理 API 一览
 

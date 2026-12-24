@@ -14,6 +14,7 @@ from app.api.routers.ops import endpoints as ops_api
 from app.api.routers.pages import records as records_api
 from app.api.routers.pages import today as today_api
 from app.composition import build_application, build_services, ensure_schemas
+from app.core.config import load_agent_env
 from app.scheduler import loop as scheduler_loop
 
 app = FastAPI(title="Pentad Dictionary", version="0.1.0")
@@ -27,6 +28,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 def _startup() -> None:
+    load_agent_env()
     ensure_schemas()
     app.state.services = build_services()
     application = build_application()

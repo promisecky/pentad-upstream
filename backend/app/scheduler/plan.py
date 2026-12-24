@@ -1,5 +1,6 @@
 """调度时间表：独立任务 + 盘中/盘后两条流图。
 
+- ETF 清单：每日 00:05；新增 ETF 自动分类：每日 00:20（清单刷新后）
 - 日历：每日 00:10
 - 份额：每日 00:10（补上一个交易日，T+1）
 - 盘中快照：交易日 09:15–11:30 / 13:00–15:05，每 60 秒（行情/宏观/排名/策略同批写入）
@@ -19,11 +20,13 @@ from app.core.config import SNAPSHOT_INTERVAL_SEC
 
 SETTLEMENT_TIMES = ((18, 30), (22, 30))
 RETRY_COOLDOWN_SEC = 600
+ETF_CLASSIFY_RETRY_COOLDOWN_SEC = 1800
 
 
 class SchedulerApp(Protocol):
     calendar: Any
     etf_list: Any
+    etf_auto_classify: Any
     shares: Any
     settlement: Any
     snapshot: Any
@@ -91,6 +94,22 @@ def due_jobs(
                         lambda report, target=target: app.shares.run(target, report=report),
                     )
                 )
+
+    # 2.5) 新增 ETF 自动分类：每天 00:20，且当天 ETF 清单刷新成功后才检查未分类标的
+    if _at_or_after(now, (0, 20)) and app.tasks.was_successful(f"etf_list:{today}"):
+        key = f"etf_auto_classify:{today}"
+        if (
+            not app.tasks.was_successful(key)
+            and not app.tasks.is_active(key)
+            and app.tasks.can_retry(key, ETF_CLASSIFY_RETRY_COOLDOWN_SEC)
+        ):
+            jobs.append(
+                DueJob(
+                    key,
+                    "新增 ETF 自动分类",
+                    lambda report: app.etf_auto_classify.run(report),
+                )
+            )
 
     # 3) 盘后确认：交易日 18:30 / 22:30；只看最新的到期检查点
     if app.calendar.is_trading_day(today):

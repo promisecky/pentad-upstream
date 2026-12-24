@@ -16,7 +16,7 @@ const PAGE_META: Record<DictionaryTab, { description: string }> = {
   },
   schedule: {
     description:
-      '五条定时任务的计划时间、下一次执行倒计时、运行进度、动作、写入表和 Python 执行方法。',
+      '六条定时任务的计划时间、下一次执行倒计时、运行进度、动作、写入表和 Python 执行方法。',
   },
 };
 

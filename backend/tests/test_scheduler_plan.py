@@ -55,6 +55,7 @@ class _App:
             {"2026-12-13": "2026-12-11", "2026-12-12": "2026-12-11"},
         )
         self.etf_list = _Action()
+        self.etf_auto_classify = _Action()
         self.shares = _Action()
         self.settlement = _Action()
         self.snapshot = _Action()
@@ -84,10 +85,47 @@ def test_failed_job_waits_for_cooldown():
     assert keys == {"etf_list:2026-12-14", "shares:2026-12-11"}
 
 
-def test_settlement_only_runs_latest_due_checkpoint():
+def test_new_etf_auto_classify_runs_daily_after_etf_list():
     from app.scheduler.plan import due_jobs
 
     app = _App(success={"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"})
+    assert due_jobs(app, datetime(2026, 12, 14, 0, 19), None) == []
+    keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 0, 20), None)}
+    assert keys == {"etf_auto_classify:2026-12-14"}
+
+    waiting_list = _App(success={"calendar:2026-12-14", "shares:2026-12-11"})
+    keys = {job.key for job in due_jobs(waiting_list, datetime(2026, 12, 14, 0, 20), None)}
+    assert keys == {"etf_list:2026-12-14"}
+
+    done = _App(
+        success={
+            "etf_list:2026-12-14",
+            "calendar:2026-12-14",
+            "shares:2026-12-11",
+            "etf_auto_classify:2026-12-14",
+        }
+    )
+    assert due_jobs(done, datetime(2026, 12, 14, 0, 20), None) == []
+
+    blocked = _App(
+        success={"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"},
+        retry_blocked={"etf_auto_classify:2026-12-14"},
+    )
+    keys = {job.key for job in due_jobs(blocked, datetime(2026, 12, 14, 0, 20), None)}
+    assert "etf_auto_classify:2026-12-14" not in keys
+
+
+def test_settlement_only_runs_latest_due_checkpoint():
+    from app.scheduler.plan import due_jobs
+
+    app = _App(
+        success={
+            "etf_list:2026-12-14",
+            "calendar:2026-12-14",
+            "shares:2026-12-11",
+            "etf_auto_classify:2026-12-14",
+        }
+    )
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 18, 30), None)}
     assert keys == {"settlement:2026-12-14:18:30"}
 
@@ -98,7 +136,14 @@ def test_settlement_only_runs_latest_due_checkpoint():
 def test_snapshot_runs_every_60_seconds_in_session():
     from app.scheduler.plan import due_jobs
 
-    app = _App(success={"etf_list:2026-12-14", "calendar:2026-12-14", "shares:2026-12-11"})
+    app = _App(
+        success={
+            "etf_list:2026-12-14",
+            "calendar:2026-12-14",
+            "shares:2026-12-11",
+            "etf_auto_classify:2026-12-14",
+        }
+    )
     assert due_jobs(app, datetime(2026, 12, 14, 9, 14), None) == []
 
     first = due_jobs(app, datetime(2026, 12, 14, 9, 15), None)

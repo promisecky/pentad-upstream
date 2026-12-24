@@ -441,6 +441,29 @@ def list_categories(
     }
 
 
+def list_unclassified_active(conn: sqlite3.Connection | None = None) -> list[dict[str, Any]]:
+    """返回在册但尚无分类关联的 ETF（名称/类型/上市日/跟踪指数），按代码排序。
+
+    只描述当前清单与分类缺失事实，不做分类判断；供自动分类定时任务读取待分析标的。
+    """
+    conn = conn or get_conn()
+    rows = conn.execute(
+        "SELECT e.code, e.name, e.fund_type, e.list_date, e.track_index "
+        "FROM etfs e LEFT JOIN etf_category c ON c.code=e.code "
+        "WHERE e.status='active' AND c.code IS NULL ORDER BY e.code"
+    ).fetchall()
+    return [
+        {
+            "code": str(row[0]),
+            "name": str(row[1] or ""),
+            "fund_type": str(row[2]) if row[2] is not None else None,
+            "list_date": str(row[3])[:10] if row[3] else None,
+            "track_index": str(row[4]) if row[4] is not None else None,
+        }
+        for row in rows
+    ]
+
+
 def category_codes(category: str, conn: sqlite3.Connection) -> list[str]:
     """返回静态清单中指定分类的 ETF 代码。"""
     rows = conn.execute(

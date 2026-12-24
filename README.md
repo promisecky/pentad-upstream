@@ -40,12 +40,15 @@
   不含分类或策略判断；与 `fact_macro_daily` 一同在宏观重建/修复中生成。进攻排名 v13 读取 T-1 最近一行事实，追加
   「全市场20日拆分ETF」市场级因子与显式扣分 `min(数量×0.01, 0.10)`（全市场同值，只影响总分与留痕，不改变同日相对名次）；
   宏观数据页可在日度表查看当日/20日拆分家数并展开当日拆分事件；「宏观事实 · 日线走势」图新增「20日拆分ETF」面板（与其它宏观因子共享时间轴与缩放，悬停可看20日拆分家数/事件数/当日拆分与最大比例）。
-- 内嵌分类 Agent（手动）：分类页「管理与 Agent」可配置 DeepSeek API Key（仅保存在浏览器 localStorage，
+- 内嵌分类 Agent（手动 + 每日新增自动分类）：分类页「管理与 Agent」可配置 DeepSeek API Key（仅保存在浏览器 localStorage，
   随请求发送给本机后端，不落库、不写日志、不写代码；也可用后端环境变量 `DEEPSEEK_API_KEY` /
-  `PENTAD_AGENT_API_KEY` 提供）；页面展示/复制分类准则提示词与请求响应协议，并把当前页面筛选、可见/选中代码
-  传给 `/api/etfs/categories/agent/chat`。Agent 返回分析结论与受控变更建议（set_classification /
+  `PENTAD_AGENT_API_KEY` 提供，后端启动时还会按需加载 `~/.config/pentad/agent.env` 或
+  `PENTAD_AGENT_ENV_FILE` 指向的本机 600 权限文件）；页面展示/复制分类准则提示词与请求响应协议，并把当前页面
+  筛选、可见/选中代码传给 `/api/etfs/categories/agent/chat`。Agent 返回分析结论与受控变更建议（set_classification /
   set_exposures / set_board_industries），用户勾选确认后经 `/api/etfs/categories/agent/apply` 走与网页相同的
-  后端校验入口落库。提示词采用稳定前缀在前、易变元数据快照在后、用户问题在最后的顺序，并返回
+  后端校验入口落库。另有一条每日 00:20 定时任务在 ETF 清单刷新后检查在册未分类 ETF，存在时调用同一个 Agent，
+  自动写入被硬限制为本次目标新代码的 `set_classification` / `set_exposures`，不覆盖已有分类、不自动改板块关联元数据。
+  提示词采用稳定前缀在前、易变元数据快照在后、用户问题在最后的顺序，并返回
   DeepSeek `usage`（含 `prompt_cache_hit_tokens`）在页面展示，便于命中自动前缀缓存与控制成本。
 - NumPy 独立计算任务：`backend/scripts/run_numpy_tasks.py --task macro|rankings|allweather|all`
   可离线单独运行宏观事实、每日排名或全天候日度计算；修复与区间重建默认走这三个 NumPy 任务，
@@ -75,7 +78,7 @@
 | `/dictionary/data/macro` | 冷库 · 宏观日度、广度、MA60 水位 |
 | `/dictionary/data/rankings` | 冷库 · 每日进攻/防御排名与因子明细 |
 | `/dictionary/data/allweather` | 冷库 · 全天候日度状态、持仓、盈亏与成交 |
-| `/dictionary/schedule` | 运维 · 定时任务：五个定时任务的时间、倒计时/运行进度、动作、写入表与 Python 方法 |
+| `/dictionary/schedule` | 运维 · 定时任务：六个定时任务的时间、倒计时/运行进度、动作、写入表与 Python 方法 |
 | `/records` | 记录 · 全天候净值/回撤走势、宏观四象限背景、换仓区间与日度持仓/成交 |
 | `/etf/:code` | 单只 ETF 详情 |
 | `/ops/pipeline` | 数据链路观测：调度状态、数据水位、任务历史；手动写操作在日历/数据字典页 |
@@ -182,6 +185,8 @@ cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m uvicorn app.main:app --port 8003
+# 可选：把分类 Agent 密钥放在本机 600 权限文件，后端启动自动加载（不要提交进仓库）
+# ~/.config/pentad/agent.env 内写 DEEPSEEK_API_KEY=...，或用 PENTAD_AGENT_ENV_FILE 指定其他路径
 
 # frontend（另开终端）
 cd frontend
@@ -217,16 +222,18 @@ npm run build        # tsc + vite build
 
 ## 数据生成与调度
 
-后端包含一条手动重建链路和五条定时任务：
+后端包含一条手动重建链路和六条定时任务：
 
 - 每日 00:05 同步 ETF 清单（新标的入库、长期缺席标的标记退市）。
+- 每日 00:20 自动分类新增 ETF（当天 ETF 清单同步成功后检查在册未分类标的；存在时调用内嵌分类 Agent，只对目标新代码校验写入分类/暴露，
+  无缺失时不调用模型；失败后 30 分钟冷却重试）。
 - 每日 00:10 刷新交易日历（独立任务）。
 - 每日 00:10 补上一个交易日份额（T+1；周五份额在周六 00:10 拉）。
 - 交易日 09:15–15:05 每 60 秒盘中 snapshot（仅定时任务触发；同一批行情统一写入宏观、排名与策略 preview，只写 snapshot）。
 - 交易日 18:30 / 22:30 盘后 official（仅收盘后数据 patch：最终行情 → 宏观 → 排名 → 全天候 append）。
 
 全量重建是手动动作（`POST /api/ops/rebuild` 或 `/ops/pipeline` 页面），不是定时任务。
-“运维”页的「定时任务」Tab 展示上述五个任务的下一次执行时间、倒计时/运行进度、动作、写入表和 Python 执行方法。
+“运维”页的「定时任务」Tab 展示上述六个任务的下一次执行时间、倒计时/运行进度、动作、写入表和 Python 执行方法。
 调度器可通过 `PENTAD_ENABLE_SCHEDULER=0` 关闭；同一数据目录用 `scheduler.lock` 防止多进程重复调度。
 
 重建、每日增量、盘中快照与拼接的完整设计见

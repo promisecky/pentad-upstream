@@ -10,6 +10,55 @@ HOME = Path(os.environ.get("PENTAD_HOME", os.environ.get("DAILYSCOPE_HOME", _PRO
 DB_PATH = HOME / "dailyscope.db"
 ENABLE_SCHEDULER = os.environ.get("PENTAD_ENABLE_SCHEDULER", "1").lower() not in {"0", "false", "no", "off"}
 
+# 定时分类任务只从环境变量读取模型密钥；允许运维在进程外放置私有 env 文件（600 权限）。
+_DEFAULT_AGENT_ENV_FILE = Path.home() / ".config" / "pentad" / "agent.env"
+_AGENT_ENV_KEYS = frozenset(
+    {"DEEPSEEK_API_KEY", "PENTAD_AGENT_API_KEY", "DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL"}
+)
+
+
+def agent_env_file() -> Path:
+    """返回 Agent 私有环境变量文件路径：PENTAD_AGENT_ENV_FILE 优先，否则 ~/.config/pentad/agent.env。"""
+    raw = str(os.environ.get("PENTAD_AGENT_ENV_FILE") or "").strip()
+    return Path(raw).expanduser() if raw else _DEFAULT_AGENT_ENV_FILE
+
+
+def load_agent_env(path: Path | None = None) -> tuple[str, ...]:
+    """把本机 Agent 私有 env 文件加载进进程环境，只补未设置的允许键。
+
+    只接受 DEEPSEEK_* 与 PENTAD_AGENT_* 白名单键（忽略注释/空行/未知键与非法行），
+    不覆盖已存在环境变量，不打印或返回密钥内容。文件不存在时返回空元组；返回值仅
+    为本次实际写入的环境变量名，供启动与测试观察是否加载成功。
+    """
+    target = path or agent_env_file()
+    if not target.is_file():
+        return ()
+    loaded: list[str] = []
+    try:
+        lines = target.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ()
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if key not in _AGENT_ENV_KEYS or not value:
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1].strip()
+        if not value or key in os.environ:
+            continue
+        os.environ[key] = value
+        loaded.append(key)
+    return tuple(loaded)
+
 HTTP_TIMEOUT = 15
 AKSHARE_TIMEOUT = 30
 

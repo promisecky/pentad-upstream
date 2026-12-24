@@ -37,6 +37,30 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "prefixes": ("etf_list:",),
     },
     {
+        "key": "etf_auto_classify",
+        "name": "新增 ETF 自动分类",
+        "task_name": "新增 ETF 自动分类",
+        "schedule": "每天 00:20（当天 ETF 清单同步成功后）",
+        "schedule_detail": (
+            "每日 00:20 且当天 ETF 清单同步成功后检查在册未分类 ETF；存在时按批调用内嵌分类 Agent，"
+            "只把受控分类/暴露建议经后端校验写入；无缺失时不调用模型，失败后 30 分钟冷却重试"
+        ),
+        "action": (
+            "发现未分类 ETF 后调用内嵌分类 Agent（密钥读取后端环境变量）分析，"
+            "仅对本次目标新代码写入分类/行业暴露；不覆盖已有分类、不自动修改板块关联元数据；"
+            "变更递增分类版本并记录待修复日志，不直接重算派生数据。"
+        ),
+        "tables": ["etf_category", "etf_industry_exposure", "etf_data_change", "app_meta"],
+        "python_method": "app.application.commands.etf_auto_classify.AutoClassifyNewEtfs.run",
+        "python_impl": [
+            "app.application.agent.service.CategoryAgentService.chat",
+            "app.application.agent.service.CategoryAgentService.apply_changes",
+            "app.finance.marketdata.repositories.classification_admin.save_category_association",
+            "app.finance.marketdata.repositories.classification_admin.save_industry_exposures",
+        ],
+        "prefixes": ("etf_auto_classify:",),
+    },
+    {
         "key": "calendar",
         "name": "交易日历拉取",
         "task_name": "刷新交易日历",
@@ -225,6 +249,8 @@ def _next_run(
 ) -> tuple[datetime | None, int | None]:
     if key == "etf_list":
         return _next_daily(now, 0, 5), 86_400
+    if key == "etf_auto_classify":
+        return _next_daily(now, 0, 20), 86_400
     if key in ("calendar", "shares"):
         return _next_daily(now, 0, 10), 86_400
     if key == "settlement":
@@ -277,7 +303,7 @@ def schedule_payload(
     now: datetime,
     last_snapshot_at: datetime | None,
 ) -> dict[str, Any]:
-    """返回五个定时任务的当前展示快照。"""
+    """返回六个定时任务的当前展示快照。"""
     task_status = app.tasks.status()
     active = task_status.get("active")
     recent = task_status.get("recent") or []
