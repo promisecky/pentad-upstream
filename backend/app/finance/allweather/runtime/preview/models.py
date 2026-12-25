@@ -374,6 +374,9 @@ class PreviewResult:
     is_blocked: bool = False
     # 决策所用的危险象限标志（宏观事实透传，供今日页流水线展示“为什么判熊/出清”）
     macro_risk_condition: bool | None = None
+    # 今日拆分观察：D 是否为有效拆分 T+1、当前持仓命中惩罚的代码（供今日页“插队”观察项）
+    split_trigger: bool = False
+    split_hit_codes: tuple[str, ...] = ()
     split_consensus_active: bool | None = None
     split_consensus_industries: tuple[str, ...] = ()
     split_consensus_market_factor: float | None = None
@@ -399,6 +402,8 @@ class PreviewResult:
                 "state": self.state,
                 "regime": self.regime,
                 "macro_risk_condition": self.macro_risk_condition,
+                "split_trigger": self.split_trigger,
+                "split_hit_codes": list(self.split_hit_codes),
                 "is_due": self.is_due,
                 "days_since_rebalance": self.days_since_rebalance,
                 "is_rebalance": self.is_rebalance,
@@ -443,6 +448,8 @@ class PreviewResult:
             "state": self.state,
             "regime": self.regime,
             "macro_risk_condition": self.macro_risk_condition,
+            "split_trigger": self.split_trigger,
+            "split_hit_codes": list(self.split_hit_codes),
             "is_due": self.is_due,
             "days_since_rebalance": self.days_since_rebalance,
             "is_rebalance": self.is_rebalance,

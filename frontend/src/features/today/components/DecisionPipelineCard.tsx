@@ -45,6 +45,12 @@ function fmtPct(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? '—' : `${(value * 100).toFixed(1)}%`;
 }
 
+const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+function weekLabel(dateStr: string): string {
+  return WEEKDAYS[new Date(`${dateStr}T00:00:00`).getDay()] ?? '';
+}
+
 /** 今日决策流水线卡：把引擎当天的“翻译→提问→命中”过程原样展示在今日页。 */
 export default function DecisionPipelineCard({
   strategy,
@@ -169,6 +175,88 @@ export default function DecisionPipelineCard({
               </div>
             );
           })}
+        </Space>
+        {calendar?.upcoming && calendar.upcoming.length > 0 ? (
+          <div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {calendar.upcoming.map((day) => {
+                const isToday = day.date === status?.today;
+                return (
+                  <div
+                    key={day.date}
+                    title={`${day.date}${day.is_rebalance ? ' · 轮动日' : ''}${day.is_entry ? ' · 偶数日' : ''}`}
+                    style={{
+                      minWidth: 52,
+                      textAlign: 'center',
+                      padding: '4px 2px',
+                      borderRadius: 6,
+                      border: isToday
+                        ? '1px solid var(--pentad-blue, #1677ff)'
+                        : '1px solid var(--pentad-border, #2a3442)',
+                      background: day.is_rebalance ? 'rgba(207,19,34,0.08)' : 'transparent',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: isToday ? 'var(--pentad-blue, #1677ff)' : 'var(--pentad-text, #d8dee6)',
+                        fontWeight: isToday ? 700 : 400,
+                      }}
+                    >
+                      {day.date.slice(5)}
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--pentad-muted, #8c8c8c)' }}>
+                      周{weekLabel(day.date)}
+                    </div>
+                    <div style={{ fontSize: 11, height: 16, lineHeight: '16px' }}>
+                      {day.is_rebalance ? '🔁' : ''}
+                      {day.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : ''}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              🔁 轮动日（i%6==4，同状态换票）· <span style={{ color: '#13c2c2' }}>●</span>{' '}
+              偶数日（i%2==0，防御转攻/建仓闸门）· 蓝框=今天；日历只标“有资格动手的日子”，
+              当天动不动仍由宏观判定决定。
+            </Text>
+          </div>
+        ) : null}
+        <Space wrap size={6}>
+          {up10 != null && risk === true && regime === 'bear' ? (
+            <Tag color="green" style={{ marginInlineEnd: 0 }}>
+              熊已确认：up10 高于本侧线 {(up10 * 100 - line).toFixed(1)}pp
+            </Tag>
+          ) : null}
+          {up10 != null && risk === true && regime !== 'bear' ? (
+            <Tag style={{ marginInlineEnd: 0 }}>
+              出清生效：up10 需再升 {(line - up10 * 100).toFixed(1)}pp 才回到本侧线上方
+            </Tag>
+          ) : null}
+          {risk === false ? (
+            <Tag color="red" style={{ marginInlineEnd: 0 }}>
+              安全区：转熊需先进入危险象限
+            </Tag>
+          ) : null}
+          {src.split_trigger === true ? (
+            (src.split_hit_codes ?? []).length > 0 ? (
+              <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                ⚠️ 拆分 T+1 命中持仓：{(src.split_hit_codes ?? []).join('、')}
+              </Tag>
+            ) : (
+              <Tag style={{ marginInlineEnd: 0 }}>拆分 T+1 有事件但未命中持仓</Tag>
+            )
+          ) : src.split_trigger === false ? (
+            <Tag style={{ marginInlineEnd: 0 }}>今日无拆分插队</Tag>
+          ) : null}
+          <Tag style={{ marginInlineEnd: 0 }}>
+            {state === 'attack'
+              ? '进攻盯 🔁 轮动日；例外：转熊当日 / 拆分插队'
+              : state === 'defense'
+                ? '防御盯 ⏳ 偶数日（转攻门）+ 🔁 再平衡'
+                : '现金盯 ⏳ 偶数日建仓'}
+          </Tag>
         </Space>
         <Text type="secondary" style={{ fontSize: 12 }}>
           今日动作：

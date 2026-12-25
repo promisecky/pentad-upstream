@@ -94,6 +94,10 @@ def build_preview_payload(
         macro_risk_condition=(
             None if facts.macro is None else bool(facts.macro.risk_condition)
         ),
+        split_trigger=bool(facts.split_trigger),
+        split_hit_codes=tuple(
+            sorted(h.code for h in prepared.state.holdings if h.code in facts.split_penalized_codes)
+        ),
         is_due=result.is_due,
         days_since_rebalance=result.days_since_rebalance,
         is_rebalance=result.is_rebalance,

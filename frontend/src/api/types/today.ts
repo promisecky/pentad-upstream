@@ -164,6 +164,10 @@ export interface TodayAllweatherPreview {
   regime?: string | null;
   /** 决策所用危险象限标志（宏观事实透传，供今日页流水线卡）。 */
   macro_risk_condition?: boolean | null;
+  /** 今日是否为有效拆分 T+1（插队观察项）。 */
+  split_trigger?: boolean | null;
+  /** 拆分 T+1 命中当前持仓惩罚的代码列表。 */
+  split_hit_codes?: string[] | null;
   is_due?: boolean | null;
   days_since_rebalance?: number | null;
   is_rebalance?: boolean | null;
@@ -206,6 +210,9 @@ export interface TodayOfficial {
   regime?: string | null;
   /** 正式记录不含该字段；保留可选以统一读取，回退宏观 section 的 risk_condition。 */
   macro_risk_condition?: boolean | null;
+  /** 正式记录不含拆分观察字段；仅盘中 preview 提供。 */
+  split_trigger?: boolean | null;
+  split_hit_codes?: string[] | null;
   reason: string;
   reason_text?: string | null;
   is_due?: boolean | null;
@@ -277,6 +284,8 @@ export interface TodayCalendar {
   is_entry_day: boolean;
   next_entry_date: string | null;
   trading_days_to_entry: number | null;
+  /** 未来 10 个交易日的网格标记（含今天）：只标“有资格动手的日子”，不预测宏观。 */
+  upcoming?: Array<{ date: string; is_rebalance: boolean; is_entry: boolean }>;
 }
 
 /** 策略依据：进攻/防御排名快照（/api/today/context）。 */

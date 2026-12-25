@@ -47,6 +47,21 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         if base and next_entry_date and base == today
         else None
     )
+    # 未来 10 个交易日的网格标记（含今天）：只标“有资格动手的日子”，不预测宏观；
+    # 供今日页迷你日历一眼扫出下次轮动/允许日分布。
+    from bisect import bisect_left
+
+    upcoming: list[dict[str, Any]] = []
+    if dates:
+        start = bisect_left(dates, today)
+        for day in dates[start : start + 10]:
+            upcoming.append(
+                {
+                    "date": day,
+                    "is_rebalance": bool(is_rebalance_node(dates, day)),
+                    "is_entry": bool(is_entry_node(dates, day)),
+                }
+            )
     return {
         "is_rebalance_day": is_rebalance_day,
         "next_rebalance_date": next_date,
@@ -54,4 +69,5 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         "is_entry_day": is_entry_day,
         "next_entry_date": next_entry_date,
         "trading_days_to_entry": entry_remaining,
+        "upcoming": upcoming,
     }
