@@ -372,6 +372,8 @@ class PreviewResult:
     previous_day: str | None = None
     state_date: str | None = None
     is_blocked: bool = False
+    # 决策所用的危险象限标志（宏观事实透传，供今日页流水线展示“为什么判熊/出清”）
+    macro_risk_condition: bool | None = None
     split_consensus_active: bool | None = None
     split_consensus_industries: tuple[str, ...] = ()
     split_consensus_market_factor: float | None = None
@@ -396,6 +398,7 @@ class PreviewResult:
                 "state_before": self.state_before,
                 "state": self.state,
                 "regime": self.regime,
+                "macro_risk_condition": self.macro_risk_condition,
                 "is_due": self.is_due,
                 "days_since_rebalance": self.days_since_rebalance,
                 "is_rebalance": self.is_rebalance,
@@ -439,6 +442,7 @@ class PreviewResult:
             "state_before": self.state_before,
             "state": self.state,
             "regime": self.regime,
+            "macro_risk_condition": self.macro_risk_condition,
             "is_due": self.is_due,
             "days_since_rebalance": self.days_since_rebalance,
             "is_rebalance": self.is_rebalance,

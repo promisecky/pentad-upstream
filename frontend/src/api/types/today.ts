@@ -34,7 +34,9 @@ export interface TodayMarket {
   down: number;
   flat: number;
   median_pct: number | null;
-  hs300: { price: number | null; pct: number | null } | null;
+  hs300: { price: number | null; pct: number | null; ma250?: number | null } | null;
+  /** 危险象限标志（settled 宏观事实透传）。 */
+  risk_condition?: boolean | null;
   /** 沪深300 20日已实现年化波动率（盘中估算 / 收盘正式事实）。 */
   hs300_vol20?: number | null;
   points: TodayMarketPoint[];
@@ -160,6 +162,8 @@ export interface TodayAllweatherPreview {
   state_before?: string | null;
   state?: string | null;
   regime?: string | null;
+  /** 决策所用危险象限标志（宏观事实透传，供今日页流水线卡）。 */
+  macro_risk_condition?: boolean | null;
   is_due?: boolean | null;
   days_since_rebalance?: number | null;
   is_rebalance?: boolean | null;
@@ -200,6 +204,8 @@ export interface TodayOfficial {
   state_before: string;
   state: string;
   regime?: string | null;
+  /** 正式记录不含该字段；保留可选以统一读取，回退宏观 section 的 risk_condition。 */
+  macro_risk_condition?: boolean | null;
   reason: string;
   reason_text?: string | null;
   is_due?: boolean | null;

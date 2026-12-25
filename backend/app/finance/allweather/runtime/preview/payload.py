@@ -91,6 +91,9 @@ def build_preview_payload(
         state_before=result.state_before,
         state=result.state,
         regime=result.regime,
+        macro_risk_condition=(
+            None if facts.macro is None else bool(facts.macro.risk_condition)
+        ),
         is_due=result.is_due,
         days_since_rebalance=result.days_since_rebalance,
         is_rebalance=result.is_rebalance,

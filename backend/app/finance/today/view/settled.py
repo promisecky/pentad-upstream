@@ -288,7 +288,12 @@ def market(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
         "hs300": {
             "price": row["hs300_close"],
             "pct": _hs300_pct(conn, day),
+            "ma250": row["hs300_ma250"] if "hs300_ma250" in row.keys() else None,
         },
+        # 危险象限标志透传给今日页（决策流水线的“翻译”一步展示用）
+        "risk_condition": (
+            bool(row["risk_condition"]) if "risk_condition" in row.keys() else None
+        ),
         "hs300_vol20": row["hs300_vol20"] if "hs300_vol20" in row.keys() else None,
         "is_previous": day != today,
         "is_trading": False,

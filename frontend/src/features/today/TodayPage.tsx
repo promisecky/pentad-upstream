@@ -1,4 +1,5 @@
 import { Space, Tag } from 'antd';
+import DecisionPipelineCard from '@/features/today/components/DecisionPipelineCard';
 import HoldingsCard from '@/features/today/components/HoldingsCard';
 import MacroSnapshotCard from '@/features/today/components/MacroSnapshotCard';
 import PureAttackSection from '@/features/today/components/PureAttackSection';
@@ -59,6 +60,12 @@ export default function TodayData() {
         calendar={calendar}
         loading={overview.isLoading}
         error={overview.error}
+      />
+      <DecisionPipelineCard
+        strategy={strategySection}
+        macro={data?.macro}
+        calendar={calendar}
+        status={data?.status}
       />
       <StrategyPairCard
         title="全天候策略"
