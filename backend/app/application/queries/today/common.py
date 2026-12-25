@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.db import get_conn
@@ -50,8 +50,30 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         if base and next_entry_date and base == today
         else None
     )
+    from bisect import bisect_left
+
+    # 月历网格标记：上月首日至下月末的全部交易日；过去在日历上画事实（换仓日志），
+    # 未来只画网格资格（🔁 轮动日 / ● 偶数日），不预测宏观。
+    grid_days: list[dict[str, Any]] = []
+    if dates:
+        today_d = datetime.strptime(today, "%Y-%m-%d").date()
+        first_this = today_d.replace(day=1)
+        prev_first = (first_this - timedelta(days=1)).replace(day=1)
+        after_next_first = (first_this + timedelta(days=31 * 3)).replace(day=1)
+        lo, hi = prev_first.isoformat(), after_next_first.isoformat()
+        i = bisect_left(dates, lo)
+        while i < len(dates) and dates[i] < hi:
+            day = dates[i]
+            grid_days.append(
+                {
+                    "date": day,
+                    "is_rebalance": bool(is_rebalance_node(dates, day)),
+                    "is_entry": bool(is_entry_node(dates, day)),
+                }
+            )
+            i += 1
     # 最近实际换仓事实日志（官方账本，只读）：日期、当时牛熊、状态转移与进出标的，
-    # 供今日页“最近换仓”一栏直接回答“哪个节点换的、牛熊、换了什么”。
+    # 供日历“换”标记点开详情弹窗。
     recent_rebalances: list[dict[str, Any]] = []
     try:
         conn = get_conn()
@@ -100,5 +122,6 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         "is_entry_day": is_entry_day,
         "next_entry_date": next_entry_date,
         "trading_days_to_entry": entry_remaining,
+        "grid_days": grid_days,
         "recent_rebalances": recent_rebalances,
     }

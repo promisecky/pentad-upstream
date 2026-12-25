@@ -1,9 +1,13 @@
-import { Card, Col, Row, Space, Tag, Typography } from 'antd';
+import { useMemo, useState } from 'react';
+import { Button, Card, Col, Modal, Row, Space, Tag, Typography } from 'antd';
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { DOCS_PATH } from '@/app/routes';
 import type { TodayCalendar, TodayMacroSection, TodayStatus, TodayStrategySection } from '@/api/types';
 
 const { Text } = Typography;
+
+type RebalanceEntry = NonNullable<TodayCalendar['recent_rebalances']>[number];
 
 interface LaneStep {
   no: string;
@@ -41,86 +45,244 @@ const STATE_LABEL: Record<string, { label: string; color: string }> = {
   cash: { label: '现金', color: 'default' },
 };
 
+const WEEK_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
+
 function fmtPct(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? '—' : `${(value * 100).toFixed(1)}%`;
 }
 
-function shortName(name: string | null, code: string): string {
-  const base = (name ?? code).replace(/(ETF|联接|发起式)/g, '').trim();
-  return base.length > 7 ? `${base.slice(0, 7)}…` : base || code;
+function pad2(value: number): string {
+  return `${value}`.padStart(2, '0');
 }
 
-/** 最近换仓事实日志：哪个节点换的、当时牛熊、状态转移、进出标的。 */
-function RecentRebalances({ items }: { items: NonNullable<TodayCalendar['recent_rebalances']> }) {
-  if (!items.length) {
-    return (
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        窗口内暂无换仓记录。
-      </Text>
-    );
+/** 月历：过去画事实（金“换”可点详情），未来画资格（🔁/●），不预测宏观。 */
+function MonthRhythmCalendar({
+  gridDays,
+  today,
+  entries,
+  todayRebalanced,
+  onSelect,
+}: {
+  gridDays: NonNullable<TodayCalendar['grid_days']>;
+  today: string;
+  entries: RebalanceEntry[];
+  todayRebalanced: boolean;
+  onSelect: (entry: RebalanceEntry) => void;
+}) {
+  const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
+  const flags = useMemo(() => {
+    const map = new Map<string, { is_rebalance: boolean; is_entry: boolean }>();
+    for (const item of gridDays) map.set(item.date, item);
+    return map;
+  }, [gridDays]);
+  const byDate = useMemo(() => {
+    const map = new Map<string, RebalanceEntry>();
+    for (const item of entries) map.set(item.date, item);
+    return map;
+  }, [entries]);
+  const months = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of gridDays) set.add(item.date.slice(0, 7));
+    return [...set].sort();
+  }, [gridDays]);
+
+  const [year, month] = viewMonth.split('-').map(Number);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const leading = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 周一起
+  const cells: Array<{ date: string | null; day: number }> = [];
+  for (let i = 0; i < leading; i += 1) cells.push({ date: null, day: 0 });
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    cells.push({ date: `${year}-${pad2(month)}-${pad2(d)}`, day: d });
   }
+  const monthIndex = months.indexOf(viewMonth);
+
   return (
-    <Space direction="vertical" size={8} style={{ width: '100%' }}>
-      {items.map((item) => {
-        const switched = item.state_before && item.state && item.state_before !== item.state;
-        return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 6,
+        }}
+      >
+        <Button
+          size="small"
+          type="text"
+          icon={<LeftOutlined />}
+          disabled={monthIndex <= 0}
+          onClick={() => setViewMonth(months[monthIndex - 1])}
+        />
+        <Text strong style={{ fontSize: 13 }}>
+          {year} 年 {month} 月
+        </Text>
+        <Button
+          size="small"
+          type="text"
+          icon={<RightOutlined />}
+          disabled={monthIndex < 0 || monthIndex >= months.length - 1}
+          onClick={() => setViewMonth(months[monthIndex + 1])}
+        />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 3 }}>
+        {WEEK_HEADERS.map((w) => (
           <div
-            key={item.date}
+            key={w}
             style={{
-              padding: '6px 8px',
-              borderRadius: 8,
-              border: '1px solid var(--pentad-border, #2a3442)',
-              background: 'var(--pentad-table-head, rgba(255,255,255,0.02))',
+              textAlign: 'center',
+              fontSize: 10.5,
+              color: 'var(--pentad-muted, #8c8c8c)',
+              paddingBottom: 2,
             }}
           >
-            <Space wrap size={5}>
-              <Text style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{item.date.slice(5)}</Text>
-              <Tag
-                color={item.regime === 'bear' ? 'green' : 'red'}
-                style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '17px', padding: '0 5px' }}
-              >
-                {item.regime === 'bear' ? '熊' : '牛'}
-              </Tag>
-              {switched ? (
-                <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '17px', padding: '0 5px' }}>
-                  {STATE_LABEL[item.state_before ?? '']?.label ?? item.state_before}→
-                  {STATE_LABEL[item.state ?? '']?.label ?? item.state}
-                </Tag>
-              ) : null}
-              <Text strong style={{ fontSize: 12 }}>
-                {item.reason_text}
-              </Text>
-            </Space>
-            {(item.added.length > 0 || item.removed.length > 0) && (
-              <div style={{ marginTop: 3, fontSize: 11.5, lineHeight: '18px' }}>
-                {item.added.map((code) => (
-                  <span
-                    key={`a-${code.code}`}
-                    title={`${code.name ?? code.code} ${code.code} 新买入`}
-                    style={{ color: 'var(--pentad-up, #cf1322)', marginInlineEnd: 8 }}
-                  >
-                    +{shortName(code.name, code.code)}
-                  </span>
-                ))}
-                {item.removed.map((code) => (
-                  <span
-                    key={`r-${code.code}`}
-                    title={`${code.name ?? code.code} ${code.code} 清仓卖出`}
-                    style={{ color: 'var(--pentad-down, #389e0d)', marginInlineEnd: 8 }}
-                  >
-                    -{shortName(code.name, code.code)}
-                  </span>
-                ))}
-              </div>
-            )}
+            {w}
           </div>
-        );
-      })}
-    </Space>
+        ))}
+        {cells.map((cell, index) => {
+          if (!cell.date) return <div key={`blank-${index}`} />;
+          const flag = flags.get(cell.date);
+          const isTrading = flag != null;
+          const isToday = cell.date === today;
+          const isPast = cell.date < today;
+          const entry = byDate.get(cell.date);
+          const rebMark = isToday ? todayRebalanced || entry != null : entry != null;
+          const clickable = entry != null;
+          const tipParts = isPast
+            ? [cell.date, entry ? `实际换仓：${entry.reason_text}（点击查看）` : '未换仓']
+            : [
+                cell.date,
+                flag?.is_rebalance ? '轮动日资格（同状态换票）' : '',
+                flag?.is_entry ? '偶数日资格（跨状态闸门）' : '',
+                isToday ? '今天（动作见流水线）' : '',
+              ].filter(Boolean);
+          return (
+            <div
+              key={cell.date}
+              title={isTrading || entry ? tipParts.join(' · ') : `${cell.date} 非交易日`}
+              onClick={clickable ? () => onSelect(entry) : undefined}
+              style={{
+                position: 'relative',
+                textAlign: 'center',
+                padding: '3px 0 2px',
+                borderRadius: 6,
+                minHeight: 34,
+                cursor: clickable ? 'pointer' : 'default',
+                border: isToday
+                  ? '1.5px solid var(--pentad-blue, #1677ff)'
+                  : clickable
+                    ? '1px solid rgba(212,136,6,0.55)'
+                    : '1px solid transparent',
+                background: rebMark
+                  ? 'rgba(250,173,20,0.16)'
+                  : !isPast && flag?.is_rebalance
+                    ? 'rgba(207,19,34,0.08)'
+                    : 'transparent',
+                opacity: isTrading || entry ? 1 : 0.35,
+              }}
+            >
+              <div style={{ fontSize: 11.5, lineHeight: '15px' }}>{cell.day}</div>
+              <div style={{ fontSize: 9.5, height: 13, lineHeight: '13px' }}>
+                {rebMark ? (
+                  <span style={{ color: '#d48806', fontWeight: 700, fontSize: 9 }}>换</span>
+                ) : isPast ? null : (
+                  <>
+                    {flag?.is_rebalance ? <span>🔁</span> : null}
+                    {flag?.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : null}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <Text type="secondary" style={{ fontSize: 10.5, display: 'block', marginTop: 6 }}>
+        过去只画事实：<span style={{ color: '#d48806', fontWeight: 700 }}>换</span>
+        =实际换仓日（点击查看标的与原因）；未来只画资格：🔁 轮动日、
+        <span style={{ color: '#13c2c2' }}>●</span> 偶数日（蓝框=今天，灰显=非交易日）。
+        突发转熊/转牛或拆分插队会产生网格外换仓。
+      </Text>
+    </div>
   );
 }
 
-/** 今日决策流水线卡：左侧走当前状态的决策步骤，右侧列最近换仓事实，底部今日观察项。 */
+/** 换仓详情弹窗：牛熊、状态转移、原因与进出标的。 */
+function RebalanceDetail({ entry, onClose }: { entry: RebalanceEntry | null; onClose: () => void }) {
+  return (
+    <Modal
+      open={entry != null}
+      footer={null}
+      onCancel={onClose}
+      width={520}
+      title={
+        entry ? (
+          <Space wrap size={6}>
+            <span>{entry.date}</span>
+            <Tag color={entry.regime === 'bear' ? 'green' : 'red'} style={{ marginInlineEnd: 0 }}>
+              {entry.regime === 'bear' ? '熊市' : '牛市'}
+            </Tag>
+            {entry.state_before && entry.state && entry.state_before !== entry.state ? (
+              <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                {STATE_LABEL[entry.state_before]?.label ?? entry.state_before}→
+                {STATE_LABEL[entry.state]?.label ?? entry.state}
+              </Tag>
+            ) : null}
+            <span>{entry.reason_text}</span>
+          </Space>
+        ) : (
+          ''
+        )
+      }
+    >
+      {entry ? (
+        <Space direction="vertical" size={10} style={{ width: '100%' }}>
+          <div>
+            <Text strong style={{ fontSize: 12.5 }}>
+              新进标的
+            </Text>
+            <div style={{ marginTop: 4 }}>
+              {entry.added.length ? (
+                entry.added.map((item) => (
+                  <Tag key={item.code} color="red" style={{ marginBottom: 4 }}>
+                    + {item.name ?? item.code} {item.code}
+                  </Tag>
+                ))
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  无（本次仅调权重或清仓）
+                </Text>
+              )}
+            </div>
+          </div>
+          <div>
+            <Text strong style={{ fontSize: 12.5 }}>
+              清仓标的
+            </Text>
+            <div style={{ marginTop: 4 }}>
+              {entry.removed.length ? (
+                entry.removed.map((item) => (
+                  <Tag key={item.code} color="green" style={{ marginBottom: 4 }}>
+                    - {item.name ?? item.code} {item.code}
+                  </Tag>
+                ))
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  无
+                </Text>
+              )}
+            </div>
+          </div>
+          <Text type="secondary" style={{ fontSize: 11.5 }}>
+            仅展示最近 5 次换仓的完整明细；更早记录请到
+            <Link to="/records"> 记录页 </Link>
+            按换仓区间查看。
+          </Text>
+        </Space>
+      ) : null}
+    </Modal>
+  );
+}
+
+/** 今日决策流水线卡：左侧走当前状态的决策步骤，右侧月历（换仓日可点详情），底部今日观察项。 */
 export default function DecisionPipelineCard({
   strategy,
   macro,
@@ -135,6 +297,7 @@ export default function DecisionPipelineCard({
   error?: unknown;
 }) {
   const src = strategy?.data;
+  const [selected, setSelected] = useState<RebalanceEntry | null>(null);
   if (!src) return null;
   const state = src.state_before ?? src.state ?? 'cash';
   const regime = src.regime ?? null;
@@ -226,7 +389,10 @@ export default function DecisionPipelineCard({
                         {step.cond}
                       </Text>
                       <div>
-                        <Text strong style={{ fontSize: 12.5, color: fired ? 'var(--pentad-up)' : undefined }}>
+                        <Text
+                          strong
+                          style={{ fontSize: 12.5, color: fired ? 'var(--pentad-up)' : undefined }}
+                        >
                           {step.action}
                         </Text>
                       </div>
@@ -252,16 +418,15 @@ export default function DecisionPipelineCard({
             </Space>
           </Col>
           <Col xs={24} md={11}>
-            <Text
-              type="secondary"
-              style={{ fontSize: 12, display: 'block', marginBottom: 6, letterSpacing: 0.5 }}
-            >
-              最近换仓 · 事实
-            </Text>
-            <RecentRebalances items={calendar?.recent_rebalances ?? []} />
-            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 6 }}>
-              网格外换仓（转熊当日、转攻偶数日、拆分插队）同样在此列出；完整账本见记录页。
-            </Text>
+            {calendar?.grid_days && calendar.grid_days.length > 0 && status ? (
+              <MonthRhythmCalendar
+                gridDays={calendar.grid_days}
+                today={status.today}
+                entries={calendar.recent_rebalances ?? []}
+                todayRebalanced={Boolean(src.is_rebalance)}
+                onSelect={setSelected}
+              />
+            ) : null}
           </Col>
         </Row>
         <Space wrap size={6}>
@@ -318,6 +483,7 @@ export default function DecisionPipelineCard({
           </Link>
         </Text>
       </Space>
+      <RebalanceDetail entry={selected} onClose={() => setSelected(null)} />
     </Card>
   );
 }
