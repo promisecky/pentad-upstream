@@ -2,11 +2,13 @@
 
 - pure_attack：强制宏观为牛，初始现金在允许建仓/轮动节点建仓后始终持有进攻组合；
 - pure_defense：强制宏观为熊，初始现金建仓后始终持有防御组合；
-- attack_cash：使用实际宏观危险象限（`risk_condition`）判牛熊，牛市按全天候进攻规则
-  参与、宏观转熊当日收盘立即清仓为现金，熊市空仓等待，转牛后在偶数允许建仓日重新进攻；
-  按裸危险象限判熊，不使用全天候的 35%/30% 恐慌出清滞回，全程不进入防御；
+- attack_cash：注入裸危险象限判定政策（`raw_danger_regime`，无恐慌出清豁免）+
+  `bear_target=CASH`，牛市按全天候进攻规则参与、危险象限当日收盘清仓为现金、
+  熊市空仓等待、解除后在偶数允许建仓日重新进攻；全程不进入防御；
 - 三者保留原有 overlay / 主题乘数 / split_clean / v8 共识保护（进攻）与防御目标；
-  展示用宏观字段替换回当日实际宏观，便于记录页展示。
+  展示用宏观字段替换回当日实际宏观，便于记录页展示；
+- 三层结构：宏观事实与日历节点全策略共用，牛熊解释（滞回与否）只作为
+  `step_day(regime_policy=...)` 的策略层参数注入，互不污染。
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from app.finance.allweather.engine.models import (
     MacroDay,
     initial_state,
 )
-from app.finance.allweather.engine.regime import classify_regime
+from app.finance.allweather.engine.regime import hysteresis_regime, raw_danger_regime
 from app.finance.allweather.engine.step import step_day
 from app.finance.rankings.constants import CORE_ANCHOR
 
@@ -62,31 +64,25 @@ def step_peer_day(
 ) -> tuple[DayResult, EngineState]:
     """执行伴生策略一日，返回 ``(display_result, next_state)``。
 
-    - ``attack_cash``：用实际宏观的裸危险象限 ``risk_condition`` 判牛熊（把
-      ``up_ratio_ma10`` 置空以跳过恐慌出清滞回），传 ``bear_target=CASH`` 让进攻遇熊
-      当日清仓；展示回实际宏观字段，输出 regime 与自身状态一致；
+    三层结构下各策略只替换自己的判定政策/宏观输入，不改公共事实：
+
+    - ``attack_cash``：注入裸危险象限政策（``raw_danger_regime``，无恐慌出清豁免）
+      + ``bear_target=CASH``，进攻遇熊当日清仓；宏观与 regime 天然即自身口径；
     - ``pure_attack`` / ``pure_defense``：用强制宏观决策，展示回当日实际宏观与
-      实际 regime（沿用全天候执行口径），避免把强制方向误显示为真实宏观。
+      实际 regime（沿用全天候滞回口径），避免把强制方向误显示为真实宏观。
     """
     if strategy not in PEER_STRATEGIES:
         raise ValueError(f"unknown peer strategy: {strategy}")
     actual_macro = facts.macro
     if strategy == ATTACK_CASH:
-        if actual_macro is None:
-            raw = step_day(prev_state, facts, bear_target=CASH)
-            return raw, raw.state_after
-        decision_facts = replace(
-            facts,
-            macro=replace(actual_macro, up_ratio_ma10=None),
-        )
-        raw = step_day(prev_state, decision_facts, bear_target=CASH)
-        return replace(raw, macro=actual_macro), raw.state_after
+        raw = step_day(prev_state, facts, bear_target=CASH, regime_policy=raw_danger_regime)
+        return raw, raw.state_after
     forced_facts = replace(
         facts,
         macro=_forced_macro(actual_macro, facts.date, strategy),
     )
     raw = step_day(prev_state, forced_facts)
-    actual_regime = classify_regime(actual_macro, prev_state.state)
+    actual_regime = hysteresis_regime(actual_macro, prev_state.state)
     return replace(raw, macro=actual_macro, regime=actual_regime), raw.state_after
 
 

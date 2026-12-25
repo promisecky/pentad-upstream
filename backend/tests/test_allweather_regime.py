@@ -1,4 +1,4 @@
-"""全天候牛熊分类：danger 象限叠加短期恐慌出清过滤。"""
+"""牛熊判定政策：滞回（全天候）与裸危险象限（牛攻熊空）是同一宏观事实的两种解释。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sqlite3
 from app.composition import ensure_schemas
 from app.finance.allweather.data.facts import FactsRepository
 from app.finance.allweather.engine.models import ATTACK, BEAR, BULL, DEFENSE, MacroDay
-from app.finance.allweather.engine.regime import classify_regime
+from app.finance.allweather.engine.regime import hysteresis_regime, raw_danger_regime
 from app.finance.allweather.runtime.preview import PreviewMarketInput, _macro_for_snapshot
 
 
@@ -16,17 +16,36 @@ def _macro(*, risk: bool, up10: float | None) -> MacroDay:
 
 
 def test_regime_bear_requires_danger_and_not_panic_exhausted() -> None:
-    assert classify_regime(None) is None
-    assert classify_regime(_macro(risk=False, up10=0.20)) == BULL
-    assert classify_regime(_macro(risk=True, up10=0.36)) == BEAR
+    assert hysteresis_regime(None) is None
+    assert hysteresis_regime(_macro(risk=False, up10=0.20)) == BULL
+    assert hysteresis_regime(_macro(risk=True, up10=0.36)) == BEAR
     # 进攻/现金转入防御：<=35% 视为极端恐慌出清，不新开防御。
-    assert classify_regime(_macro(risk=True, up10=0.35), ATTACK) == BULL
-    assert classify_regime(_macro(risk=True, up10=0.33), ATTACK) == BULL
+    assert hysteresis_regime(_macro(risk=True, up10=0.35), ATTACK) == BULL
+    assert hysteresis_regime(_macro(risk=True, up10=0.33), ATTACK) == BULL
     # 已在防御：滞回阈值 30%，33% 仍为熊市，避免边界来回切换。
-    assert classify_regime(_macro(risk=True, up10=0.33), DEFENSE) == BEAR
-    assert classify_regime(_macro(risk=True, up10=0.30), DEFENSE) == BULL
+    assert hysteresis_regime(_macro(risk=True, up10=0.33), DEFENSE) == BEAR
+    assert hysteresis_regime(_macro(risk=True, up10=0.30), DEFENSE) == BULL
     # 缺少过滤器字段时保持原风险条件口径。
-    assert classify_regime(_macro(risk=True, up10=None)) == BEAR
+    assert hysteresis_regime(_macro(risk=True, up10=None)) == BEAR
+
+
+def test_raw_danger_regime_has_no_panic_exhaustion_exemption() -> None:
+    """牛攻熊空口径：危险象限内无论情绪多低都判熊（2018-10-18 灰区场景）。"""
+    assert raw_danger_regime(None) is None
+    assert raw_danger_regime(_macro(risk=False, up10=0.20)) == BULL
+    # 同一宏观事实（危险象限 + up10=32.6%），滞回政策按持仓分 35/30，
+    # 裸象限政策一律判熊——滞回属于策略层，不写入宏观事实。
+    gray = _macro(risk=True, up10=0.326)
+    assert hysteresis_regime(gray, ATTACK) == BULL
+    assert hysteresis_regime(gray, DEFENSE) == BEAR
+    assert raw_danger_regime(gray, ATTACK) == BEAR
+    assert raw_danger_regime(gray, DEFENSE) == BEAR
+    # 深恐慌（<=30%）在两种政策下含义相反：出清豁免 vs 依旧判熊。
+    deep = _macro(risk=True, up10=0.224)
+    assert hysteresis_regime(deep, DEFENSE) == BULL
+    assert raw_danger_regime(deep) == BEAR
+    # 缺 up10 与裸象限天然一致。
+    assert raw_danger_regime(_macro(risk=True, up10=None)) == BEAR
 
 
 def test_facts_repository_reads_up_ratio_ma10_from_macro_rows() -> None:
@@ -86,5 +105,5 @@ def test_preview_macro_uses_intraday_snapshot_up_ratio_ma10() -> None:
     assert macro is not None
     assert macro.risk_condition is True
     assert macro.up_ratio_ma10 == 0.29
-    assert classify_regime(macro) == BULL
+    assert hysteresis_regime(macro) == BULL
     conn.close()

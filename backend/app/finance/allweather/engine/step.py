@@ -34,7 +34,7 @@ from app.finance.allweather.engine.models import (
     Target,
     Trade,
 )
-from app.finance.allweather.engine.regime import classify_regime
+from app.finance.allweather.engine.regime import RegimePolicy, hysteresis_regime
 from app.finance.allweather.engine.sizing import (
     clamp_theme_multiplier,
     combine_attack_exposure,
@@ -53,16 +53,23 @@ def step_day(
     facts: DayFacts,
     *,
     bear_target: str = DEFENSE,
+    regime_policy: RegimePolicy = hysteresis_regime,
 ) -> DayResult:
-    """执行一个交易日（主方法）：按固定顺序调用各子方法，返回日度结果。"""
+    """执行一个交易日（主方法）：按固定顺序调用各子方法，返回日度结果。
+
+    三层结构的第 3 层入口：宏观事实（第 1 层）如何解释成 bull/bear 由注入的
+    ``regime_policy`` 决定（滞回是策略偏好，不是市场属性）；日历节点（第 2 层）
+    在 ``_decide_today`` 内判定。默认政策为全天候的 35/30 恐慌出清滞回；
+    伴生策略可注入自己的口径（如牛攻熊空的裸危险象限），互不污染。
+    """
     # 1) 盯市：上一交易日持仓 × D 收盘价 → 当日收益、贡献、漂移权重与 NAV。
     valuation = _mark_day(prev_state, facts)
 
     # 2) 仓位缩放信号：每日更新波动率暴露路径、主题结构乘数与有效进攻暴露。
     signals = _update_signals(prev_state, facts)
 
-    # 3) 判宏观：宏观事实 → bull / bear / null。
-    regime = _classify_market(prev_state, facts)
+    # 3) 判宏观：按本策略的判定政策把宏观事实解释成 bull / bear / null。
+    regime = _classify_market(prev_state, facts, regime_policy)
 
     # 4) 决策：今天是否调仓？调到什么状态？（6 日轮动 + 偶数允许建仓/转攻）
     timing = _decide_today(prev_state, facts, regime, bear_target)
@@ -201,9 +208,13 @@ def _update_signals(prev_state: EngineState, facts: DayFacts) -> _Signals:
     )
 
 
-def _classify_market(prev_state: EngineState, facts: DayFacts) -> str | None:
-    """步骤 3：由宏观事实与上一状态判断牛熊；宏观缺失返回 None。"""
-    return classify_regime(facts.macro, prev_state.state)
+def _classify_market(
+    prev_state: EngineState,
+    facts: DayFacts,
+    regime_policy: RegimePolicy,
+) -> str | None:
+    """步骤 3：按注入的判定政策解释宏观事实；宏观缺失返回 None（阻断）。"""
+    return regime_policy(facts.macro, prev_state.state)
 
 
 def _decide_today(

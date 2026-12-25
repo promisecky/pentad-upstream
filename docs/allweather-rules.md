@@ -59,7 +59,11 @@
 | `attack` | 进攻组合 |
 | `defense` | 防御组合 |
 
-### 市场状态
+### 市场状态（牛熊判定政策，属于策略层）
+
+**三层结构**：① 宏观事实（`fact_macro_daily`，纯事实、无策略观点）→ ② 日历节点（轮动/允许日，机械判断）→ ③ 策略生成（把宏观事实解释成 bull/bear 的**判定政策** + 决策表）。滞回住在第 ③ 层：市场不知道自己有没有持仓，"危险象限算不算熊"是策略进出偏好，因此 `step_day` 接受 `regime_policy` 注入，各策略自带口径、互不污染。
+
+全天候执行口径 `hysteresis_regime(macro, prev_state)`：
 
 | 状态 | 判定 |
 |---|---|
@@ -71,6 +75,9 @@
 > `up_ratio_ma10` 为其 10 日均值（常态约 50%），落库在 `fact_macro_daily.up_ratio_ma10`，盘中采样落库在 `fact_macro_intraday.up_ratio_ma10`。
 > 进攻转入防御使用 35% 阈值，避免在恐慌底部新开防御；已在防御中使用 30% 滞回阈值，
 > 只有更深恐慌（≤30%）或危险解除才允许在偶数允许转攻日退出防御，避免 35% 边界附近反复切换。
+> 30%~35% 是滞回灰区：同一读数下，进攻看到"牛（出清豁免）"、防御看到"熊（不许退）"——这是刻意设计的不对称（进防门槛 35%、出防门槛 30%），不是矛盾。
+
+牛攻熊空口径 `raw_danger_regime(macro)`：危险象限即 `bear`，无恐慌出清豁免、不看持仓；对应"熊市必须空仓"的策略语义。
 
 ### 调仓日（S6.4.0）
 
@@ -97,7 +104,7 @@
    - 主题结构乘数：`theme_risk_multiplier`（策略层由原始份额增长事实计算）
    - 有效进攻暴露：`effective_attack_exposure = round(next_path * theme_multiplier, 8)`
 
-3. 判宏观：classify_regime(macro)
+3. 判宏观：regime_policy(macro, prev_state)（策略层注入的判定政策，默认全天候滞回）
    → bull / bear / null
 
 4. 决策：今天是否调仓？调到什么状态？
@@ -137,7 +144,7 @@ engine/
     state.py        # Holding / EngineState / initial_state / 状态常量
     result.py       # Decision / Target / Trade / PnlRow / DayResult 输出对象
   calendar.py       # CORE_ANCHOR 固定五日网格、交易日计数
-  regime.py         # 宏观事实 → bull / bear / null
+  regime.py         # 牛熊判定政策：hysteresis_regime（全天候 35/30 滞回）/ raw_danger_regime（裸危险象限）
   factors/
     volatility.py   # 原始因子：hs300 20 日已实现年化波动率
     theme.py        # 原始因子数学：分位、分位映射、尾随平滑
@@ -398,7 +405,7 @@ next_path_exposure[D] = round(prev_path_exposure
 
 - **`pure_attack`**：每日把宏观替换为强制牛市（`risk_condition=False, up_ratio_ma10=None`）后再调用 `step_day`；初始现金在偶数允许建仓日建仓后保持 `attack`，按 S6.4.0 轮动，保留波动率 overlay、主题乘数、`split_clean` 与 v8 拆分共识双保护；
 - **`pure_defense`**：每日把宏观替换为强制熊市（`risk_condition=True, up_ratio_ma10=None`）后再调用 `step_day`；初始现金建仓后保持 `defense`，沿用 `defense-v6` 的 top3 + 40/60 逆波动与国债目标，按 S6.4.0 轮动节点再平衡；
-- **`attack_cash`（牛攻熊空）**：使用实际宏观的裸危险象限 `risk_condition` 判牛熊（决策时把 `up_ratio_ma10` 置空，不使用全天候 35%/30% 恐慌出清滞回），调用 `step_day(..., bear_target=CASH)`：牛市按全天候进攻规则参与（6 日轮动 + 偶数允许建仓/转攻 + overlay / 主题乘数 / `split_clean` / 拆分共识整体腿），宏观转熊当日收盘立即清仓为现金（`cash_enter`），熊市空仓等待（`bear_cash_hold`，即使偶数日也不建仓），转牛后在偶数允许建仓日重新进入进攻（`initial_buy`）；全程不进入防御；`regime` 按其自身裸危险象限口径记录并展示；
+- **`attack_cash`（牛攻熊空）**：调用 `step_day(..., bear_target=CASH, regime_policy=raw_danger_regime)`——判定政策即裸危险象限（`risk_condition=True` 判熊，无恐慌出清豁免、不看持仓），不再伪造宏观字段：牛市按全天候进攻规则参与（6 日轮动 + 偶数允许建仓/转攻 + overlay / 主题乘数 / `split_clean` / 拆分共识整体腿），宏观转熊当日收盘立即清仓为现金（`cash_enter`），熊市空仓等待（`bear_cash_hold`，即使偶数日也不建仓），转牛后在偶数允许建仓日重新进入进攻（`initial_buy`）；全程不进入防御；`regime` 按其自身裸危险象限口径记录并展示；
 - 展示用 `macro` 字段会替换回当日**实际宏观**（`pure_attack` / `pure_defense` 的 `regime` 也替换回当日实际执行口径），避免把强制方向误显示为真实宏观；`overlay_exposure` / `theme_risk_multiplier` 等字段照常记录（防御/现金目标不使用它们）；
 - 持久化在独立四张表 `strategy_state_daily` / `strategy_position_daily` / `strategy_pnl_daily` / `strategy_trade_ledger`，主键带 `strategy` 列（`pure_attack` / `pure_defense` / `attack_cash`）；`rule_version` 记录 `allweather-v9`，共享 `allweather_history_revision`；
 - **写入链路**：`run_day_if_stale` 在全天候单日写入后调用 `runtime.peers.run_peer_day_if_stale` 追加三个策略；`run_allweather_numpy` 在全量区间写入后调用 `numpy_tasks.peers.run_peer_range_numpy` 同步重建三个策略（`reset` 时先清区间）；缺失历史断点时拒绝中途起跑，提示先全量重建；
