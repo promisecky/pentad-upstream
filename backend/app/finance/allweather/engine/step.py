@@ -232,7 +232,9 @@ def _decide_today(
     decision = decide_day(
         prev_state, regime, is_due, allow_entry, bear_target=bear_target
     )
-    # 拆分 T+1 命中当前进攻持仓：不等待轮动节点，当日收盘立即触发一次 clean 换仓。
+    # 进攻③插（流水线唯一编外分支）：拆分 T+1 命中当前进攻持仓且当天非轮动节点时，
+    # 把 decide_day 给出的 attack_hold（睡觉）覆盖为当日强制 clean 换仓；轮动日无需覆盖，
+    # 正常轮换已按排名惩罚剔除被票。网格不因本次插队移动。
     if (
         decision.reason == "attack_hold"
         and facts.split_trigger

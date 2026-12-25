@@ -60,6 +60,8 @@ def is_rebalance_node(
     """S6.4.0 轮动节点：从 CORE_ANCHOR 起每 step 个交易日、偏移 offset 一个节点。
 
     与排名/core 共用同一网格；防御切换等临时交易不会移动后续节点。
+    结构性质：offset=4 为偶数、step=6 为偶数，故 6k+4 恒为偶数——
+    每个轮动日必然也是允许建仓/转攻的偶数日（轮动网格是偶数日网格的子集）。
     """
     return should_rebalance(calendar, day, anchor, step, offset)
 
