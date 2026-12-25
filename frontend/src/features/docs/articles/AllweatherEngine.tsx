@@ -55,6 +55,83 @@ const CAPABILITIES = [
   },
 ];
 
+interface PipelineStep {
+  no: string;
+  cond: string;
+  action: string;
+  note: string;
+  reason: string;
+  tone: 'act' | 'hold' | 'alert';
+}
+
+const ATTACK_PIPELINE: PipelineStep[] = [
+  {
+    no: '①',
+    cond: '判熊？（危险象限 且 up10 > 35%）',
+    action: '⚡ 当天切防御',
+    note: '唯一不看日历的路，收盘就跑',
+    reason: 'defense_enter',
+    tone: 'act',
+  },
+  {
+    no: '②',
+    cond: '换仓日？（i % 6 == 4）',
+    action: '🔁 换票：重选 TOP5',
+    note: '还在前 15 名的旧票不动；出清日照常走到这',
+    reason: 'attack_rotate',
+    tone: 'act',
+  },
+  {
+    no: '③',
+    cond: '拆分 T+1 打到持仓？',
+    action: '⚠️ 插队强换',
+    note: '剔除被惩罚的票，按当日排名补足',
+    reason: 'split_clean',
+    tone: 'alert',
+  },
+  {
+    no: '④',
+    cond: '以上都不是',
+    action: '💤 睡觉',
+    note: '持仓随价格漂移，零交易',
+    reason: 'attack_hold',
+    tone: 'hold',
+  },
+];
+
+const DEFENSE_PIPELINE: PipelineStep[] = [
+  {
+    no: '①',
+    cond: '判熊？（危险象限 且 up10 > 30%）',
+    action: '🛡️ 守：换仓日再平衡，否则睡觉',
+    note: '出防门更窄：恐慌要深到 30% 以下（或危险解除）才进入第②步',
+    reason: 'defense_rebalance / defense_hold',
+    tone: 'hold',
+  },
+  {
+    no: '②',
+    cond: '非熊 且 偶数日？（i % 2 == 0）',
+    action: '🏃 切进攻',
+    note: '非熊 = 象限解除，或危险但 up10 ≤ 30%（恐慌出清）',
+    reason: 'defense_exit',
+    tone: 'act',
+  },
+  {
+    no: '③',
+    cond: '非熊 但 奇数日',
+    action: '💤 睡觉',
+    note: '顶多提示“宏观转牛，等偶数日”',
+    reason: 'defense_hold_bull',
+    tone: 'hold',
+  },
+];
+
+const TONE_COLOR: Record<PipelineStep['tone'], string> = {
+  act: 'var(--pentad-up)',
+  alert: 'var(--pentad-amber, #d48806)',
+  hold: 'var(--pentad-muted, #8c8c8c)',
+};
+
 const FACTOR_READING = [
   ['长期趋势', '过去一年相对强势的 ETF，更容易继续被资金选择。'],
   ['近期位置', '靠近阶段高点、回撤较浅的品种，上方套牢盘更少。'],
@@ -132,20 +209,91 @@ export default function AllweatherEngine() {
         </Paragraph>
       </Section>
 
-      <Section title="3. 能力二：一套固定规则决定何时进攻、何时防御">
+      <Section title="3. 能力二：决策流水线——每天收盘只问几个问题">
         <Paragraph>
-          系统只有三种状态：<Tag color="red">进攻</Tag>、<Tag color="orange">防御</Tag>、<Tag>现金</Tag>。
-          它不根据心情切换，而是按一张明确的规则表执行：
+          系统只有三种状态：<Tag color="red">进攻</Tag>、<Tag color="orange">防御</Tag>、
+          <Tag>现金</Tag>（全天候只在历史首日用到）。规则不是背出来的，是每天收盘从上往下走一遍，
+          <Text strong>命中第一个“是”就干活，走到底就睡觉</Text>。
         </Paragraph>
-        <Space direction="vertical" size={6}>
-          <Text>· 初始阶段保持现金，等到偶数允许建仓日（S6.4.0）才建仓；</Text>
-          <Text>· 进攻中遇到熊市：<Text strong>立即切防御</Text>，不等到节点；</Text>
-          <Text>· 防御中遇到牛市：不马上追，<Text strong>等下一个固定节点</Text> 再切回进攻；</Text>
-          <Text>· 平时按固定 5 个交易日一轮回推进，临时切换不会打乱后面的节奏。</Text>
-        </Space>
-        <Paragraph style={{ marginTop: 10 }}>
-          为什么“熊市马上防，牛市慢慢回”？因为下跌时拖延会放大损失，而反弹时立刻追回去容易被单日情绪骗。
-          固定节点也不是为了机械，而是为了把“天天做决定”压缩成“少数几次按规则做的决定”。
+        <Card
+          size="small"
+          style={{
+            marginBottom: 12,
+            background: 'var(--pentad-table-head)',
+            borderColor: 'var(--pentad-border)',
+          }}
+        >
+          <Space direction="vertical" size={4}>
+            <Text strong style={{ fontSize: 13 }}>先翻译（10 秒）：今天算熊吗？</Text>
+            <Text style={{ fontSize: 13 }}>
+              判熊 = 危险象限（HS300 &lt; MA250 且 breadth60 &lt; 30%）且 up10 &gt; 本侧线
+            </Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              本侧线：进攻用 35%，防御用 30%。危险但 up10 ≤ 线 = 恐慌出清 = 不算熊——
+              进攻方拒绝卖在坑里，防御方据此打开退防的门。
+            </Text>
+          </Space>
+        </Card>
+        <Row gutter={[12, 12]}>
+          {(
+            [
+              { title: '进攻 —— 跑 · 换 · 插 · 睡', sub: '从头到尾与偶数日无关', steps: ATTACK_PIPELINE },
+              { title: '防御 —— 守 · 等 · 睡', sub: '熊看 6 日网格，非熊等偶数日', steps: DEFENSE_PIPELINE },
+            ] as const
+          ).map((lane) => (
+            <Col xs={24} md={12} key={lane.title}>
+              <Card
+                size="small"
+                title={
+                  <Space direction="vertical" size={0}>
+                    <Text strong>{lane.title}</Text>
+                    <Text type="secondary" style={{ fontSize: 11, fontWeight: 400 }}>
+                      {lane.sub}
+                    </Text>
+                  </Space>
+                }
+                style={{ height: '100%' }}
+              >
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  {lane.steps.map((step) => (
+                    <div key={step.no} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                      <Text style={{ color: TONE_COLOR[step.tone], fontWeight: 700, lineHeight: '20px' }}>
+                        {step.no}
+                      </Text>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 12.5 }} type="secondary">
+                          {step.cond}
+                        </Text>
+                        <div>
+                          <Text strong style={{ fontSize: 13, color: TONE_COLOR[step.tone] }}>
+                            {step.action}
+                          </Text>
+                        </div>
+                        <Text type="secondary" style={{ fontSize: 11.5 }}>
+                          {step.note}
+                        </Text>
+                        <div>
+                          <Text code style={{ fontSize: 10.5 }}>
+                            {step.reason}
+                          </Text>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </Space>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+        <Paragraph style={{ marginTop: 12 }}>
+          日历两条网格钉死在交易日序号上（S6.4.0）：<Text strong>每 6 个交易日轮动一次（序号余 4）</Text>管同状态换票，
+          <Text strong>偶数日</Text>管跨状态切换（防御转攻、现金建仓）；任何临时动手（切防、插队）都不移动后续网格。
+          轮动日（6k+4）必然也是偶数日，所以防御转攻只需盯偶数日一条闸。
+        </Paragraph>
+        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
+          为什么“熊市马上防，牛市慢慢回”？下跌时拖延会放大损失；反弹时立刻追回去容易被单日情绪骗，
+          所以出防要么等恐慌深到 30% 以下、要么等趋势修复，还要挑偶数日。
+          流水线也不是为了机械，而是把“天天做决定”压缩成“按规则走的几个问题”。
         </Paragraph>
       </Section>
 
@@ -207,7 +355,7 @@ export default function AllweatherEngine() {
         </Paragraph>
         <Paragraph>
           它只调整<Text strong>进攻权益的比例</Text>，不改变选出来的 ETF，也不动防御状态。
-          风险信号每天计算，但<Text strong>实际只在固定 5 日调仓节点执行</Text>；非节点日不因为 overlay 交易，持仓按原权重自然漂移，不会打乱原来的 5 日节奏。
+          风险信号每天计算，但<Text strong>实际只在轮动节点、偶数允许日或拆分插队时执行</Text>；其余日子不因为 overlay 交易，持仓按原权重自然漂移，不会打乱 6 日节奏。
         </Paragraph>
         <Paragraph>
           v5 还增加了一层“资金潮结构刹车”：观察境内行业/主题 ETF 的 20 日规模加权份额增长，
@@ -250,7 +398,7 @@ export default function AllweatherEngine() {
         <Space direction="vertical" size={6}>
           <Text>· 每天先按收盘价盯市，算出当日收益、每只 ETF 的贡献和权重漂移；</Text>
           <Text>· 在收盘按目标权重执行，先卖后买；新增买入必须有当日真实价格；</Text>
-          <Text>· 固定 5 日节点决定定期换仓，临时攻防切换不移动后续节点；</Text>
+          <Text>· 6 日轮动节点决定定期换仓、偶数日决定跨状态切换，临时攻防切换与拆分插队不移动后续节点；</Text>
           <Text>· 每日保存状态、持仓、盈亏和成交，重建和断点续跑结果一致；</Text>
           <Text>· 规则版本随结果一起记录，改规则就必须重新计算，不能偷偷混用。</Text>
         </Space>
