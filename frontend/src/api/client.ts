@@ -1,5 +1,6 @@
 import type {
   AllWeatherDayDetail,
+  RebalanceEventsResponse,
   AllWeatherDaysPayload,
   CalendarMeta,
   CalendarMonth,
@@ -201,6 +202,11 @@ export const fetchAllWeatherDays = (params: {
   if (params.status) search.set('status', params.status);
   return getJson<AllWeatherDaysPayload>(`/api/allweather/days?${search.toString()}`);
 };
+
+export const fetchAllWeatherRebalances = (start: string, end: string) =>
+  getJson<RebalanceEventsResponse>(
+    `/api/allweather/rebalances?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+  );
 
 export const fetchAllWeatherDay = (date: string, strategy?: string | null) =>
   getJson<AllWeatherDayDetail>(

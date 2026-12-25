@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.application.queries.rebalance_events import rebalance_events
 from app.core.db import get_conn
 from app.finance.allweather.data import store as aw_store
 from app.finance.allweather.reasons import reason_text
@@ -143,6 +144,21 @@ def days(
         },
         "rows": items,
     }
+
+
+@router.get("/rebalances")
+def rebalances(
+    start: Optional[str] = None,  # noqa: UP045
+    end: Optional[str] = None,  # noqa: UP045
+    limit: int = Query(60, ge=1, le=500),
+) -> dict[str, Any]:
+    """区间内实际换仓事件（日期/牛熊/状态转移/原因/进出标的），倒序。
+
+    只读官方账本，供今日页月历翻月按需加载历史换仓标记与详情；
+    更早/完整成交明细走 `/api/allweather/days/{date}` 或记录页。
+    """
+    events = rebalance_events(get_conn(), start=start, end=end, limit=limit)
+    return {"count": len(events), "events": events}
 
 
 @router.get("/days/{date}")

@@ -284,19 +284,6 @@ export interface TodayCalendar {
   is_entry_day: boolean;
   next_entry_date: string | null;
   trading_days_to_entry: number | null;
-  /** 上月首日~下月末的全部交易日网格标记，供月历渲染；非交易日无条目。 */
-  grid_days?: Array<{ date: string; is_rebalance: boolean; is_entry: boolean }>;
-  /** 最近 5 次实际换仓的事实日志（官方账本，倒序）：牛熊、状态转移与进出标的。 */
-  recent_rebalances?: Array<{
-    date: string;
-    reason: string;
-    reason_text: string;
-    regime: string | null;
-    state_before: string | null;
-    state: string | null;
-    added: Array<{ code: string; name: string | null }>;
-    removed: Array<{ code: string; name: string | null }>;
-  }>;
 }
 
 /** 策略依据：进攻/防御排名快照（/api/today/context）。 */

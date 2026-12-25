@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Button, Card, Col, Modal, Row, Space, Tag, Typography } from 'antd';
+import { Button, Card, Col, Modal, Row, Space, Spin, Tag, Typography } from 'antd';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { DOCS_PATH } from '@/app/routes';
+import type { RebalanceEvent } from '@/api/types/allweather';
 import type { TodayCalendar, TodayMacroSection, TodayStatus, TodayStrategySection } from '@/api/types';
+import { useCalendarMonth } from '@/features/calendar/useCalendar';
+import { useRebalanceEvents } from '@/features/allweather/useAllWeather';
 
 const { Text } = Typography;
 
-type RebalanceEntry = NonNullable<TodayCalendar['recent_rebalances']>[number];
+
 
 interface LaneStep {
   no: string;
@@ -55,46 +58,39 @@ function pad2(value: number): string {
   return `${value}`.padStart(2, '0');
 }
 
-/** 月历：过去画事实（金“换”可点详情），未来画资格（🔁/●），不预测宏观。 */
+/** 月历：翻月按需拉取（/api/calendar/month + /api/allweather/rebalances）。
+ * 过去画事实（金“换”可点详情），未来画资格（🔁/●），不预测宏观。 */
 function MonthRhythmCalendar({
-  gridDays,
   today,
-  entries,
   todayRebalanced,
+  todayEntry,
   onSelect,
 }: {
-  gridDays: NonNullable<TodayCalendar['grid_days']>;
   today: string;
-  entries: RebalanceEntry[];
   todayRebalanced: boolean;
-  onSelect: (entry: RebalanceEntry) => void;
+  todayEntry: RebalanceEvent | null;
+  onSelect: (entry: RebalanceEvent) => void;
 }) {
   const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
-  const flags = useMemo(() => {
-    const map = new Map<string, { is_rebalance: boolean; is_entry: boolean }>();
-    for (const item of gridDays) map.set(item.date, item);
-    return map;
-  }, [gridDays]);
-  const byDate = useMemo(() => {
-    const map = new Map<string, RebalanceEntry>();
-    for (const item of entries) map.set(item.date, item);
-    return map;
-  }, [entries]);
-  const months = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of gridDays) set.add(item.date.slice(0, 7));
-    return [...set].sort();
-  }, [gridDays]);
+  const monthQuery = useCalendarMonth(viewMonth);
+  const eventsQuery = useRebalanceEvents(viewMonth);
+  const days = monthQuery.data?.days ?? [];
+  const events = useMemo(() => {
+    const list = [...(eventsQuery.data?.events ?? [])];
+    if (todayEntry && !list.some((item) => item.date === todayEntry.date)) list.push(todayEntry);
+    return list;
+  }, [eventsQuery.data, todayEntry]);
+  const byDate = useMemo(() => new Map(events.map((item) => [item.date, item])), [events]);
 
-  const [year, month] = viewMonth.split('-').map(Number);
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const leading = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 周一起
+  const [year, mon] = viewMonth.split('-').map(Number);
+  const shift = (delta: number) => {
+    const d = new Date(year, mon - 1 + delta, 1);
+    setViewMonth(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
+  };
+  const leading = days.length ? (new Date(`${viewMonth}-01T00:00:00`).getDay() + 6) % 7 : 0;
   const cells: Array<{ date: string | null; day: number }> = [];
   for (let i = 0; i < leading; i += 1) cells.push({ date: null, day: 0 });
-  for (let d = 1; d <= daysInMonth; d += 1) {
-    cells.push({ date: `${year}-${pad2(month)}-${pad2(d)}`, day: d });
-  }
-  const monthIndex = months.indexOf(viewMonth);
+  days.forEach((day, index) => cells.push({ date: day.date, day: index + 1 }));
 
   return (
     <div>
@@ -106,23 +102,14 @@ function MonthRhythmCalendar({
           marginBottom: 6,
         }}
       >
-        <Button
-          size="small"
-          type="text"
-          icon={<LeftOutlined />}
-          disabled={monthIndex <= 0}
-          onClick={() => setViewMonth(months[monthIndex - 1])}
-        />
-        <Text strong style={{ fontSize: 13 }}>
-          {year} 年 {month} 月
-        </Text>
-        <Button
-          size="small"
-          type="text"
-          icon={<RightOutlined />}
-          disabled={monthIndex < 0 || monthIndex >= months.length - 1}
-          onClick={() => setViewMonth(months[monthIndex + 1])}
-        />
+        <Button size="small" type="text" icon={<LeftOutlined />} onClick={() => shift(-1)} />
+        <Space size={6}>
+          <Text strong style={{ fontSize: 13 }}>
+            {year} 年 {mon} 月
+          </Text>
+          {monthQuery.isFetching ? <Spin size="small" /> : null}
+        </Space>
+        <Button size="small" type="text" icon={<RightOutlined />} onClick={() => shift(1)} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 3 }}>
         {WEEK_HEADERS.map((w) => (
@@ -140,8 +127,8 @@ function MonthRhythmCalendar({
         ))}
         {cells.map((cell, index) => {
           if (!cell.date) return <div key={`blank-${index}`} />;
-          const flag = flags.get(cell.date);
-          const isTrading = flag != null;
+          const day = days.find((item) => item.date === cell.date);
+          const isTrading = Boolean(day?.trading_day);
           const isToday = cell.date === today;
           const isPast = cell.date < today;
           const entry = byDate.get(cell.date);
@@ -151,8 +138,8 @@ function MonthRhythmCalendar({
             ? [cell.date, entry ? `实际换仓：${entry.reason_text}（点击查看）` : '未换仓']
             : [
                 cell.date,
-                flag?.is_rebalance ? '轮动日资格（同状态换票）' : '',
-                flag?.is_entry ? '偶数日资格（跨状态闸门）' : '',
+                day?.is_rebalance ? '轮动日资格（同状态换票）' : '',
+                day?.is_entry ? '偶数日资格（跨状态闸门）' : '',
                 isToday ? '今天（动作见流水线）' : '',
               ].filter(Boolean);
           return (
@@ -174,7 +161,7 @@ function MonthRhythmCalendar({
                     : '1px solid transparent',
                 background: rebMark
                   ? 'rgba(250,173,20,0.16)'
-                  : !isPast && flag?.is_rebalance
+                  : !isPast && day?.is_rebalance
                     ? 'rgba(207,19,34,0.08)'
                     : 'transparent',
                 opacity: isTrading || entry ? 1 : 0.35,
@@ -186,8 +173,8 @@ function MonthRhythmCalendar({
                   <span style={{ color: '#d48806', fontWeight: 700, fontSize: 9 }}>换</span>
                 ) : isPast ? null : (
                   <>
-                    {flag?.is_rebalance ? <span>🔁</span> : null}
-                    {flag?.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : null}
+                    {day?.is_rebalance ? <span>🔁</span> : null}
+                    {day?.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : null}
                   </>
                 )}
               </div>
@@ -197,16 +184,15 @@ function MonthRhythmCalendar({
       </div>
       <Text type="secondary" style={{ fontSize: 10.5, display: 'block', marginTop: 6 }}>
         过去只画事实：<span style={{ color: '#d48806', fontWeight: 700 }}>换</span>
-        =实际换仓日（点击查看标的与原因）；未来只画资格：🔁 轮动日、
-        <span style={{ color: '#13c2c2' }}>●</span> 偶数日（蓝框=今天，灰显=非交易日）。
-        突发转熊/转牛或拆分插队会产生网格外换仓。
+        =实际换仓日（点击查看标的与原因，可翻到 2015 年）；未来只画资格：🔁 轮动日、
+        <span style={{ color: '#13c2c2' }}>●</span> 偶数日。突发转熊/转牛或拆分插队会产生网格外换仓。
       </Text>
     </div>
   );
 }
 
 /** 换仓详情弹窗：牛熊、状态转移、原因与进出标的。 */
-function RebalanceDetail({ entry, onClose }: { entry: RebalanceEntry | null; onClose: () => void }) {
+function RebalanceDetail({ entry, onClose }: { entry: RebalanceEvent | null; onClose: () => void }) {
   return (
     <Modal
       open={entry != null}
@@ -297,7 +283,7 @@ export default function DecisionPipelineCard({
   error?: unknown;
 }) {
   const src = strategy?.data;
-  const [selected, setSelected] = useState<RebalanceEntry | null>(null);
+  const [selected, setSelected] = useState<RebalanceEvent | null>(null);
   if (!src) return null;
   const state = src.state_before ?? src.state ?? 'cash';
   const regime = src.regime ?? null;
@@ -418,12 +404,24 @@ export default function DecisionPipelineCard({
             </Space>
           </Col>
           <Col xs={24} md={11}>
-            {calendar?.grid_days && calendar.grid_days.length > 0 && status ? (
+            {status ? (
               <MonthRhythmCalendar
-                gridDays={calendar.grid_days}
                 today={status.today}
-                entries={calendar.recent_rebalances ?? []}
                 todayRebalanced={Boolean(src.is_rebalance)}
+                todayEntry={
+                  src.is_rebalance && status.data_date
+                    ? {
+                        date: status.data_date,
+                        reason: reason ?? '',
+                        reason_text: src.reason_text ?? reason ?? '',
+                        regime,
+                        state_before: src.state_before ?? null,
+                        state: src.state ?? null,
+                        added: [],
+                        removed: [],
+                      }
+                    : null
+                }
                 onSelect={setSelected}
               />
             ) : null}

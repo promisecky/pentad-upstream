@@ -14,6 +14,10 @@ export interface CalendarMonthDay {
   weekday: number;
   trading_day: boolean;
   future: boolean;
+  /** S6.4.0 轮动日资格（i%6==4，仅交易日） */
+  is_rebalance: boolean;
+  /** S6.4.0 偶数允许日资格（i%2==0，仅交易日） */
+  is_entry: boolean;
 }
 
 export interface CalendarMonthSummary {

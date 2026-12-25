@@ -9,6 +9,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 
 from app.core.db import get_conn
+from app.finance.allweather.engine.calendar import is_entry_node, is_rebalance_node
 from app.finance.calendar.api import get_api as get_calendar_api
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
@@ -34,28 +35,33 @@ def calendar_meta() -> dict[str, Any]:
 def _range_days(
     conn: Any, first: date, last: date, today: date
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """[first, last] 内逐日交易日/休市标记；月/年视图共用。"""
-    start, end = first.isoformat(), last.isoformat()
-    calendar_days = {
+    """[first, last] 内逐日交易日/休市标记 + S6.4.0 网格资格；月/年视图共用。
+
+    is_rebalance/is_entry 由引擎日历函数计算（与今日页、全天候共用同一 owner），
+    仅交易日有值，休市日为 False。
+    """
+    all_dates = tuple(
         str(row[0])[:10]
-        for row in conn.execute(
-            "SELECT date FROM trade_calendar WHERE date BETWEEN ? AND ?", (start, end)
-        )
-    }
+        for row in conn.execute("SELECT date FROM trade_calendar ORDER BY date")
+    )
+    date_set = set(all_dates)
     days: list[dict[str, Any]] = []
     cursor = first
     while cursor <= last:
         key = cursor.isoformat()
+        trading = key in date_set
         days.append(
             {
                 "date": key,
                 "weekday": cursor.weekday(),
-                "trading_day": key in calendar_days,
+                "trading_day": trading,
                 "future": key > today.isoformat(),
+                "is_rebalance": bool(trading and is_rebalance_node(all_dates, key)),
+                "is_entry": bool(trading and is_entry_node(all_dates, key)),
             }
         )
         cursor = date.fromordinal(cursor.toordinal() + 1)
-    return days, {"trading_days": len(calendar_days)}
+    return days, {"trading_days": sum(1 for day in days if day["trading_day"])}
 
 
 @router.get("/month")

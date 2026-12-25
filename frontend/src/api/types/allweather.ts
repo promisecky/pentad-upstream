@@ -144,3 +144,20 @@ export interface AllWeatherDayDetail {
   pnl: AllWeatherPnl[];
   trades: AllWeatherTrade[];
 }
+
+/** 实际换仓事件（官方账本，月历翻月按需加载）。 */
+export interface RebalanceEvent {
+  date: string;
+  reason: string;
+  reason_text: string;
+  regime: string | null;
+  state_before: string | null;
+  state: string | null;
+  added: Array<{ code: string; name: string | null }>;
+  removed: Array<{ code: string; name: string | null }>;
+}
+
+export interface RebalanceEventsResponse {
+  count: number;
+  events: RebalanceEvent[];
+}
