@@ -288,6 +288,8 @@ export interface TodayCalendar {
   upcoming?: Array<{ date: string; is_rebalance: boolean; is_entry: boolean }>;
   /** 上月首日~下月末的全部交易日网格标记，供月历组件渲染；非交易日无条目。 */
   grid_days?: Array<{ date: string; is_rebalance: boolean; is_entry: boolean }>;
+  /** 窗口内截至今天的实际换仓事实（官方账本）：月历过去部分只画事实，不做推算。 */
+  rebalance_history?: Array<{ date: string; reason: string; reason_text: string }>;
 }
 
 /** 策略依据：进攻/防御排名快照（/api/today/context）。 */

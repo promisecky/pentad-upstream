@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
+from app.core.db import get_conn
 from app.finance.allweather.engine.calendar import (
     is_entry_node,
     is_rebalance_node,
@@ -12,6 +14,7 @@ from app.finance.allweather.engine.calendar import (
     next_rebalance_node,
     trading_days_between,
 )
+from app.finance.allweather.reasons import reason_text
 from app.finance.calendar.api import get_api as get_calendar_api
 
 
@@ -62,9 +65,10 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
                     "is_entry": bool(is_entry_node(dates, day)),
                 }
             )
-    # 月历网格标记：上月首日至下月末的全部交易日（前端按月份渲染，非交易日无条目）；
-    # 同样只标网格资格，不标“会不会动手”。
+    # 月历窗口：上月首日至下月末。过去画事实（实际换仓记录），未来画资格（网格标记）。
     grid_days: list[dict[str, Any]] = []
+    rebalance_history: list[dict[str, Any]] = []
+    lo = hi = None
     if dates:
         today_d = datetime.strptime(today, "%Y-%m-%d").date()
         first_this = today_d.replace(day=1)
@@ -83,6 +87,25 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
                 }
             )
             i += 1
+    # 过去窗口的实际换仓事实（官方账本，只读）：月历过去部分只画这些，不做推算。
+    if lo:
+        try:
+            conn = get_conn()
+            rows = conn.execute(
+                "SELECT date, reason FROM allweather_state_daily "
+                "WHERE is_rebalance=1 AND date >= ? AND date <= ? ORDER BY date",
+                (lo, today),
+            ).fetchall()
+            rebalance_history = [
+                {
+                    "date": str(row["date"])[:10],
+                    "reason": str(row["reason"]),
+                    "reason_text": reason_text(str(row["reason"])),
+                }
+                for row in rows
+            ]
+        except sqlite3.Error:
+            rebalance_history = []
     return {
         "is_rebalance_day": is_rebalance_day,
         "next_rebalance_date": next_date,
@@ -92,4 +115,5 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         "trading_days_to_entry": entry_remaining,
         "upcoming": upcoming,
         "grid_days": grid_days,
+        "rebalance_history": rebalance_history,
     }

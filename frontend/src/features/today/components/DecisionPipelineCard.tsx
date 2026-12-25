@@ -57,11 +57,13 @@ function pad2(value: number): string {
 function MonthRhythmCalendar({
   gridDays,
   today,
-  lastRebalanceDate,
+  rebalanceHistory,
+  todayRebalanced,
 }: {
   gridDays: NonNullable<TodayCalendar['grid_days']>;
   today: string;
-  lastRebalanceDate?: string | null;
+  rebalanceHistory: NonNullable<TodayCalendar['rebalance_history']>;
+  todayRebalanced: boolean;
 }) {
   const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
   const flags = useMemo(() => {
@@ -69,6 +71,11 @@ function MonthRhythmCalendar({
     for (const item of gridDays) map.set(item.date, item);
     return map;
   }, [gridDays]);
+  const history = useMemo(() => {
+    const map = new Map<string, { reason: string; reason_text: string }>();
+    for (const item of rebalanceHistory) map.set(item.date, item);
+    return map;
+  }, [rebalanceHistory]);
   const months = useMemo(() => {
     const set = new Set<string>();
     for (const item of gridDays) set.add(item.date.slice(0, 7));
@@ -125,22 +132,21 @@ function MonthRhythmCalendar({
           const flag = flags.get(cell.date);
           const isTrading = flag != null;
           const isToday = cell.date === today;
-          const isLastReb = lastRebalanceDate != null && cell.date === lastRebalanceDate;
+          const isPast = cell.date < today;
+          const done = history.get(cell.date);
+          const rebMark = isToday ? todayRebalanced : done != null;
+          const tipParts = isPast
+            ? [cell.date, done ? `实际换仓：${done.reason_text}` : '未换仓']
+            : [
+                cell.date,
+                flag?.is_rebalance ? '轮动日资格（同状态换票）' : '',
+                flag?.is_entry ? '偶数日资格（跨状态闸门）' : '',
+                isToday ? '今天（动作见流水线）' : '',
+              ].filter(Boolean);
           return (
             <div
               key={cell.date}
-              title={
-                isTrading
-                  ? [
-                      cell.date,
-                      flag.is_rebalance ? '轮动日（同状态换票）' : '',
-                      flag.is_entry ? '偶数日（跨状态切换闸门）' : '',
-                      isLastReb ? '上次实际换仓' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                  : `${cell.date} 非交易日`
-              }
+              title={isTrading || done ? tipParts.join(' · ') : `${cell.date} 非交易日`}
               style={{
                 position: 'relative',
                 textAlign: 'center',
@@ -148,30 +154,34 @@ function MonthRhythmCalendar({
                 borderRadius: 6,
                 minHeight: 34,
                 border: isToday ? '1.5px solid var(--pentad-blue, #1677ff)' : '1px solid transparent',
-                background: isLastReb
+                background: rebMark
                   ? 'rgba(250,173,20,0.16)'
-                  : flag?.is_rebalance
+                  : !isPast && flag?.is_rebalance
                     ? 'rgba(207,19,34,0.08)'
                     : 'transparent',
-                opacity: isTrading ? 1 : 0.35,
+                opacity: isTrading || done ? 1 : 0.35,
               }}
             >
               <div style={{ fontSize: 11.5, lineHeight: '15px' }}>{cell.day}</div>
               <div style={{ fontSize: 9.5, height: 13, lineHeight: '13px' }}>
-                {flag?.is_rebalance ? <span>🔁</span> : null}
-                {flag?.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : null}
-                {isLastReb ? (
+                {rebMark ? (
                   <span style={{ color: '#d48806', fontWeight: 700, fontSize: 9 }}>换</span>
-                ) : null}
+                ) : isPast ? null : (
+                  <>
+                    {flag?.is_rebalance ? <span>🔁</span> : null}
+                    {flag?.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : null}
+                  </>
+                )}
               </div>
             </div>
           );
         })}
       </div>
       <Text type="secondary" style={{ fontSize: 10.5, display: 'block', marginTop: 6 }}>
-        🔁 轮动日（i%6==4）· <span style={{ color: '#13c2c2' }}>●</span> 偶数日（i%2==0）·{' '}
-        <span style={{ color: '#d48806' }}>换</span> 上次实际换仓 · 蓝框 今天 · 灰显 非交易日；
-        日历只标“有资格动手的日子”，当天动不动由宏观判定决定。
+        过去只画事实：<span style={{ color: '#d48806', fontWeight: 700 }}>换</span> =
+        实际换仓日（悬停看原因）；未来只画资格：🔁 轮动日、
+        <span style={{ color: '#13c2c2' }}>●</span> 偶数日（蓝框=今天，灰显=非交易日）。
+        突发转熊/转牛或拆分插队会产生网格外换仓。
       </Text>
     </div>
   );
@@ -313,7 +323,8 @@ export default function DecisionPipelineCard({
               <MonthRhythmCalendar
                 gridDays={calendar.grid_days}
                 today={status.today}
-                lastRebalanceDate={src.last_rebalance_date}
+                rebalanceHistory={calendar.rebalance_history ?? []}
+                todayRebalanced={Boolean(src.is_rebalance)}
               />
             ) : null}
           </Col>
