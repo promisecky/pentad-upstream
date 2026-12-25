@@ -11,7 +11,7 @@ export const fetchRecordsOverview = (start?: string | null, end?: string | null)
   return getJson<RecordsOverview>(`/api/records/overview${suffix ? `?${suffix}` : ''}`, 60_000);
 };
 
-/** 纯进攻/纯防守区间序列：供换仓区间 Tab 与日度弹窗使用。 */
+/** 伴生策略区间序列：供换仓区间 Tab 与日度弹窗使用。 */
 export const fetchRecordsStrategy = (
   strategy: Exclude<RecordsStrategy, 'allweather'>,
   start?: string | null,

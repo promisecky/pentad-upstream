@@ -372,11 +372,12 @@ def backfill_daily_close(
     """盘后日常收盘更新：用一次性批量行情写当日 OHLCV，仅异常除权/拆分才补拉 K 线。
 
     业务作用：替代逐只拉 20 日 qfq + raw K 线的日常路径，供盘后确认在收盘终值
-    就绪后调用。批量行情（腾讯约 100 只/批）一次拿到全市场当日 OHLCV；因为前复权
-    最新一根与未复权收盘恒等，直接同时写入 ``close`` / ``raw_close``。
-    只有批量行情里的 ``prev_close`` 与本地上一交易日收盘出现偏差（除权/拆分等
-    公司行为）时，才对异常标的补拉 qfq 重叠窗口执行复权事件推断与应用；没有
-    完整历史的新标的回退到 K 线全量回填。批量行情不可用时整体回退旧 K 线路径。
+    就绪后调用。批量行情（腾讯约 100 只/批）一次拿到目标交易日 OHLCV（盘后或次日
+    盘前行情仍指向该交易日）；因为前复权最新一根与未复权收盘恒等，直接同时写入
+    ``close`` / ``raw_close``。只有批量行情里的 ``prev_close`` 与本地上一交易日收盘
+    出现偏差（除权/拆分等公司行为）时，才对异常标的补拉 qfq 重叠窗口执行复权事件
+    推断与应用；没有完整历史的新标的回退到 K 线全量回填。批量行情不可用或行情日期
+    与目标日不匹配时整体回退旧 K 线路径。
     """
     selected = list(codes or [])
     if not selected:
@@ -439,6 +440,9 @@ def backfill_daily_close(
                     }
                 )
         bars.append((code, bar))
+    if not bars and not fallback:
+        result = backfill_daily(codes=selected, on_progress=on_progress)
+        return {**result, "source": "kline_fallback"}
     written = 0
     total = len(bars)
     for index, (code, bar) in enumerate(bars, 1):

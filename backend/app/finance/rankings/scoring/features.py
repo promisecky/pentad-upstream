@@ -16,7 +16,7 @@ from typing import Any
 
 from app.finance.marketdata.prices import raw_last_price
 from app.finance.rankings.scoring.descriptors import factors, profile, scale
-from app.finance.universe import is_a_share_equity
+from app.finance.universe import is_equity_etf, load_etf_meta
 
 MIN_BARS = 62
 DEFAULT_MIN_AUM_YI = 2.0
@@ -38,15 +38,15 @@ def trading_days(conn: sqlite3.Connection) -> list[str]:
 
 
 def load_meta(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
-    return {r["code"]: dict(r) for r in conn.execute("SELECT code, name, fund_type FROM etfs")}
+    return {str(row["code"]): row for row in load_etf_meta(conn)}
 
 
 def equity_a_share_codes(meta: dict[str, dict[str, Any]]) -> set[str]:
-    """日度链路共用的标的池: 指数型-股票 且 A 股底层(剔除港股系)。"""
+    """日度链路共用的 A 股权益标的池（统一按 etf_category 分类口径）。"""
     return {
         code
         for code, info in meta.items()
-        if is_a_share_equity(info.get("fund_type"), info.get("name"))
+        if is_equity_etf(info.get("fund_type"), info.get("category"), info.get("name"))
     }
 
 
@@ -62,7 +62,7 @@ def is_candidate(
     amount = row.get("amount_yi")
     liquid = min_amount_yi is None or (amount is not None and float(amount) >= min_amount_yi)
     return (
-        is_a_share_equity(row["fund_type"], row.get("name"))
+        is_equity_etf(row["fund_type"], row.get("category"), row.get("name"))
         and (row["aum_yi"] or 0) >= min_aum
         and liquid
     )
@@ -200,6 +200,7 @@ def build_features(
                 "code": code,
                 "name": info.get("name"),
                 "fund_type": info.get("fund_type"),
+                "category": info.get("category"),
                 "close": closes[-1],
                 "r5": _ret(closes, 5),
                 "r20": r20,

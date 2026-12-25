@@ -19,13 +19,15 @@ import MergedTable from './MergedTable';
 import { buildMergedRows } from './mergedRows';
 
 const KIND_LABEL: Record<string, string> = {
-  scheduled: '固定调仓',
+  scheduled: '轮动调仓',
+  entry: '建仓/转攻',
   defense_switch: '防御切换',
   immediate: '即时换仓',
 };
 
 const KIND_COLOR: Record<string, string> = {
   scheduled: 'blue',
+  entry: 'cyan',
   defense_switch: 'orange',
   immediate: 'purple',
 };
@@ -68,10 +70,10 @@ function cardTitle(section: TodayRebalanceSection): string {
     return '今日模拟换仓 · 实时计算';
   }
   if (mode === 'planned_today') {
-    if (section.data.reason) return '今日调仓日 · 未执行换仓';
-    if (window.phase === 'execution_window') return '今日调仓日 · 换仓提示窗口';
-    if (window.phase === 'closed_waiting') return '今日调仓日 · 待盘后确认';
-    return '今日调仓日 · 等待实时快照';
+    if (section.data.reason) return '今日轮动日 · 未执行换仓';
+    if (window.phase === 'execution_window') return '今日轮动日 · 换仓提示窗口';
+    if (window.phase === 'closed_waiting') return '今日轮动日 · 待盘后确认';
+    return '今日轮动日 · 等待实时快照';
   }
   if (mode === 'latest_official') {
     return `最近一次换仓 · ${section.data.date ?? '—'}`;
@@ -127,7 +129,7 @@ function statusAlert(section: TodayRebalanceSection) {
         type="info"
         showIcon
         style={{ marginBottom: 10 }}
-        message="今日为换仓日"
+        message="今日为轮动换仓日"
         description={`当前为实时模拟换仓；${start} 后进入换仓提示窗口，盘中结果不落库，收盘后以正式结算为准。`}
       />
     );
@@ -139,7 +141,7 @@ function statusAlert(section: TodayRebalanceSection) {
           type="warning"
           showIcon
           style={{ marginBottom: 10 }}
-          message="今日为调仓日，本次未换仓"
+          message="今日为轮动日，本次未换仓"
           description={data.reason_text ?? data.reason}
         />
       );
@@ -151,7 +153,7 @@ function statusAlert(section: TodayRebalanceSection) {
           showIcon
           style={{ marginBottom: 10 }}
           message={`换仓提示窗口 ${start}–${end}`}
-          description="今日为固定调仓日，但尚未生成盘中换仓估算，请稍后刷新等待定时快照。"
+          description="今日为轮动日，但尚未生成盘中换仓估算，请稍后刷新等待定时快照。"
         />
       );
     }
@@ -162,7 +164,7 @@ function statusAlert(section: TodayRebalanceSection) {
           showIcon
           style={{ marginBottom: 10 }}
           message="已收盘，等待盘后确认"
-          description="今日为调仓日，盘后结算完成后将展示正式换仓结果。"
+          description="今日为轮动日，盘后结算完成后将展示正式换仓结果。"
         />
       );
     }
@@ -172,7 +174,7 @@ function statusAlert(section: TodayRebalanceSection) {
           type="info"
           showIcon
           style={{ marginBottom: 10 }}
-          message="今日为调仓日，本次未换仓"
+          message="今日为轮动日，本次未换仓"
           description="请查看当日正式记录的数据提示。"
         />
       );
@@ -182,7 +184,7 @@ function statusAlert(section: TodayRebalanceSection) {
         type="info"
         showIcon
         style={{ marginBottom: 10 }}
-        message="今日为固定调仓日"
+        message="今日为轮动日"
         description={`盘中实时快照尚未生成；${start} 后进入换仓提示窗口。`}
       />
     );

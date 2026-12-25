@@ -2,7 +2,7 @@
 
 `build_today_preview` 是 preview 子包的主方法：
 1. `facts.build_preview_input`：按 `request.strategy` 读取上一断点并组装 `DayFacts`；
-2. `step_day`（全天候）或 `step_peer_day`（纯进攻/纯防守，强制宏观）；
+2. `step_day`（全天候）或 `step_peer_day`（伴生策略：纯进攻/纯防守/牛攻熊空）；
 3. `payload.build_preview_payload`：把 `DayResult` 加工成 `PreviewResult`。
 """
 
@@ -29,8 +29,8 @@ def build_today_preview(
 ) -> PreviewResult:
     """主方法：按策略组装输入 → step → 输出强类型预估结果；只读不写官方表。
 
-    ``request.strategy`` 默认 allweather；设为 pure_attack/pure_defense 时读取
-    ``strategy_*`` 断点并复用 ``step_peer_day``（强制宏观、展示实际宏观）。
+    ``request.strategy`` 默认 allweather；设为 pure_attack/pure_defense/attack_cash 时读取
+    ``strategy_*`` 断点并复用 ``step_peer_day``（强制/实际宏观、展示实际宏观）。
     断点缺失/不连续时返回 blocked_* 结果，不抛异常。
     """
     prepared = build_preview_input(conn, request)

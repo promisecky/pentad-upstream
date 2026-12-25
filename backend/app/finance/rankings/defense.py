@@ -20,7 +20,7 @@ from app.core.config import RAW_PRICE_FALLBACK
 from app.core.contracts import BREADTH_THRESHOLD, CORR_CAP, EQUITY_WEIGHT, TREASURY_CODE
 from app.finance.data import store as analytics_repo
 from app.finance.rankings.targets import weights_from_selection as _weights
-from app.finance.universe import DEFENSIVE_EXCLUDE, EQUITY_FUND_TYPE
+from app.finance.universe import is_equity_etf, load_etf_meta
 
 # 防御期配置：40% 动态权益 + 60% 国债。
 # 依据：Phase C 同一动态 top3 下，40/60 的全区间/训练期 MDD 最好（约 -19.2% / -17.4%），
@@ -152,9 +152,13 @@ def build_at(
     else:
         latest_ts = pd.Timestamp(min(target, str(max_date)[:10])) if max_date else pd.Timestamp(target)
     latest = latest_ts.strftime("%Y-%m-%d")
-    meta = pd.read_sql("SELECT code, name, fund_type FROM etfs", conn)
-    equity = meta[meta.fund_type == EQUITY_FUND_TYPE].copy()
-    equity = equity[~equity.name.fillna("").str.contains(DEFENSIVE_EXCLUDE)]
+    meta = pd.DataFrame(load_etf_meta(conn))
+    equity = meta[
+        [
+            is_equity_etf(row.fund_type, row.category, row.name)
+            for row in meta.itertuples(index=False)
+        ]
+    ].copy()
     all_codes = set(equity.code)
 
     start = (latest_ts - pd.Timedelta(days=260)).strftime("%Y-%m-%d")

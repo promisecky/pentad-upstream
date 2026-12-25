@@ -18,6 +18,7 @@ const STRATEGY_LABEL: Record<RecordsStrategy, string> = {
   allweather: '全天候策略',
   pure_attack: '纯进攻策略',
   pure_defense: '纯防守策略',
+  attack_cash: '牛攻熊空策略',
 };
 
 function stateTag(state: string | null | undefined) {

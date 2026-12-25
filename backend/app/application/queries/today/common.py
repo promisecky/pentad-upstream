@@ -6,7 +6,9 @@ from datetime import datetime
 from typing import Any
 
 from app.finance.allweather.engine.calendar import (
+    is_entry_node,
     is_rebalance_node,
+    next_entry_node,
     next_rebalance_node,
     trading_days_between,
 )
@@ -22,22 +24,34 @@ def _today(moment: datetime) -> str:
 
 
 def rebalance_calendar(today: str) -> dict[str, Any]:
-    """今日是否为固定调仓节点 + 下一个节点；非交易日只给日期，不给剩余交易日。"""
+    """今日是否为轮动/允许建仓节点 + 下一个节点；非交易日只给日期，不给剩余交易日。"""
     calendar = get_calendar_api()
     dates = tuple(calendar.all_dates())
     is_trading = calendar.is_trading_day(today)
     is_rebalance_day = bool(
         is_trading and today in dates and is_rebalance_node(dates, today)
     )
+    is_entry_day = bool(
+        is_trading and today in dates and is_entry_node(dates, today)
+    )
     base = today if is_trading else calendar.last_trading_day(today)
     next_date = next_rebalance_node(dates, base) if base else None
+    next_entry_date = next_entry_node(dates, base) if base else None
     remaining = (
         trading_days_between(dates, base, next_date)
         if base and next_date and base == today
+        else None
+    )
+    entry_remaining = (
+        trading_days_between(dates, base, next_entry_date)
+        if base and next_entry_date and base == today
         else None
     )
     return {
         "is_rebalance_day": is_rebalance_day,
         "next_rebalance_date": next_date,
         "trading_days_to_rebalance": remaining,
+        "is_entry_day": is_entry_day,
+        "next_entry_date": next_entry_date,
+        "trading_days_to_entry": entry_remaining,
     }

@@ -285,6 +285,7 @@ export default function RankingsSection({
     [segment, defenseSnapshot],
   );
   const isRebalanceDay = Boolean(calendar?.is_rebalance_day);
+  const isEntryDay = Boolean(calendar?.is_entry_day);
   const nextRebalanceDate = calendar?.next_rebalance_date ?? null;
 
   const heldWeights = useMemo(() => {
@@ -359,10 +360,10 @@ export default function RankingsSection({
 
   const selectedTargetTitle = (target: string): string => {
     if (isRebalanceDay) {
-      return `按今日排名的${target}；今日为调仓日，收盘结算后按名单换仓。`;
+      return `按今日排名的${target}；今日为轮动日，收盘结算后按名单换仓。`;
     }
-    const next = nextRebalanceDate ? `下次调仓 ${nextRebalanceDate}；` : '';
-    return `按今日排名的${target}；${next}今日非调仓日，仅作提前观察，不会按名单换仓（触发防御切换等规则时以策略卡结论为准）。`;
+    const next = nextRebalanceDate ? `下次轮动 ${nextRebalanceDate}；` : '';
+    return `按今日排名的${target}；${next}今日非轮动日，仅作提前观察，不会按名单换仓（触发防御切换/偶数建仓等规则时以策略卡结论为准）。`;
   };
 
   const renderAttackStatus = (row: AttackFactRow): ReactNode => {
@@ -489,11 +490,12 @@ export default function RankingsSection({
           : ''
       }`
     : '';
+  const entryHint = isEntryDay ? '今日为允许建仓/转攻的偶数日；' : '';
   const rebalanceNotice = isRebalanceDay
-    ? '今日为调仓日（每 5 个交易日一轮回）：「入选」即本次调仓的目标名单，收盘结算后生效；「持仓」为当前正式持仓。'
-    : `今日非调仓日（每 5 个交易日一轮回），固定网格今天不换仓${
+    ? `${entryHint}今日为轮动日（每 6 个交易日轮动，序号余 4）：「入选」即本次轮动的目标名单，收盘结算后生效；「持仓」为当前正式持仓。`
+    : `今日非轮动日（每 6 个交易日轮动），轮动网格今天不换仓${
         nextHint ? `；${nextHint}` : ''
-      }。「入选」是按今日排名的预备名单，仅作观察，不是今天要交易；牛转熊等防御切换例外以策略卡结论为准。`;
+      }。${entryHint}「入选」是按今日排名的预备名单，仅作观察，不是今天要交易；牛转熊等防御切换例外以策略卡结论为准。`;
 
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>

@@ -90,6 +90,8 @@ export default function StrategyDecisionCard({
       : official?.last_rebalance_date;
   const next = calendar?.next_rebalance_date;
   const remaining = calendar?.trading_days_to_rebalance;
+  const nextEntry = calendar?.next_entry_date;
+  const entryRemaining = calendar?.trading_days_to_entry;
   // 持仓与盈亏明细统一由下方「当前持仓 / 换仓情况」两卡展示，主卡只保留结论与摘要。
   const warnings = [
     ...(payload.warnings ?? []),
@@ -100,16 +102,19 @@ export default function StrategyDecisionCard({
   ];
   const period = segmentLine(segment, isRebalance);
   const todayIsRebalance = Boolean(calendar?.is_rebalance_day);
+  const todayIsEntry = Boolean(calendar?.is_entry_day);
   const isLiveToday =
     status?.mode === 'intraday' ||
     status?.mode === 'pending_settlement' ||
     status?.mode === 'settled';
   const hasTradesToday = isLiveToday && (payload.trades?.length ?? 0) > 0;
   const rhythmNote = todayIsRebalance
-    ? '今日为调仓日，结算后按目标换仓'
+    ? '今日为轮动日，结算后按目标换仓'
     : hasTradesToday
-      ? '今日非固定调仓日，但触发策略切换，按下方结论执行'
-      : '今日非调仓日，持仓不变';
+      ? '今日非轮动日，但触发策略切换，按下方结论执行'
+      : todayIsEntry
+        ? '今日为允许建仓/转攻日（偶数日），当前无需交易'
+        : '今日非轮动日，持仓不变';
 
   return (
     <Card
@@ -165,8 +170,14 @@ export default function StrategyDecisionCard({
             {remaining != null ? `（还剩 ${remaining} 个交易日）` : ''}
           </span>
         ) : (
-          <span>调仓网格：每 5 个交易日</span>
+          <span>调仓网格：每 6 个交易日轮动</span>
         )}
+        {nextEntry ? (
+          <span>
+            下次允许建仓/转攻 {nextEntry}
+            {entryRemaining != null ? `（还剩 ${entryRemaining} 个交易日）` : ''}
+          </span>
+        ) : null}
         {preview?.previous_state_date && (
           <span>开盘前基准 {preview.previous_state_date} 收盘</span>
         )}
@@ -189,7 +200,7 @@ export default function StrategyDecisionCard({
           调仓节奏
         </Tag>
         <Typography.Text strong style={{ fontSize: 12 }}>
-          每 5 个交易日一轮回，不是每天调仓
+          每 6 个交易日轮动（序号余 4），偶数日允许建仓/转攻
         </Typography.Text>
         <Typography.Text
           type={todayIsRebalance ? undefined : 'secondary'}

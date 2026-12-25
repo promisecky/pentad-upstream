@@ -252,15 +252,15 @@ def test_official_today_wins_after_settlement(monkeypatch) -> None:
 
 def test_planned_today_without_preview_uses_calendar_window(monkeypatch) -> None:
     conn = _setup(monkeypatch)
-    early = today_rebalance.rebalance(now=datetime(2015, 1, 12, 10, 0))
+    early = today_rebalance.rebalance(now=datetime(2015, 1, 9, 10, 0))
     assert early["source"] == "calendar"
     assert early["data"]["mode"] == "planned_today"
-    assert early["data"]["date"] == "2015-01-12"
+    assert early["data"]["date"] == "2015-01-09"
     assert early["data"]["is_due"] is True
     assert early["data"]["is_rebalance"] is False
     assert early["data"]["window"]["phase"] == "pre_window"
     assert early["data"]["trade_count"] == 0
-    late = today_rebalance.rebalance(now=datetime(2015, 1, 12, 14, 30))
+    late = today_rebalance.rebalance(now=datetime(2015, 1, 9, 14, 30))
     assert late["data"]["window"]["phase"] == "execution_window"
     assert late["data"]["window"]["start"] == "14:30"
     assert late["data"]["window"]["end"] == "15:00"

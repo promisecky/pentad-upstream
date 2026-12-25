@@ -7,18 +7,19 @@ import type { DangerEpisode } from './recordsDanger';
 const STRATEGY_COLOR = '#fa8c16';
 const PURE_ATTACK_COLOR = '#cf1322';
 const PURE_DEFENSE_COLOR = '#13c2c2';
+const ATTACK_CASH_COLOR = '#1677ff';
 const BENCHMARK_COLOR = '#722ed1';
 const MA_COLOR = '#ad6800';
 const BREADTH_COLOR = '#13c2c2';
 const UP_RATIO_COLOR = '#1677ff';
 const DD_COLOR = '#faad14';
 
-export type NavSeriesKey = 'allweather' | 'pure_attack' | 'pure_defense' | 'hs300';
+export type NavSeriesKey = 'allweather' | 'pure_attack' | 'pure_defense' | 'attack_cash' | 'hs300';
 export type NavSeriesVisibility = Record<NavSeriesKey, boolean>;
 
 /** 伴生策略按日期的盘前持仓/PnL；按需加载，缺失时 tooltip 不展示该策略持仓。 */
 export type RecordsStrategyPnlMaps = Partial<
-  Record<'pure_attack' | 'pure_defense', Record<string, RecordsPnlRow[]>>
+  Record<'pure_attack' | 'pure_defense' | 'attack_cash', Record<string, RecordsPnlRow[]>>
 >;
 
 export const NAV_SERIES_OPTIONS: Array<{
@@ -29,6 +30,7 @@ export const NAV_SERIES_OPTIONS: Array<{
   { key: 'allweather', label: '全天候', color: STRATEGY_COLOR },
   { key: 'pure_attack', label: '纯进攻', color: PURE_ATTACK_COLOR },
   { key: 'pure_defense', label: '纯防守', color: PURE_DEFENSE_COLOR },
+  { key: 'attack_cash', label: '牛攻熊空', color: ATTACK_CASH_COLOR },
   { key: 'hs300', label: '沪深300', color: BENCHMARK_COLOR },
 ];
 
@@ -36,6 +38,7 @@ export const DEFAULT_NAV_SERIES_VISIBILITY: NavSeriesVisibility = {
   allweather: true,
   pure_attack: false,
   pure_defense: false,
+  attack_cash: false,
   hs300: false,
 };
 
@@ -392,6 +395,17 @@ function tooltipHtml(
     previous.pure_defense_nav > 0
       ? row.pure_defense_nav / previous.pure_defense_nav - 1
       : null;
+  const firstAttackCash = rows.find((item) => item.attack_cash_nav != null)?.attack_cash_nav ?? null;
+  const attackCashCumulative =
+    row.attack_cash_nav != null && firstAttackCash != null && firstAttackCash > 0
+      ? row.attack_cash_nav / firstAttackCash - 1
+      : null;
+  const attackCashDaily =
+    row.attack_cash_nav != null &&
+    previous?.attack_cash_nav != null &&
+    previous.attack_cash_nav > 0
+      ? row.attack_cash_nav / previous.attack_cash_nav - 1
+      : null;
   const firstHs300Close = rows.find((item) => item.hs300_close != null)?.hs300_close ?? null;
   const hs300Cumulative =
     row.hs300_nav != null
@@ -440,6 +454,15 @@ function tooltipHtml(
       daily: pureDefenseDaily,
     });
   }
+  if (visible.attack_cash) {
+    selectedSeries.push({
+      key: 'attack_cash',
+      label: '牛攻熊空',
+      color: ATTACK_CASH_COLOR,
+      cumulative: attackCashCumulative,
+      daily: attackCashDaily,
+    });
+  }
   if (visible.hs300) {
     selectedSeries.push({
       key: 'hs300',
@@ -483,9 +506,9 @@ function tooltipHtml(
     ? `<div class="records-tooltip__metrics">${detailMetrics.join('')}</div>`
     : '';
 
-  // 持仓区跟随已勾选曲线：全天候（当日防御或进攻）与纯进攻/纯防守各自的盘前持仓并列展示。
+  // 持仓区跟随已勾选曲线：全天候（当日防御或进攻）与各伴生策略的盘前持仓并列展示。
   const holdingSections: Array<{
-    key: 'allweather' | 'pure_attack' | 'pure_defense';
+    key: 'allweather' | 'pure_attack' | 'pure_defense' | 'attack_cash';
     label: string;
     color: string;
     daily: number | null;
@@ -516,6 +539,15 @@ function tooltipHtml(
       color: PURE_DEFENSE_COLOR,
       daily: pureDefenseDaily,
       pnl: strategyPnl.pure_defense[row.date],
+    });
+  }
+  if (visible.attack_cash && strategyPnl?.attack_cash?.[row.date] !== undefined) {
+    holdingSections.push({
+      key: 'attack_cash',
+      label: '牛攻熊空',
+      color: ATTACK_CASH_COLOR,
+      daily: attackCashDaily,
+      pnl: strategyPnl.attack_cash[row.date],
     });
   }
   const holdingsHtml = holdingSections
@@ -550,6 +582,13 @@ function tooltipHtml(
       label: '纯防守回撤',
       value: drawdownAt(rows, index, (item) => item.pure_defense_nav),
       color: PURE_DEFENSE_COLOR,
+    });
+  }
+  if (visible.attack_cash) {
+    drawdownItems.push({
+      label: '牛攻熊空回撤',
+      value: drawdownAt(rows, index, (item) => item.attack_cash_nav),
+      color: ATTACK_CASH_COLOR,
     });
   }
   if (visible.hs300) {
@@ -630,6 +669,7 @@ export function buildRecordsChartOption(
   const firstNav = data.start_nav ?? rows[0].nav;
   const firstPureAttackNav = rows.find((row) => row.pure_attack_nav != null)?.pure_attack_nav ?? null;
   const firstPureDefenseNav = rows.find((row) => row.pure_defense_nav != null)?.pure_defense_nav ?? null;
+  const firstAttackCashNav = rows.find((row) => row.attack_cash_nav != null)?.attack_cash_nav ?? null;
   const thresholdPct = (rows.find((row) => row.breadth_threshold != null)?.breadth_threshold ?? 0.3) * 100;
 
   const navPct = rows.map((row) => (firstNav ? Number(((row.nav / firstNav - 1) * 100).toFixed(2)) : null));
@@ -641,6 +681,11 @@ export function buildRecordsChartOption(
   const pureDefensePct = rows.map((row) =>
     row.pure_defense_nav != null && firstPureDefenseNav
       ? Number(((row.pure_defense_nav / firstPureDefenseNav - 1) * 100).toFixed(2))
+      : null,
+  );
+  const attackCashPct = rows.map((row) =>
+    row.attack_cash_nav != null && firstAttackCashNav
+      ? Number(((row.attack_cash_nav / firstAttackCashNav - 1) * 100).toFixed(2))
       : null,
   );
   const hs300Pct = rows.map((row) =>
@@ -674,6 +719,7 @@ export function buildRecordsChartOption(
   };
   const pureAttackDrawdown = pureDrawdown((row) => row.pure_attack_nav);
   const pureDefenseDrawdown = pureDrawdown((row) => row.pure_defense_nav);
+  const attackCashDrawdown = pureDrawdown((row) => row.attack_cash_nav);
 
   const areaByRegime: Record<RecordsRegime, AreaRange[]> = {
     danger: [],
@@ -999,6 +1045,22 @@ export function buildRecordsChartOption(
             },
           ]
         : []),
+      ...(visibleNavSeries.attack_cash
+        ? [
+            {
+              name: '牛攻熊空',
+              type: 'line',
+              xAxisIndex: 1,
+              yAxisIndex: 2,
+              showSymbol: false,
+              connectNulls: false,
+              data: attackCashPct,
+              lineStyle: { width: 2, color: ATTACK_CASH_COLOR },
+              itemStyle: { color: ATTACK_CASH_COLOR },
+              z: 4,
+            },
+          ]
+        : []),
       ...(visibleNavSeries.hs300
         ? [
             {
@@ -1060,6 +1122,22 @@ export function buildRecordsChartOption(
               data: pureDefenseDrawdown,
               lineStyle: { width: 1.2, color: PURE_DEFENSE_COLOR, type: 'dashed' },
               itemStyle: { color: PURE_DEFENSE_COLOR },
+              z: 2,
+            },
+          ]
+        : []),
+      ...(visibleNavSeries.attack_cash
+        ? [
+            {
+              name: '牛攻熊空回撤',
+              type: 'line',
+              xAxisIndex: 2,
+              yAxisIndex: 3,
+              showSymbol: false,
+              connectNulls: false,
+              data: attackCashDrawdown,
+              lineStyle: { width: 1.2, color: ATTACK_CASH_COLOR, type: 'dashed' },
+              itemStyle: { color: ATTACK_CASH_COLOR },
               z: 2,
             },
           ]

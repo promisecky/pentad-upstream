@@ -150,14 +150,20 @@ def _attack_state() -> EngineState:
 
 
 def test_step_day_multiplies_overlay_and_theme_multiplier_on_attack_target() -> None:
-    calendar = ("2015-01-05", "2015-01-06")
+    calendar = (
+        "2015-01-05",
+        "2015-01-06",
+        "2015-01-07",
+        "2015-01-08",
+        "2015-01-09",
+    )
     ranks = tuple(AttackRank(f"C{i}", i) for i in range(1, 6))
-    quotes = {row.code: Quote(row.code, 1.0, "2015-01-05", False) for row in ranks}
+    quotes = {row.code: Quote(row.code, 1.0, "2015-01-09", False) for row in ranks}
     facts = DayFacts(
-        date="2015-01-05",
+        date="2015-01-09",
         calendar=calendar,
-        macro=MacroDay(date="2015-01-05", risk_condition=False),
-        attack=AttackDay("2015-01-05", "ok", ranks, "2015-01-05"),
+        macro=MacroDay(date="2015-01-09", risk_condition=False),
+        attack=AttackDay("2015-01-09", "ok", ranks, "2015-01-09"),
         defense=None,
         quotes=quotes,
         names={},

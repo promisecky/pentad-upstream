@@ -12,10 +12,11 @@ from app.finance.allweather.engine.models import DayResult, EngineState, Holding
 # 历史全天候结果被重写时递增，供记录页等只读缓存判断是否需要整体失效。
 HISTORY_REVISION_KEY = "allweather_history_revision"
 
-# 与全天候并行的纯进攻 / 纯防守策略；共用 strategy_* 四张表，以 strategy 列区分。
+# 与全天候并行的伴生策略：纯进攻 / 纯防守 / 牛攻熊空；共用 strategy_* 四张表，以 strategy 列区分。
 PURE_ATTACK = "pure_attack"
 PURE_DEFENSE = "pure_defense"
-PEER_STRATEGIES: tuple[str, ...] = (PURE_ATTACK, PURE_DEFENSE)
+ATTACK_CASH = "attack_cash"
+PEER_STRATEGIES: tuple[str, ...] = (PURE_ATTACK, PURE_DEFENSE, ATTACK_CASH)
 
 _STATE_HISTORY_COLUMNS: tuple[str, ...] = (
     "date",
@@ -566,7 +567,7 @@ def _peer_historical_change(
     end: str,
     state_rows: list[dict[str, Any]],
 ) -> bool:
-    """纯进攻/纯防守历史行是否被改写；与全天候共用历史版本号。"""
+    """伴生策略历史行是否被改写；与全天候共用历史版本号。"""
     latest_row = conn.execute(
         "SELECT MAX(date) FROM strategy_state_daily WHERE strategy=?", (strategy,)
     ).fetchone()
@@ -607,7 +608,7 @@ def save_strategy_results(
     results: list[DayResult] | tuple[DayResult, ...],
     rule_version: str,
 ) -> None:
-    """批量写入纯进攻/纯防守策略的日度状态、持仓、PnL 与交易。
+    """批量写入伴生策略（纯进攻 / 纯防守 / 牛攻熊空）的日度状态、持仓、PnL 与交易。
 
     strategy 必须是 ``PEER_STRATEGIES`` 之一；与全天候表物理隔离，共用同一
     history_revision 以触发记录页缓存失效。单事务替换区间内该策略的旧行。
@@ -682,7 +683,7 @@ def save_strategy_results(
 
 
 def latest_strategy_date(conn: sqlite3.Connection, strategy: str) -> str | None:
-    """纯进攻/纯防守最后一条日度状态日期。"""
+    """伴生策略最后一条日度状态日期。"""
     row = conn.execute(
         "SELECT MAX(date) FROM strategy_state_daily WHERE strategy=?", (strategy,)
     ).fetchone()
@@ -692,7 +693,7 @@ def latest_strategy_date(conn: sqlite3.Connection, strategy: str) -> str | None:
 def load_strategy_checkpoint(
     conn: sqlite3.Connection, strategy: str, before_date: str
 ) -> EngineState | None:
-    """读取纯进攻/纯防守在 before_date 之前最后一个日度断点。"""
+    """读取伴生策略在 before_date 之前最后一个日度断点。"""
     if strategy not in PEER_STRATEGIES:
         raise ValueError(f"unknown peer strategy: {strategy}")
     row = conn.execute(
@@ -738,7 +739,7 @@ def load_strategy_checkpoint(
 def delete_strategy_range(
     conn: sqlite3.Connection, strategy: str, start: str, end: str
 ) -> None:
-    """删除某纯策略区间日度行；改写已有历史时递增共享历史版本。"""
+    """删除某伴生策略区间日度行；改写已有历史时递增共享历史版本。"""
     if strategy not in PEER_STRATEGIES:
         raise ValueError(f"unknown peer strategy: {strategy}")
     latest_row = conn.execute(

@@ -41,6 +41,8 @@ function seriesValues(rows: RecordsOverviewRow[], key: NavSeriesKey): Array<numb
       return rows.map((row) => (isValidValue(row.pure_attack_nav) ? row.pure_attack_nav : null));
     case 'pure_defense':
       return rows.map((row) => (isValidValue(row.pure_defense_nav) ? row.pure_defense_nav : null));
+    case 'attack_cash':
+      return rows.map((row) => (isValidValue(row.attack_cash_nav) ? row.attack_cash_nav : null));
     case 'hs300':
       return rows.map((row) => (isValidValue(row.hs300_close) ? row.hs300_close : null));
   }

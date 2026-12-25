@@ -17,7 +17,7 @@
 | `attack ranking` | 进攻排名 `ranks` / `status` | 进攻目标来源 |
 | `defense ranking` | 防御候选 `selected` / `vol` / `status` | 防御目标来源 |
 | `quotes` | 每只 ETF 的收盘价、价格日期、是否 stale | 盯市与调仓价格 |
-| `calendar` | 交易日序列 | 判断当天是否为固定五日节点 |
+| `calendar` | 交易日序列 | 判断当天是否为 S6.4.0 轮动节点/允许建仓日 |
 | `names` | 代码 → 名称 | 展示与交易记录 |
 | `qfq_revision` | 前复权基准版本 | 保证输入口径一致 |
 | `overlay_vol20` | 沪深300 20 日已实现年化波动率 | 由宏观事实回填写入 `fact_macro_daily.hs300_vol20`；全天候读取原始事实后，由策略层按波动率参数计算暴露路径；严格截至当日收盘，旧库字段为空时回退 `index_daily` 重算；供进攻暴露 overlay 使用 |
@@ -70,16 +70,17 @@
 > 危险象限 = 沪深300 在 MA250 下方且 `breadth60 < 30%`。`ret1_up_ratio` 为当日上涨权益 ETF 占比，
 > `up_ratio_ma10` 为其 10 日均值（常态约 50%），落库在 `fact_macro_daily.up_ratio_ma10`，盘中采样落库在 `fact_macro_intraday.up_ratio_ma10`。
 > 进攻转入防御使用 35% 阈值，避免在恐慌底部新开防御；已在防御中使用 30% 滞回阈值，
-> 只有更深恐慌（≤30%）或危险解除才允许在固定节点退出防御，避免 35% 边界附近反复切换。
+> 只有更深恐慌（≤30%）或危险解除才允许在偶数允许转攻日退出防御，避免 35% 边界附近反复切换。
 
-### 调仓日
+### 调仓日（S6.4.0）
 
-- 调仓网格：从 `CORE_ANCHOR` 起每 `REBALANCE_EVERY = 5` 个交易日一个**固定节点**
-- `is_due`：当天是否固定节点；只有节点日才执行定期换仓
-- 防御触发/恢复等临时切换不会移动后续节点；下一次定期换仓仍回到原网格
-- 初始建仓也只在固定节点执行；非节点现金等待，不提前建仓
+- 轮动网格：从 `CORE_ANCHOR` 起，`REBALANCE_EVERY = 6`、`REBALANCE_OFFSET = 4`；即交易日序号减锚点后除以 6 余 4 的交易日为轮动节点（首个节点 `2015-01-09`）
+- `is_due`：当天是否为轮动节点；同状态轮动（进攻轮动、防御再平衡）只在轮动节点执行
+- 建仓/转攻网格：`ENTRY_EVERY = 2`、`ENTRY_OFFSET = 0`；交易日序号减锚点为偶数的日子（`2015-01-05`、`2015-01-07`、`2015-01-09`…）为允许建仓/转攻日
+- `allow_entry`：当天是否为偶数允许建仓/转攻日；初始建仓与防御转攻只在允许日执行
+- 牛转熊仍立即切换；防御触发/恢复等临时切换不会移动后续轮动或建仓节点
 - `days_since_rebalance`：上次实际调仓日之后、今天（含）之前的交易日数，只用于展示与 segment，不参与 due 判断
-- 固定节点与排名构建使用的网格同源；不要再使用“距上次调仓满 5 日”的滚动口径
+- 轮动节点与排名构建使用的网格同源；不要再使用“距上次调仓满 N 日”的滚动口径
 
 ---
 
@@ -103,7 +104,7 @@
    → Decision(target_state, is_rebalance, reason)
 
 5. 按需构建目标（仅调仓日）：
-   - 进攻（仅固定节点）：top5 + top15 缓冲，等权 × `effective_attack_exposure`，剩余为现金
+   - 进攻（轮动节点、偶数建仓/转攻日或 `split_clean`）：top5 + top15 缓冲，等权 × `effective_attack_exposure`，剩余为现金
    - 防御：selected top3 + 国债，40/60 逆波动率（不受 overlay 缩放）
    - 数据不足 → blocked_*
 
@@ -162,28 +163,28 @@ engine/
 
 ## 4. 决策表
 
-| 上一状态 | 宏观 | 是否固定节点 | 动作 | 目标状态 | reason |
+| 上一状态 | 宏观 | 轮动节点 `is_due` / 允许日 `allow_entry` | 动作 | 目标状态 | reason |
 |---|---|---|---|---|---|
 | 任意 | 缺失 | - | 不调仓，保持原状态 | 原状态 | `blocked_macro_missing` |
-| `cash` | `bull` | 是 | 建仓 | `attack` | `initial_buy` |
-| `cash` | `bear` | 是 | 建仓 | `defense` | `initial_buy` |
-| `cash` | 任意 | 否 | 保持现金 | `cash` | `initial_hold` |
+| `cash` | `bull` | `allow_entry=是` | 建仓 | `attack` | `initial_buy` |
+| `cash` | `bear` | `allow_entry=是` | 建仓 | `defense` | `initial_buy` |
+| `cash` | 任意 | `allow_entry=否` | 保持现金 | `cash` | `initial_hold` |
 | `attack` | `bear` | - | **立即切防御** | `defense` | `defense_enter` |
-| `attack` | `bull` | 是 | 进攻换仓 | `attack` | `attack_rotate` |
-| `attack` | `bull` | 否 | 持有 | `attack` | `attack_hold` |
-| `attack` | `bull` | 否，且拆分 T+1 命中当前持仓 | **立即 clean 换仓** | `attack` | `split_clean` |
-| `defense` | `bear` | 是 | 防御换仓 | `defense` | `defense_rebalance` |
-| `defense` | `bear` | 否 | 持有 | `defense` | `defense_hold` |
-| `defense` | `bull` | 是 | 切回进攻 | `attack` | `defense_exit` |
-| `defense` | `bull` | 否 | **仅提示，不切换** | `defense` | `defense_hold_bull` |
+| `attack` | `bull` | `is_due=是` | 进攻轮动 | `attack` | `attack_rotate` |
+| `attack` | `bull` | `is_due=否` | 持有 | `attack` | `attack_hold` |
+| `attack` | `bull` | `is_due=否`，且拆分 T+1 命中当前持仓 | **立即 clean 换仓** | `attack` | `split_clean` |
+| `defense` | `bear` | `is_due=是` | 防御再平衡 | `defense` | `defense_rebalance` |
+| `defense` | `bear` | `is_due=否` | 持有 | `defense` | `defense_hold` |
+| `defense` | `bull` | `allow_entry=是` | 切回进攻 | `attack` | `defense_exit` |
+| `defense` | `bull` | `allow_entry=否` | **仅提示，不切换** | `defense` | `defense_hold_bull` |
 | 未知 | 任意 | - | 不调仓 | 原状态 | `blocked_unknown_state` |
 
-三条容易混淆的规则：
+容易混淆的规则：
 
-1. **牛 → 熊：立即切防御**，不管今天是不是固定节点。
-2. **熊 → 牛：不立即切回进攻**。如果今天不是固定节点，只提示“宏观已转牛，等待调仓日”；持仓仍是防御。
-3. **宏观不变：只有固定节点才换仓**，其余时间持有；临时切换不会改变后续节点。
-4. **拆分 T+1 命中进攻持仓**：有效拆分事件 T+1 当天若仍为进攻持有（非节点、非熊市），且当前持仓命中行业或小宽基拆分惩罚，当日收盘立即执行 `split_clean`；从持仓与候选排名中同时剔除命中惩罚的代码，再按正常 TOP5/前 15 缓冲带补足，仍按当前 `overlay_exposure × theme_risk_multiplier` 缩放；后续固定 5 日节点不变。
+1. **牛 → 熊：立即切防御**，不管今天是不是轮动/建仓节点。
+2. **熊 → 牛：不立即切回进攻**，等待下一个偶数允许转攻日（`allow_entry`）；非允许日只提示“宏观转牛，等待允许转攻日退出防御”。
+3. **同状态轮动/防御再平衡：只看 6 日轮动节点**（序号余 4）；临时切换不会改变后续节点。
+4. **拆分 T+1 命中进攻持仓**：有效拆分事件 T+1 当天若仍为进攻持有（非轮动节点、非熊市），且当前持仓命中行业或小宽基拆分惩罚，当日收盘立即执行 `split_clean`；从持仓与候选排名中同时剔除命中惩罚的代码，再按正常 TOP5/前 15 缓冲带补足，仍按当前 `overlay_exposure × theme_risk_multiplier` 缩放；后续轮动节点不变。
 
 ---
 
@@ -391,17 +392,18 @@ next_path_exposure[D] = round(prev_path_exposure
 
 ---
 
-### 伴生策略：纯进攻 / 纯防守（allweather-v8 同步维护）
+### 伴生策略：纯进攻 / 纯防守 / 牛攻熊空（allweather-v9 同步维护）
 
-为了在记录页对比“全天候 vs 纯进攻 vs 纯防守”，两个伴生策略复用同一个 `step_day` 纯引擎，不改任何选基/仓位规则：
+为了在记录页对比“全天候 vs 纯进攻 vs 纯防守 vs 牛攻熊空”，三个伴生策略复用同一个 `step_day` 纯引擎，不改任何选基/仓位规则：
 
-- **`pure_attack`**：每日把宏观替换为强制牛市（`risk_condition=False, up_ratio_ma10=None`）后再调用 `step_day`；初始现金在固定节点建仓后保持 `attack`，保留波动率 overlay、主题乘数、`split_clean` 与 v8 拆分共识双保护；
-- **`pure_defense`**：每日把宏观替换为强制熊市（`risk_condition=True, up_ratio_ma10=None`）后再调用 `step_day`；初始现金在固定节点建仓后保持 `defense`，沿用 `defense-v6` 的 top3 + 40/60 逆波动与国债目标；
-- 展示用 `macro` / `regime` 会替换回当日**实际宏观**，避免把强制方向误显示为真实宏观；`overlay_exposure` / `theme_risk_multiplier` 等字段照常记录（防御目标不使用它们）；
-- 持久化在独立四张表 `strategy_state_daily` / `strategy_position_daily` / `strategy_pnl_daily` / `strategy_trade_ledger`，主键带 `strategy` 列（`pure_attack` / `pure_defense`）；`rule_version` 记录 `allweather-v8`，共享 `allweather_history_revision`；
-- **写入链路**：`run_day_if_stale` 在全天候单日写入后调用 `runtime.peers.run_peer_day_if_stale` 追加两策略；`run_allweather_numpy` 在全量区间写入后调用 `numpy_tasks.peers.run_peer_range_numpy` 同步重建两策略（`reset` 时先清区间）；两者缺失历史断点时拒绝中途起跑，提示先全量重建；
-- **记录页**：`/api/records/overview` 在每个全天候行附 `pure_attack_nav` / `pure_defense_nav`；`/api/records/strategies/{pure_attack|pure_defense}` 返回完整区间行与 `pnl` 供换仓区间 Tab；`/api/allweather/days/{date}?strategy=...` 返回对应日度持仓/归因/成交；
-- **今日页**：`/api/today` 新增 `pure_attack`（`strategy` / `official` / `rebalance`），`/api/today/context` 新增 `pure_attack.segment`；盘中预估由 `CaptureIntradaySnapshot` 用同批行情/排名通过 `step_peer_day` 生成并写入 `pure_attack_preview` 快照（强制牛市决策、展示实际宏观），页面标注「强制牛市」与实际宏观状态，仅供进攻端对照；`pure_defense` 暂未进入盘中 snapshot/preview。
+- **`pure_attack`**：每日把宏观替换为强制牛市（`risk_condition=False, up_ratio_ma10=None`）后再调用 `step_day`；初始现金在偶数允许建仓日建仓后保持 `attack`，按 S6.4.0 轮动，保留波动率 overlay、主题乘数、`split_clean` 与 v8 拆分共识双保护；
+- **`pure_defense`**：每日把宏观替换为强制熊市（`risk_condition=True, up_ratio_ma10=None`）后再调用 `step_day`；初始现金建仓后保持 `defense`，沿用 `defense-v6` 的 top3 + 40/60 逆波动与国债目标，按 S6.4.0 轮动节点再平衡；
+- **`attack_cash`（牛攻熊空）**：使用实际宏观的裸危险象限 `risk_condition` 判牛熊（决策时把 `up_ratio_ma10` 置空，不使用全天候 35%/30% 恐慌出清滞回），调用 `step_day(..., bear_target=CASH)`：牛市按全天候进攻规则参与（6 日轮动 + 偶数允许建仓/转攻 + overlay / 主题乘数 / `split_clean` / 拆分共识整体腿），宏观转熊当日收盘立即清仓为现金（`cash_enter`），熊市空仓等待（`bear_cash_hold`，即使偶数日也不建仓），转牛后在偶数允许建仓日重新进入进攻（`initial_buy`）；全程不进入防御；`regime` 按其自身裸危险象限口径记录并展示；
+- 展示用 `macro` 字段会替换回当日**实际宏观**（`pure_attack` / `pure_defense` 的 `regime` 也替换回当日实际执行口径），避免把强制方向误显示为真实宏观；`overlay_exposure` / `theme_risk_multiplier` 等字段照常记录（防御/现金目标不使用它们）；
+- 持久化在独立四张表 `strategy_state_daily` / `strategy_position_daily` / `strategy_pnl_daily` / `strategy_trade_ledger`，主键带 `strategy` 列（`pure_attack` / `pure_defense` / `attack_cash`）；`rule_version` 记录 `allweather-v9`，共享 `allweather_history_revision`；
+- **写入链路**：`run_day_if_stale` 在全天候单日写入后调用 `runtime.peers.run_peer_day_if_stale` 追加三个策略；`run_allweather_numpy` 在全量区间写入后调用 `numpy_tasks.peers.run_peer_range_numpy` 同步重建三个策略（`reset` 时先清区间）；缺失历史断点时拒绝中途起跑，提示先全量重建；
+- **记录页**：`/api/records/overview` 在每个全天候行附 `pure_attack_nav` / `pure_defense_nav` / `attack_cash_nav`；`/api/records/strategies/{pure_attack|pure_defense|attack_cash}` 返回完整区间行与 `pnl` 供换仓区间 Tab；`/api/allweather/days/{date}?strategy=...` 返回对应日度持仓/归因/成交；
+- **今日页**：`/api/today` 新增 `pure_attack`（`strategy` / `official` / `rebalance`），`/api/today/context` 新增 `pure_attack.segment`；盘中预估由 `CaptureIntradaySnapshot` 用同批行情/排名通过 `step_peer_day` 生成并写入 `pure_attack_preview` 快照（强制牛市决策、展示实际宏观），页面标注「强制牛市」与实际宏观状态，仅供进攻端对照；`pure_defense` / `attack_cash` 暂未进入盘中 snapshot/preview。
 
 ## 6. 收益与执行
 
@@ -508,7 +510,7 @@ nav = nav_start × (1 + day_return)
 | 周期 | 定义 | 用途 |
 |---|---|---|
 | 自然周 | 周一到周五（实际取周内交易日） | 周度收益、周报 |
-| 五日节点 | 从 `CORE_ANCHOR` 起每 5 个交易日一个节点 | 与调仓网格对齐 |
+| 轮动节点 | 从 `CORE_ANCHOR` 起每 6 个交易日轮动（序号余 4） | 与调仓网格对齐 |
 
 **不要假设自然周等于五日节点。**
 

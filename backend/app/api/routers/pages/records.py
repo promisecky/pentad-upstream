@@ -16,7 +16,7 @@ def overview(
     start: Optional[str] = None,  # noqa: UP045
     end: Optional[str] = None,  # noqa: UP045
 ) -> dict[str, Any]:
-    """全天候区间净值、回撤与宏观四象限输入（附带纯进攻/纯防守净值）。"""
+    """全天候区间净值、回撤与宏观四象限输入（附带伴生策略净值）。"""
     try:
         return records_query.overview(start=start, end=end)
     except ValueError as exc:
@@ -29,7 +29,7 @@ def strategy_overview(
     start: Optional[str] = None,  # noqa: UP045
     end: Optional[str] = None,  # noqa: UP045
 ) -> dict[str, Any]:
-    """纯进攻/纯防守区间日度序列与换仓区间数据。"""
+    """伴生策略（纯进攻 / 纯防守 / 牛攻熊空）区间日度序列与换仓区间数据。"""
     try:
         return records_query.strategy_overview(strategy, start=start, end=end)
     except ValueError as exc:

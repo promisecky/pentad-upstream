@@ -16,7 +16,7 @@ from app.core.config import RAW_PRICE_FALLBACK
 from app.core.contracts import BREADTH_THRESHOLD
 from app.finance.data import store as analytics_repo
 from app.finance.rankings import themes
-from app.finance.universe import is_defensive_equity
+from app.finance.universe import is_equity_etf, load_etf_meta
 
 # 主题归一: themes.theme_of 对认不出的名字会退回 ETF 前缀, 用于表格足够细;
 # 热力图只保留可比较的粗分组, 其余并入“其他”。
@@ -106,12 +106,11 @@ def _empty(signal_date: str, macro: dict[str, Any]) -> dict[str, Any]:
 
 
 def equity_codes(conn: sqlite3.Connection) -> set[str]:
-    """宏观广度/防御共用的权益 ETF 池：指数型-股票，剔除港股/海外/商品/债券等。"""
-    meta = pd.read_sql("SELECT code, name, fund_type FROM etfs", conn)
+    """宏观广度/防御共用的权益 ETF 池：以 etf_category 分类为准的统一口径。"""
     return {
-        str(row.code)
-        for row in meta.itertuples(index=False)
-        if is_defensive_equity(row.fund_type, row.name)
+        str(row["code"])
+        for row in load_etf_meta(conn)
+        if is_equity_etf(row.get("fund_type"), row.get("category"), row.get("name"))
     }
 
 

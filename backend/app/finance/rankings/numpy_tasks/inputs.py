@@ -32,7 +32,7 @@ from app.finance.rankings.numpy_tasks.models import (
 from app.finance.rankings.scoring import features
 from app.finance.rankings.scoring.descriptors import slices
 from app.finance.rankings.split_risk_data import load_split_risk_series
-from app.finance.universe import is_a_share_equity, is_defensive_equity
+from app.finance.universe import is_equity_etf, load_etf_meta
 
 
 def _date_key(day: str) -> int:
@@ -44,10 +44,7 @@ def _signal_days(calendar: list[str], start: str, end: str) -> list[str]:
 
 
 def _meta(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
-    return {
-        str(row["code"]): dict(row)
-        for row in conn.execute("SELECT code, name, fund_type FROM etfs ORDER BY code")
-    }
+    return {str(row["code"]): row for row in load_etf_meta(conn)}
 
 
 def _calendar(conn: sqlite3.Connection) -> list[str]:
@@ -277,7 +274,7 @@ def load_attack_inputs(
         sorted(
             code
             for code, info in meta.items()
-            if is_a_share_equity(info.get("fund_type"), info.get("name"))
+            if is_equity_etf(info.get("fund_type"), info.get("category"), info.get("name"))
         )
     )
     if not signal_days:
@@ -359,7 +356,7 @@ def load_defense_inputs(
         sorted(
             code
             for code, info in meta.items()
-            if is_defensive_equity(info.get("fund_type"), info.get("name"))
+            if is_equity_etf(info.get("fund_type"), info.get("category"), info.get("name"))
         )
     )
     code_names = {code: info.get("name") for code, info in meta.items()}

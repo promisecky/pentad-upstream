@@ -138,7 +138,7 @@ export default function AllweatherEngine() {
           它不根据心情切换，而是按一张明确的规则表执行：
         </Paragraph>
         <Space direction="vertical" size={6}>
-          <Text>· 初始阶段保持现金，等到固定调仓节点才建仓；</Text>
+          <Text>· 初始阶段保持现金，等到偶数允许建仓日（S6.4.0）才建仓；</Text>
           <Text>· 进攻中遇到熊市：<Text strong>立即切防御</Text>，不等到节点；</Text>
           <Text>· 防御中遇到牛市：不马上追，<Text strong>等下一个固定节点</Text> 再切回进攻；</Text>
           <Text>· 平时按固定 5 个交易日一轮回推进，临时切换不会打乱后面的节奏。</Text>
@@ -216,7 +216,7 @@ export default function AllweatherEngine() {
           结构性过热时主动收缩进攻敞口。
         </Paragraph>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          例子：2024-10-08 是固定调仓节点，当时波动率信号已经升到高位，系统在当天收盘把下一交易日的进攻暴露路径降到 20% 底仓，剩余 80% 留作现金。
+          例子：2024-10-14 是 S6.4.0 的轮动节点，当时波动率信号已经升到高位，系统在当天收盘把下一交易日的进攻暴露路径降到 20% 底仓，剩余 80% 留作现金。
           9 月底到 10 月 8 日之间信号路径虽然在变化，但非节点日并不逐日交易。它不是预测暴跌，而是在高波动阶段主动少承担一点风险。
         </Paragraph>
       </Section>

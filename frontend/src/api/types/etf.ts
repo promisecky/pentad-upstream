@@ -78,6 +78,9 @@ export interface EtfCategoryConfig {
     allweather_rule_version: string;
     core_anchor: string;
     rebalance_every: number;
+    rebalance_offset: number;
+    entry_every: number;
+    entry_offset: number;
     hold_top: number;
     hold_buffer_rank: number;
     split_active_days: number;

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from app.composition import ensure_schemas
 from app.core.db import get_conn
 from app.finance.marketdata import adjustments as adjust_pure
@@ -60,6 +62,25 @@ def test_quote_bar_builds_today_ohlcv_and_skips_stale_quote() -> None:
         {"price": 4.2, "time": "2098-12-31 15:00:00"},
     )
     assert stale is None
+
+
+def test_quote_close_eligible_for_previous_day_only_before_open() -> None:
+    from app.finance.marketdata.service import _can_use_quote_close
+
+    class _Calendar:
+        def is_trading_day(self, day: str) -> bool:
+            return day in {"2026-12-23", "2026-12-24"}
+
+        def last_trading_day(self, day: str) -> str | None:
+            return "2026-12-23" if day >= "2026-12-23" else None
+
+    calendar = _Calendar()
+    assert _can_use_quote_close("2026-12-23", datetime(2026, 12, 24, 8, 30), calendar) is True
+    assert _can_use_quote_close("2026-12-23", datetime(2026, 12, 24, 9, 15), calendar) is False
+    assert _can_use_quote_close("2026-12-23", datetime(2026, 12, 24, 18, 30), calendar) is False
+    assert _can_use_quote_close("2026-12-22", datetime(2026, 12, 24, 8, 30), calendar) is False
+    assert _can_use_quote_close("2026-12-24", datetime(2026, 12, 24, 16, 14), calendar) is False
+    assert _can_use_quote_close("2026-12-24", datetime(2026, 12, 24, 16, 15), calendar) is True
 
 
 def test_reconcile_only_fetches_kline_when_prev_close_mismatches(monkeypatch) -> None:
@@ -222,3 +243,48 @@ def test_backfill_daily_close_writes_quotes_and_falls_back_missing_history(monke
     assert result["fallback_codes"] == 1
     assert len(result["adjustments"]) == 1
     assert result["adjustments"][0]["code"] == code_xd
+
+
+def test_backfill_daily_close_falls_back_when_quotes_are_for_other_day(monkeypatch) -> None:
+    ensure_schemas()
+    conn = get_conn()
+    code = "990005"
+    with conn:
+        conn.execute("DELETE FROM etf_daily WHERE code=?", (code,))
+        conn.execute(
+            "INSERT OR REPLACE INTO etf_daily "
+            "(date, code, open, close, high, low, volume, raw_close) "
+            "VALUES (?, ?, 4.0, 4.0, 4.0, 4.0, 100.0, 4.0)",
+            (PREV, code),
+        )
+    fallback_calls: list[list[str]] = []
+
+    def fake_backfill(codes=None, on_progress=None, **kwargs):
+        fallback_calls.append(list(codes or []))
+        return {"etfs": len(codes or []), "rows": 1, "blocked": False, "list_dates": 0}
+
+    monkeypatch.setattr(jobs, "backfill_daily", fake_backfill)
+    quotes = {
+        code: {
+            "price": 4.1,
+            "prev_close": 4.0,
+            "open": 4.05,
+            "high": 4.12,
+            "low": 4.01,
+            "volume": 500.0,
+            "time": f"{PREV} 15:00:00",
+        }
+    }
+    try:
+        result = jobs.backfill_daily_close(
+            DAY,
+            codes=[code],
+            quotes=quotes,
+            calendar=[PREV, DAY],
+        )
+    finally:
+        with conn:
+            conn.execute("DELETE FROM etf_daily WHERE code=?", (code,))
+    assert fallback_calls == [[code]]
+    assert result["source"] == "kline_fallback"
+    assert result["rows"] == 1

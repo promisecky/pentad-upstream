@@ -1,4 +1,4 @@
-"""记录页只读读模型：全天候主序列、纯进攻/纯防守伴生序列与宏观四象限输入。"""
+"""记录页只读读模型：全天候主序列、伴生策略序列与宏观四象限输入。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,6 @@ from typing import Any
 from app.core.db import get_conn
 from app.finance.allweather.data.store import (
     PEER_STRATEGIES,
-    PURE_ATTACK,
-    PURE_DEFENSE,
     history_revision,
 )
 from app.finance.allweather.reasons import reason_text
@@ -152,11 +150,12 @@ def _attach_pnl(
 
 
 def _peer_nav_by_date(conn: sqlite3.Connection, start: str, end: str) -> dict[str, dict[str, float]]:
+    placeholders = ", ".join("?" for _ in PEER_STRATEGIES)
     try:
         rows = conn.execute(
-            "SELECT strategy, date, nav FROM strategy_state_daily "
-            "WHERE strategy IN (?, ?) AND date BETWEEN ? AND ?",
-            (PURE_ATTACK, PURE_DEFENSE, start, end),
+            f"SELECT strategy, date, nav FROM strategy_state_daily "
+            f"WHERE strategy IN ({placeholders}) AND date BETWEEN ? AND ?",
+            (*PEER_STRATEGIES, start, end),
         ).fetchall()
     except sqlite3.Error:
         return {}
@@ -169,10 +168,10 @@ def _peer_nav_by_date(conn: sqlite3.Connection, start: str, end: str) -> dict[st
 
 
 def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]:
-    """区间内全天候主序列，并附带同日纯进攻/纯防守净值供记录页三线对比。
+    """区间内全天候主序列，并附带同日各伴生策略净值供记录页多线对比。
 
     只读 allweather_state_daily / allweather_pnl_daily 与 strategy_state_daily；
-    回撤和沪深300相对净值按请求区间起点在 Python 侧计算；无纯策略数据时对应字段
+    回撤和沪深300相对净值按请求区间起点在 Python 侧计算；无伴生策略数据时对应字段
     为 None（兼容旧库/旧测试）。不写任何表。
     """
     start_day = _date(start)
@@ -190,8 +189,8 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
         peer_nav = _peer_nav_by_date(conn, items[0]["date"], items[-1]["date"])
         for item in items:
             values = peer_nav.get(item["date"], {})
-            item["pure_attack_nav"] = values.get(PURE_ATTACK)
-            item["pure_defense_nav"] = values.get(PURE_DEFENSE)
+            for strategy in PEER_STRATEGIES:
+                item[f"{strategy}_nav"] = values.get(strategy)
     _attach_pnl(conn, items)
     latest = rows[-1] if rows else None
     return {
@@ -215,7 +214,7 @@ def strategy_overview(
     start: str | None = None,
     end: str | None = None,
 ) -> dict[str, Any]:
-    """纯进攻/纯防守区间日度序列，供记录页换仓区间 Tab 与日度弹窗使用。
+    """伴生策略（纯进攻 / 纯防守 / 牛攻熊空）区间日度序列，供记录页换仓区间 Tab 与日度弹窗使用。
 
     只读 strategy_state_daily / strategy_pnl_daily；返回结构与 overview 一致
     （rows 含 pnl），非法 strategy 抛 ValueError（路由转为 400）。

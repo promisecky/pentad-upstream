@@ -20,8 +20,8 @@ const COMPARE: CompareRow[] = [
   {
     key: 'rebalance',
     item: '调仓',
-    attack: '每 5 个交易日固定节点',
-    defense: '每 5 个交易日再平衡；危险触发可即时进入',
+    attack: '每 6 个交易日轮动；偶数日允许建仓/转攻',
+    defense: '每 6 个交易日再平衡；偶数日允许退出防御，危险触发可即时进入',
   },
   { key: 'risk', item: '风险特征', attack: '弹性大、回撤也更大', defense: '波动低、回撤优先，但可能踏空反弹' },
 ];
@@ -47,7 +47,7 @@ export default function StrategyOverview() {
           而不是每天追当天涨得最多的。
         </Paragraph>
         <Paragraph>
-          它用 6 个因子给全市场 A 股权益 ETF 做横截面排序，取前 5 只等权持有，每 5 个交易日一个固定节点换仓；
+          它用 6 个因子给全市场 A 股权益 ETF 做横截面排序，取前 5 只等权持有，S6.4.0 每 6 个交易日轮动（序号余 4），偶数日允许首次建仓/转攻；
           已持有的标的只要还在前 15 名，就继续留在缓冲带，减少不必要的换手。
         </Paragraph>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>

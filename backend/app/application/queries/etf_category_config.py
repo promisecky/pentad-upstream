@@ -18,9 +18,12 @@ from app.finance.rankings.constants import (
     ATTACK_RULE_VERSION,
     CORE_ANCHOR,
     DEFENSE_RULE_VERSION,
+    ENTRY_EVERY,
+    ENTRY_OFFSET,
     HOLD_BUFFER_RANK,
     HOLD_TOP,
     REBALANCE_EVERY,
+    REBALANCE_OFFSET,
 )
 from app.finance.rankings.market_split_factor import (
     SPLIT_MARKET_PENALTY_CAP,
@@ -72,6 +75,9 @@ def category_config(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
             "allweather_rule_version": ALLWEATHER_RULE_VERSION,
             "core_anchor": CORE_ANCHOR,
             "rebalance_every": REBALANCE_EVERY,
+            "rebalance_offset": REBALANCE_OFFSET,
+            "entry_every": ENTRY_EVERY,
+            "entry_offset": ENTRY_OFFSET,
             "hold_top": HOLD_TOP,
             "hold_buffer_rank": HOLD_BUFFER_RANK,
             "split_active_days": split_risk.SPLIT_ACTIVE_DAYS,

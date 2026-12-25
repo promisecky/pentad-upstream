@@ -357,6 +357,7 @@ const STRATEGY_TABS: Array<{ key: RecordsStrategy; label: string }> = [
   { key: 'allweather', label: '全天候策略' },
   { key: 'pure_attack', label: '纯进攻策略' },
   { key: 'pure_defense', label: '纯防守策略' },
+  { key: 'attack_cash', label: '牛攻熊空策略' },
 ];
 
 export default function RecordsSegmentsCard({

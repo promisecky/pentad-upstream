@@ -236,16 +236,33 @@ def test_today_sections_expose_sources_and_holdings() -> None:
     assert len(official["data"]["positions"]) == 2
 
 
+def _ensure_entry_day(conn, day: str) -> None:
+    """补足交易日，使测试日落在 S6.4.0 偶数允许建仓日（相对首日期为偶数）。"""
+    dates = sorted(str(row[0]) for row in conn.execute("SELECT date FROM trade_calendar"))
+    if day in dates and dates.index(day) % 2 == 1:
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)",
+                ("2025-12-24",),
+            )
+
+
 def test_allweather_preview_uses_engine_without_writing() -> None:
     ensure_schemas()
     conn = get_conn()
     day = _seed(conn)
-    # 固定网格从 2015-01-05 起算；补足节点前的交易日，让 2026-01-05 落在节点上。
     with conn:
         conn.executemany(
             "INSERT OR IGNORE INTO trade_calendar (date) VALUES (?)",
-            [("2025-12-26",), ("2025-12-29",), ("2025-12-30",), ("2025-12-31",)],
+            [
+                ("2025-12-24",),
+                ("2025-12-26",),
+                ("2025-12-29",),
+                ("2025-12-30",),
+                ("2025-12-31",),
+            ],
         )
+    _ensure_entry_day(conn, day)
     rankings = settled.rankings(conn, day)
     tables = (
         "allweather_state_daily",
@@ -278,6 +295,7 @@ def test_preview_uses_supplied_quote_batch_without_market_fetch(monkeypatch) -> 
     ensure_schemas()
     conn = get_conn()
     day = _seed(conn)
+    _ensure_entry_day(conn, day)
     rankings = settled.rankings(conn, day)
     market = settled.market(conn, day)
     market.update(
@@ -362,7 +380,7 @@ def test_today_official_contract_uses_pnl_and_latest_date() -> None:
     assert len(official["positions"]) == 2
     assert len(official["trades"]) == 2
     assert abs(sum(row["contribution"] for row in official["pnl"]) - official["day_return"]) < 1e-9
-    assert official["reason_text"] == "进攻组合定期换仓"
+    assert official["reason_text"] == "进攻组合定期轮动"
     assert official["positions"][0]["stale"] is False
     assert official["trades"][0]["stale"] is False
 
@@ -637,7 +655,7 @@ def test_records_overview_returns_nav_and_hs300_series() -> None:
     assert data["end"] == "2026-01-05"
     assert abs(data["start_nav"] - 1.0) < 1e-9
     assert data["rows"][1]["is_rebalance"] is True
-    assert data["rows"][1]["reason_text"] == "进攻组合定期换仓"
+    assert data["rows"][1]["reason_text"] == "进攻组合定期轮动"
     assert abs(data["rows"][1]["hs300_nav"] - 1.02) < 1e-9
     assert data["rows"][1]["drawdown"] is not None
     assert {row["code"] for row in data["rows"][1]["pnl"]} == {"510300", "511010"}

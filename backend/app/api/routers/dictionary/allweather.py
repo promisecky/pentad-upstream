@@ -152,7 +152,7 @@ def day_detail(
 ) -> dict[str, Any]:
     """某交易日的完整计算详情：状态、收盘持仓、当日 PnL、交易。
 
-    strategy 缺省为全天候；可传 pure_attack / pure_defense 读取伴生策略的
+    strategy 缺省为全天候；可传 pure_attack / pure_defense / attack_cash 读取伴生策略的
     同名日度记录，供记录页换仓区间 Tab 与日度弹窗使用。
     """
     day = _date(date)

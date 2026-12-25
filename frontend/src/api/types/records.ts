@@ -12,7 +12,7 @@ export interface RecordsPnlRow {
   stale: boolean;
 }
 
-export type RecordsStrategy = 'allweather' | 'pure_attack' | 'pure_defense';
+export type RecordsStrategy = 'allweather' | 'pure_attack' | 'pure_defense' | 'attack_cash';
 
 export interface RecordsOverviewRow {
   date: string;
@@ -47,6 +47,7 @@ export interface RecordsOverviewRow {
   /** 全天候 overview 行附带同日伴生策略净值；纯策略序列里为 null/省略。 */
   pure_attack_nav?: number | null;
   pure_defense_nav?: number | null;
+  attack_cash_nav?: number | null;
   pnl: RecordsPnlRow[];
 }
 

@@ -29,7 +29,7 @@ from app.finance.allweather.engine.factors.volatility import compute_vol20_serie
 from app.finance.data import store as analytics_repo
 from app.finance.macro import split_facts
 from app.finance.macro.indicator import build_up_ratio_ma10_map
-from app.finance.universe import is_defensive_equity
+from app.finance.universe import is_equity_etf, load_etf_meta
 
 _LOOKBACK_DAYS = 321
 _MA_WINDOW = 60
@@ -38,11 +38,10 @@ _HS_MA_WINDOW = 250
 
 def _equity_codes(conn: sqlite3.Connection) -> list[str]:
     """与宏观广度共用的权益 ETF 池（按代码升序，与 pivot 列顺序一致）。"""
-    rows = conn.execute("SELECT code, name, fund_type FROM etfs ORDER BY code").fetchall()
     return [
-        str(row[0])
-        for row in rows
-        if is_defensive_equity(row[2], row[1])
+        str(row["code"])
+        for row in load_etf_meta(conn)
+        if is_equity_etf(row.get("fund_type"), row.get("category"), row.get("name"))
     ]
 
 

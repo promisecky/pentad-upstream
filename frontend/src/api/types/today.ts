@@ -263,11 +263,14 @@ export interface TodayMacroSection {
   data: TodayMarket;
 }
 
-/** 今日固定调仓节点信息；统一由 /api/today 的 calendar section 提供。 */
+/** 今日 S6.4.0 轮动/允许建仓节点信息；统一由 /api/today 的 calendar section 提供。 */
 export interface TodayCalendar {
   is_rebalance_day: boolean;
   next_rebalance_date: string | null;
   trading_days_to_rebalance: number | null;
+  is_entry_day: boolean;
+  next_entry_date: string | null;
+  trading_days_to_entry: number | null;
 }
 
 /** 策略依据：进攻/防御排名快照（/api/today/context）。 */
@@ -316,7 +319,7 @@ export type TodayRebalanceWindowPhase =
   | 'closed_waiting'
   | 'settled';
 
-export type TodayRebalanceKind = 'scheduled' | 'defense_switch' | 'immediate' | null;
+export type TodayRebalanceKind = 'scheduled' | 'entry' | 'defense_switch' | 'immediate' | null;
 
 export interface TodayRebalanceWindow {
   phase: TodayRebalanceWindowPhase;

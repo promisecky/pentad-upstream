@@ -122,6 +122,7 @@ function seriesStatus(
   }
   if (key === 'pure_attack') return { text: '始终进攻', suffix: '', color: 'var(--pentad-up)' };
   if (key === 'pure_defense') return { text: '始终防御', suffix: '', color: 'var(--pentad-amber)' };
+  if (key === 'attack_cash') return { text: '牛市进攻·熊市空仓', suffix: '', color: 'var(--pentad-up)' };
   return { text: '基准', suffix: '', color: 'var(--pentad-muted)' };
 }
 
@@ -241,7 +242,7 @@ export default function RecordsPage() {
   const overview = useRecordsOverview(start);
   const data = overview.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  // 纯进攻/纯防守曲线勾选或换仓区间 Tab 需要时加载完整行（含每日 pnl），按同一 queryKey 复用。
+  // 伴生策略曲线勾选或换仓区间 Tab 需要时加载完整行（含每日 pnl），按同一 queryKey 复用。
   const pureAttackStrategy = useRecordsStrategy(
     navVisibility.pure_attack || segmentStrategy === 'pure_attack' ? 'pure_attack' : null,
     start,
@@ -250,12 +251,18 @@ export default function RecordsPage() {
     navVisibility.pure_defense || segmentStrategy === 'pure_defense' ? 'pure_defense' : null,
     start,
   );
+  const attackCashStrategy = useRecordsStrategy(
+    navVisibility.attack_cash || segmentStrategy === 'attack_cash' ? 'attack_cash' : null,
+    start,
+  );
   const activeSegmentStrategy =
     segmentStrategy === 'pure_attack'
       ? pureAttackStrategy
       : segmentStrategy === 'pure_defense'
         ? pureDefenseStrategy
-        : null;
+        : segmentStrategy === 'attack_cash'
+          ? attackCashStrategy
+          : null;
   const activeSegmentRows = useMemo(
     () =>
       segmentStrategy === 'allweather'
@@ -295,12 +302,17 @@ export default function RecordsPage() {
     if (navVisibility.pure_defense && pureDefenseStrategy.data) {
       map.pure_defense = toPnlMap(pureDefenseStrategy.data.rows);
     }
+    if (navVisibility.attack_cash && attackCashStrategy.data) {
+      map.attack_cash = toPnlMap(attackCashStrategy.data.rows);
+    }
     return map;
   }, [
     navVisibility.pure_attack,
     navVisibility.pure_defense,
+    navVisibility.attack_cash,
     pureAttackStrategy.data,
     pureDefenseStrategy.data,
+    attackCashStrategy.data,
   ]);
 
   const hideRangeBand = useCallback(() => {
@@ -608,7 +620,7 @@ export default function RecordsPage() {
           策略记录
         </Typography.Title>
         <Typography.Text type="secondary">
-          全天候、纯进攻、纯防守三策略净值对比；换仓区间可切换策略 Tab，悬停查看 ETF 贡献，点击查看完整归因与成交。
+          全天候、纯进攻、纯防守、牛攻熊空四策略净值对比；换仓区间可切换策略 Tab，悬停查看 ETF 贡献，点击查看完整归因与成交。
         </Typography.Text>
       </Card>
 

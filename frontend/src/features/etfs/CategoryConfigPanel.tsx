@@ -158,12 +158,13 @@ export default function CategoryConfigPanel({ data }: Props) {
             {rules.split_market_penalty_cap.toFixed(2)})；全市场同值，只改总分与留痕，不改同日相对名次
           </RuleTile>
           <RuleTile label="T+1 clean 执行">
-            进攻持有、非固定节点且当前持仓命中当日惩罚时，当日收盘立即换仓：剔除命中持仓与候选，
-            按 TOP{rules.hold_top} + 前 {rules.hold_buffer_rank} 缓冲补足；后续固定节点不变
+            进攻持有、非轮动节点且当前持仓命中当日惩罚时，当日收盘立即换仓：剔除命中持仓与候选，
+            按 TOP{rules.hold_top} + 前 {rules.hold_buffer_rank} 缓冲补足；后续轮动节点不变
           </RuleTile>
           <RuleTile label="正常进攻换仓">
-            每 {rules.rebalance_every} 个交易日固定节点（锚点 {rules.core_anchor}）；TOP{rules.hold_top} +
-            前 {rules.hold_buffer_rank} 缓冲；等权 × 当前波动率路径与主题结构暴露
+            S6.4.0：每 {rules.rebalance_every} 个交易日轮动（序号余 {rules.rebalance_offset}，锚点{' '}
+            {rules.core_anchor}），每 {rules.entry_every} 个交易日（偶数日）允许建仓与防御转攻；TOP
+            {rules.hold_top} + 前 {rules.hold_buffer_rank} 缓冲；等权 × 当前波动率路径与主题结构暴露
           </RuleTile>
           <RuleTile label="规则版本">
             进攻 <code>{rules.attack_rule_version}</code> · 防御 <code>{rules.defense_rule_version}</code> ·

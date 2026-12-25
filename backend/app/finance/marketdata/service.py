@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.db import get_conn
@@ -13,6 +13,26 @@ from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.marketdata.repositories import daily as daily_repo
 from app.finance.marketdata.repositories import etfs as etf_repo
 from app.finance.marketdata.sources import realtime
+
+
+def _can_use_quote_close(day: str, now: datetime, calendar: Any) -> bool:
+    """判断目标日期是否仍可由实时批量行情代表其最终收盘。
+
+    - 当天：仅在 16:15 终值就绪后可用；
+    - 上一交易日：在次日盘前（09:15 前）或非交易日，行情源仍返回上一交易日的最终
+      OHLCV，可用批量快路径；进入当日交易时段后行情切换到当天，不再代表上一日。
+    """
+    today = now.date().isoformat()
+    if day > today:
+        return False
+    if day == today:
+        return jobs.final_bar_ready(now)
+    previous = calendar.last_trading_day((now.date() - timedelta(days=1)).isoformat())
+    if day != previous:
+        return False
+    if not calendar.is_trading_day(today):
+        return True
+    return (now.hour, now.minute) < (9, 15)
 
 
 class MarketDataService:
@@ -35,17 +55,17 @@ class MarketDataService:
     ) -> dict[str, Any]:
         """确保某交易日的 ETF 日线终值落库。
 
-        日常当日盘后（16:15 终值就绪后）走批量行情快路径：一次批量报价写当日
-        OHLCV，仅当批量行情 ``prev_close`` 与本地前收不一致（除权/拆分）时才为
-        异常标的补拉 qfq 重叠 K 线；历史日期或未到终值时刻回退逐只 K 线路径。
-        只写 ``etf_daily``（及复权事件/变化日志），不触碰派生表；上游批量行情
-        整体不可用时自动回退旧 K 线路径，结果字段与 ``backfill_daily`` 兼容。
+        当日盘后（16:15 终值就绪后）以及次日盘前/非交易日补上一交易日时，行情源仍
+        返回目标日的最终 OHLCV，走批量行情快路径：一次批量报价写目标日 OHLCV，仅当
+        ``prev_close`` 与本地前收不一致（除权/拆分）时为异常标的补拉 qfq 重叠 K 线；
+        其余历史日期或已进入新交易日盘中后回退逐只 K 线路径。只写 ``etf_daily``
+        （及复权事件/变化日志），不触碰派生表；上游批量行情不可用或行情日期与目标日
+        不匹配时自动回退旧 K 线路径，结果字段与 ``backfill_daily`` 兼容。
         """
         selected = list(codes) if codes is not None else self.missing_codes(day)
         if not selected:
             return {"etfs": 0, "rows": 0, "blocked": False}
-        is_today = day == datetime.now().date().isoformat()
-        if is_today and jobs.final_bar_ready():
+        if _can_use_quote_close(day, datetime.now(), get_calendar_api()):
             return jobs.backfill_daily_close(day, codes=selected)
         return jobs.backfill_daily(codes=selected)
 

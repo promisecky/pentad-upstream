@@ -169,7 +169,7 @@ class PreviewRequest:
     attack: PreviewRankingPayload = field(default_factory=PreviewRankingPayload)
     defense: PreviewRankingPayload = field(default_factory=PreviewRankingPayload)
     quotes: Mapping[str, PreviewQuote] | None = None
-    # allweather 为正式全天候；pure_attack/pure_defense 为伴生策略预估。
+    # allweather 为正式全天候；pure_attack/pure_defense/attack_cash 为伴生策略预估。
     strategy: str = "allweather"
 
     @classmethod

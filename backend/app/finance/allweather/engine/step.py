@@ -11,7 +11,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.finance.allweather.engine.accounting import data_note, segment_return
-from app.finance.allweather.engine.calendar import is_rebalance_node, trading_days_between
+from app.finance.allweather.engine.calendar import (
+    is_entry_node,
+    is_rebalance_node,
+    trading_days_between,
+)
 from app.finance.allweather.engine.decision import decide_day
 from app.finance.allweather.engine.execution.rebalance import (
     execute_close_rebalance,
@@ -20,6 +24,7 @@ from app.finance.allweather.engine.execution.rebalance import (
 from app.finance.allweather.engine.execution.valuation import mark_holdings_to_close
 from app.finance.allweather.engine.models import (
     ATTACK,
+    DEFENSE,
     DayFacts,
     DayResult,
     Decision,
@@ -43,7 +48,12 @@ from app.finance.allweather.engine.targets.builder import (
 __all__ = ["decide_day", "step_day"]
 
 
-def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
+def step_day(
+    prev_state: EngineState,
+    facts: DayFacts,
+    *,
+    bear_target: str = DEFENSE,
+) -> DayResult:
     """执行一个交易日（主方法）：按固定顺序调用各子方法，返回日度结果。"""
     # 1) 盯市：上一交易日持仓 × D 收盘价 → 当日收益、贡献、漂移权重与 NAV。
     valuation = _mark_day(prev_state, facts)
@@ -54,8 +64,8 @@ def step_day(prev_state: EngineState, facts: DayFacts) -> DayResult:
     # 3) 判宏观：宏观事实 → bull / bear / null。
     regime = _classify_market(prev_state, facts)
 
-    # 4) 决策：今天是否调仓？调到什么状态？
-    timing = _decide_today(prev_state, facts, regime)
+    # 4) 决策：今天是否调仓？调到什么状态？（6 日轮动 + 偶数允许建仓/转攻）
+    timing = _decide_today(prev_state, facts, regime, bear_target)
 
     # 5) 构建目标：只在决策要求调仓时构建，数据不足/缺价则回滚为 blocked。
     plan = _plan_target(prev_state, facts, timing.decision, signals)
@@ -200,14 +210,18 @@ def _decide_today(
     prev_state: EngineState,
     facts: DayFacts,
     regime: str | None,
+    bear_target: str = DEFENSE,
 ) -> _DecisionContext:
-    """步骤 4：计算距上次调仓天数与固定节点标记，再查状态机决策表。"""
+    """步骤 4：计算轮动/建仓节点标记与距上次调仓天数，再查状态机决策表。"""
     days_since = trading_days_between(
         facts.calendar, prev_state.last_rebalance_date, facts.date
     )
     is_due = is_rebalance_node(facts.calendar, facts.date)
-    decision = decide_day(prev_state, regime, is_due)
-    # 拆分 T+1 命中当前进攻持仓：不等待固定节点，当日收盘立即触发一次 clean 换仓。
+    allow_entry = is_entry_node(facts.calendar, facts.date)
+    decision = decide_day(
+        prev_state, regime, is_due, allow_entry, bear_target=bear_target
+    )
+    # 拆分 T+1 命中当前进攻持仓：不等待轮动节点，当日收盘立即触发一次 clean 换仓。
     if (
         decision.reason == "attack_hold"
         and facts.split_trigger

@@ -1,4 +1,4 @@
-"""纯进攻 / 纯防守伴生策略的区间重建任务。
+"""伴生策略（纯进攻 / 纯防守 / 牛攻熊空）的区间重建任务。
 
 与全天候共享 BatchFactsRepository 预加载思路，但不改变全天候主流程的业务规则。
 """
@@ -30,9 +30,9 @@ def run_peer_range_numpy(
     base_facts: FactsRepository,
     verbose: bool = False,
 ) -> dict[str, Any]:
-    """为给定交易日区间同步重建 pure_attack / pure_defense 两个伴生策略。
+    """为给定交易日区间同步重建 pure_attack / pure_defense / attack_cash 三个伴生策略。
 
-    前置条件：``days`` 与全天候本轮实际处理的交易日一致；两策略在 ``days[0]`` 前
+    前置条件：``days`` 与全天候本轮实际处理的交易日一致；各策略在 ``days[0]`` 前
     必须有断点（或从首日冷启动）。副作用：只写 ``strategy_*`` 表；reset=True 时
     先删除区间内该策略旧行。失败抛 AllWeatherDataError，不修改全天候表。
     """

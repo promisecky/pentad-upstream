@@ -5,7 +5,7 @@
 - 今日未结算且在交易时段：读定时任务物化的对应策略 preview 快照
   （全天候 `allweather_preview` / 纯进攻 `pure_attack_preview`）：
     * preview 显示实际换仓 → 今日模拟换仓（不落库）；
-    * 今日为固定调仓日但被阻断/尚未换仓 → 今日调仓日等待/阻断；
+    * 今日为轮动日但被阻断/尚未换仓 → 今日轮动日等待/阻断；
 - 其余情况：读截至今日最近一次 `is_rebalance=1` 的正式记录；
 - 14:30–15:00 只是换仓提示窗口（前端提示用户），不是落库时点。
 """
@@ -396,6 +396,8 @@ def _window_phase(
 def _rebalance_kind(is_due: bool, is_rebalance: bool, reason: str | None) -> str | None:
     if not is_rebalance:
         return None
+    if reason in ("initial_buy", "defense_exit"):
+        return "entry"
     if reason == "defense_enter":
         return "defense_switch"
     if is_due:
@@ -634,7 +636,7 @@ def rebalance(
     """今日页换仓 section（只读）：定时 preview / 正式换仓 / 最近正式换仓。
 
     ``calendar_fields`` 可由总览聚合层传入，避免重复计算调仓日历；只影响内部
-    固定节点判断，不在本 section 输出（日历字段统一在总览的 ``calendar``）。
+    轮动/建仓节点判断，不在本 section 输出（日历字段统一在总览的 ``calendar``）。
     """
     moment = now or datetime.now()
     today = moment.date().isoformat()
@@ -651,7 +653,7 @@ def pure_attack_rebalance(
 ) -> dict[str, Any]:
     """纯进攻换仓 section（只读）：盘中读 pure_attack_preview，其余读正式换仓记录。
 
-    与全天候共享固定调仓日历和返回结构，但只读取 pure_attack 的正式记录/预览快照，
+    与全天候共享轮动/建仓日历和返回结构，但只读取 pure_attack 的正式记录/预览快照，
     不混用全天候持仓；不写数据库、不计算 preview。
     """
     moment = now or datetime.now()

@@ -58,7 +58,7 @@ class AllWeatherAPI(Protocol):
         strategy: str,
         day: str | None = None,
     ) -> dict[str, Any] | None:
-        """只读返回截至 `day`（含）某伴生策略（`pure_attack|pure_defense`）最新正式记录。
+        """只读返回截至 `day`（含）某伴生策略（`pure_attack|pure_defense|attack_cash`）最新正式记录。
 
         读取 `strategy_*` 四表并按 `strategy` 过滤，返回与 `latest_official` 相同形状的
         日度记录（状态、净值、持仓、PnL、交易与提示）；无记录返回 None，非法策略抛
