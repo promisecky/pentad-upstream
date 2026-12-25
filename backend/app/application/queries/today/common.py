@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from app.core.db import get_conn
@@ -50,62 +50,49 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         if base and next_entry_date and base == today
         else None
     )
-    # 未来 10 个交易日的网格标记（含今天）：只标“有资格动手的日子”，不预测宏观；
-    # 供今日页迷你日历一眼扫出下次轮动/允许日分布。
-    from bisect import bisect_left
-
-    upcoming: list[dict[str, Any]] = []
-    if dates:
-        start = bisect_left(dates, today)
-        for day in dates[start : start + 10]:
-            upcoming.append(
+    # 最近实际换仓事实日志（官方账本，只读）：日期、当时牛熊、状态转移与进出标的，
+    # 供今日页“最近换仓”一栏直接回答“哪个节点换的、牛熊、换了什么”。
+    recent_rebalances: list[dict[str, Any]] = []
+    try:
+        conn = get_conn()
+        rows = conn.execute(
+            "SELECT date, reason, regime, state_before, state FROM allweather_state_daily "
+            "WHERE is_rebalance=1 ORDER BY date DESC LIMIT 5",
+        ).fetchall()
+        days = [str(row["date"])[:10] for row in rows]
+        trades_by_day: dict[str, list[Any]] = {day: [] for day in days}
+        if days:
+            placeholders = ",".join("?" for _ in days)
+            for trade in conn.execute(
+                f"SELECT date, code, name, action, prev_weight, target_weight "
+                f"FROM allweather_trade_ledger WHERE date IN ({placeholders})",
+                tuple(days),
+            ):
+                trades_by_day.setdefault(str(trade["date"])[:10], []).append(trade)
+        for row in rows:
+            day = str(row["date"])[:10]
+            added: list[dict[str, Any]] = []
+            removed: list[dict[str, Any]] = []
+            for trade in trades_by_day.get(day, []):
+                action = str(trade["action"])
+                if action == "buy" and float(trade["prev_weight"] or 0) <= 1e-6:
+                    added.append({"code": str(trade["code"]), "name": trade["name"]})
+                elif action == "sell" and float(trade["target_weight"] or 0) <= 1e-6:
+                    removed.append({"code": str(trade["code"]), "name": trade["name"]})
+            recent_rebalances.append(
                 {
                     "date": day,
-                    "is_rebalance": bool(is_rebalance_node(dates, day)),
-                    "is_entry": bool(is_entry_node(dates, day)),
-                }
-            )
-    # 月历窗口：上月首日至下月末。过去画事实（实际换仓记录），未来画资格（网格标记）。
-    grid_days: list[dict[str, Any]] = []
-    rebalance_history: list[dict[str, Any]] = []
-    lo = hi = None
-    if dates:
-        today_d = datetime.strptime(today, "%Y-%m-%d").date()
-        first_this = today_d.replace(day=1)
-        prev_first = (first_this - timedelta(days=1)).replace(day=1)
-        month_after_next = first_this + timedelta(days=31 * 3)
-        after_next_first = month_after_next.replace(day=1)
-        lo, hi = prev_first.isoformat(), after_next_first.isoformat()
-        i = bisect_left(dates, lo)
-        while i < len(dates) and dates[i] < hi:
-            day = dates[i]
-            grid_days.append(
-                {
-                    "date": day,
-                    "is_rebalance": bool(is_rebalance_node(dates, day)),
-                    "is_entry": bool(is_entry_node(dates, day)),
-                }
-            )
-            i += 1
-    # 过去窗口的实际换仓事实（官方账本，只读）：月历过去部分只画这些，不做推算。
-    if lo:
-        try:
-            conn = get_conn()
-            rows = conn.execute(
-                "SELECT date, reason FROM allweather_state_daily "
-                "WHERE is_rebalance=1 AND date >= ? AND date <= ? ORDER BY date",
-                (lo, today),
-            ).fetchall()
-            rebalance_history = [
-                {
-                    "date": str(row["date"])[:10],
                     "reason": str(row["reason"]),
                     "reason_text": reason_text(str(row["reason"])),
+                    "regime": row["regime"],
+                    "state_before": row["state_before"],
+                    "state": row["state"],
+                    "added": added[:4],
+                    "removed": removed[:4],
                 }
-                for row in rows
-            ]
-        except sqlite3.Error:
-            rebalance_history = []
+            )
+    except sqlite3.Error:
+        recent_rebalances = []
     return {
         "is_rebalance_day": is_rebalance_day,
         "next_rebalance_date": next_date,
@@ -113,7 +100,5 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         "is_entry_day": is_entry_day,
         "next_entry_date": next_entry_date,
         "trading_days_to_entry": entry_remaining,
-        "upcoming": upcoming,
-        "grid_days": grid_days,
-        "rebalance_history": rebalance_history,
+        "recent_rebalances": recent_rebalances,
     }
