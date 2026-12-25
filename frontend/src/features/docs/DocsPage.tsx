@@ -4,6 +4,7 @@ import type { MenuProps } from 'antd';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { DOCS_PATH } from '@/app/routes';
 import AllweatherEngine from './articles/AllweatherEngine';
+import DecisionPipeline from './articles/DecisionPipeline';
 import AttackFactors from './articles/AttackFactors';
 import DefenseFactors from './articles/DefenseFactors';
 import LessonWukong from './articles/LessonWukong';
@@ -24,7 +25,8 @@ type ArticleKey =
   | 'lesson-zhizhi'
   | 'lesson-wukong'
   | 'lesson-zhiqin'
-  | 'allweather-engine';
+  | 'allweather-engine'
+  | 'decision-pipeline';
 
 type Article = {
   key: ArticleKey;
@@ -88,6 +90,12 @@ const ARTICLES: Article[] = [
     label: '全天候引擎：能力与原因',
     component: AllweatherEngine,
   },
+  {
+    key: 'decision-pipeline',
+    group: '第四篇',
+    label: '子篇 · 决策流水线',
+    component: DecisionPipeline,
+  },
 ];
 
 const MENU_ITEMS: MenuProps['items'] = [
@@ -117,7 +125,10 @@ const MENU_ITEMS: MenuProps['items'] = [
   {
     key: 'engine',
     label: '第四篇 · 全天候引擎',
-    children: [{ key: 'allweather-engine', label: '能力与设计原因' }],
+    children: [
+      { key: 'allweather-engine', label: '能力与设计原因' },
+      { key: 'decision-pipeline', label: '子篇 · 决策流水线' },
+    ],
   },
 ];
 
@@ -145,7 +156,10 @@ const SELECT_OPTIONS = [
   },
   {
     label: '第四篇 · 全天候引擎',
-    options: [{ value: 'allweather-engine', label: '能力与设计原因' }],
+    options: [
+      { value: 'allweather-engine', label: '能力与设计原因' },
+      { value: 'decision-pipeline', label: '子篇 · 决策流水线' },
+    ],
   },
 ];
 

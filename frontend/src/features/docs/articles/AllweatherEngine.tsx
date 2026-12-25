@@ -1,4 +1,6 @@
 import { Alert, Card, Col, Row, Space, Tag, Typography } from 'antd';
+import { Link } from 'react-router-dom';
+import { DOCS_PATH } from '@/app/routes';
 import { ArticleTitle, Section } from './ArticleParts';
 
 const { Paragraph, Text } = Typography;
@@ -54,83 +56,6 @@ const CAPABILITIES = [
     color: 'cyan',
   },
 ];
-
-interface PipelineStep {
-  no: string;
-  cond: string;
-  action: string;
-  note: string;
-  reason: string;
-  tone: 'act' | 'hold' | 'alert';
-}
-
-const ATTACK_PIPELINE: PipelineStep[] = [
-  {
-    no: '①',
-    cond: '判熊？（危险象限 且 up10 > 35%）',
-    action: '⚡ 当天切防御',
-    note: '唯一不看日历的路，收盘就跑',
-    reason: 'defense_enter',
-    tone: 'act',
-  },
-  {
-    no: '②',
-    cond: '换仓日？（i % 6 == 4）',
-    action: '🔁 换票：重选 TOP5',
-    note: '还在前 15 名的旧票不动；出清日照常走到这',
-    reason: 'attack_rotate',
-    tone: 'act',
-  },
-  {
-    no: '③',
-    cond: '拆分 T+1 打到持仓？',
-    action: '⚠️ 插队强换',
-    note: '剔除被惩罚的票，按当日排名补足',
-    reason: 'split_clean',
-    tone: 'alert',
-  },
-  {
-    no: '④',
-    cond: '以上都不是',
-    action: '💤 睡觉',
-    note: '持仓随价格漂移，零交易',
-    reason: 'attack_hold',
-    tone: 'hold',
-  },
-];
-
-const DEFENSE_PIPELINE: PipelineStep[] = [
-  {
-    no: '①',
-    cond: '判熊？（危险象限 且 up10 > 30%）',
-    action: '🛡️ 守：换仓日再平衡，否则睡觉',
-    note: '出防门更窄：恐慌要深到 30% 以下（或危险解除）才进入第②步',
-    reason: 'defense_rebalance / defense_hold',
-    tone: 'hold',
-  },
-  {
-    no: '②',
-    cond: '非熊 且 偶数日？（i % 2 == 0）',
-    action: '🏃 切进攻',
-    note: '非熊 = 象限解除，或危险但 up10 ≤ 30%（恐慌出清）',
-    reason: 'defense_exit',
-    tone: 'act',
-  },
-  {
-    no: '③',
-    cond: '非熊 但 奇数日',
-    action: '💤 睡觉',
-    note: '顶多提示“宏观转牛，等偶数日”',
-    reason: 'defense_hold_bull',
-    tone: 'hold',
-  },
-];
-
-const TONE_COLOR: Record<PipelineStep['tone'], string> = {
-  act: 'var(--pentad-up)',
-  alert: 'var(--pentad-amber, #d48806)',
-  hold: 'var(--pentad-muted, #8c8c8c)',
-};
 
 const FACTOR_READING = [
   ['长期趋势', '过去一年相对强势的 ETF，更容易继续被资金选择。'],
@@ -209,91 +134,17 @@ export default function AllweatherEngine() {
         </Paragraph>
       </Section>
 
-      <Section title="3. 能力二：决策流水线——每天收盘只问几个问题">
+      <Section title="3. 能力二：一套固定规则决定何时进攻、何时防御">
         <Paragraph>
-          系统只有三种状态：<Tag color="red">进攻</Tag>、<Tag color="orange">防御</Tag>、
-          <Tag>现金</Tag>（全天候只在历史首日用到）。规则不是背出来的，是每天收盘从上往下走一遍，
-          <Text strong>命中第一个“是”就干活，走到底就睡觉</Text>。
+          系统只有三种状态：<Tag color="red">进攻</Tag>、<Tag color="orange">防御</Tag>、<Tag>现金</Tag>（全天候仅历史首日用到）。
+          决策是一条流水线：先分持仓，再把宏观翻译成熊/非熊（进攻 35%、防御 30% 两条滞回线），
+          然后按顺序提问——熊当天逃、轮动日换票、拆分 T+1 插队、其余睡觉；防御熊市守网格、非熊等偶数日切攻。
+          命中第一个“是”就干活，走到底就睡觉。
         </Paragraph>
-        <Card
-          size="small"
-          style={{
-            marginBottom: 12,
-            background: 'var(--pentad-table-head)',
-            borderColor: 'var(--pentad-border)',
-          }}
-        >
-          <Space direction="vertical" size={4}>
-            <Text strong style={{ fontSize: 13 }}>先翻译（10 秒）：今天算熊吗？</Text>
-            <Text style={{ fontSize: 13 }}>
-              判熊 = 危险象限（HS300 &lt; MA250 且 breadth60 &lt; 30%）且 up10 &gt; 本侧线
-            </Text>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              本侧线：进攻用 35%，防御用 30%。危险但 up10 ≤ 线 = 恐慌出清 = 不算熊——
-              进攻方拒绝卖在坑里，防御方据此打开退防的门。
-            </Text>
-          </Space>
-        </Card>
-        <Row gutter={[12, 12]}>
-          {(
-            [
-              { title: '进攻 —— 跑 · 换 · 插 · 睡', sub: '从头到尾与偶数日无关', steps: ATTACK_PIPELINE },
-              { title: '防御 —— 守 · 等 · 睡', sub: '熊看 6 日网格，非熊等偶数日', steps: DEFENSE_PIPELINE },
-            ] as const
-          ).map((lane) => (
-            <Col xs={24} md={12} key={lane.title}>
-              <Card
-                size="small"
-                title={
-                  <Space direction="vertical" size={0}>
-                    <Text strong>{lane.title}</Text>
-                    <Text type="secondary" style={{ fontSize: 11, fontWeight: 400 }}>
-                      {lane.sub}
-                    </Text>
-                  </Space>
-                }
-                style={{ height: '100%' }}
-              >
-                <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                  {lane.steps.map((step) => (
-                    <div key={step.no} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                      <Text style={{ color: TONE_COLOR[step.tone], fontWeight: 700, lineHeight: '20px' }}>
-                        {step.no}
-                      </Text>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ fontSize: 12.5 }} type="secondary">
-                          {step.cond}
-                        </Text>
-                        <div>
-                          <Text strong style={{ fontSize: 13, color: TONE_COLOR[step.tone] }}>
-                            {step.action}
-                          </Text>
-                        </div>
-                        <Text type="secondary" style={{ fontSize: 11.5 }}>
-                          {step.note}
-                        </Text>
-                        <div>
-                          <Text code style={{ fontSize: 10.5 }}>
-                            {step.reason}
-                          </Text>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </Space>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-        <Paragraph style={{ marginTop: 12 }}>
-          日历两条网格钉死在交易日序号上（S6.4.0）：<Text strong>每 6 个交易日轮动一次（序号余 4）</Text>管同状态换票，
-          <Text strong>偶数日</Text>管跨状态切换（防御转攻、现金建仓）；任何临时动手（切防、插队）都不移动后续网格。
-          轮动日（6k+4）必然也是偶数日，所以防御转攻只需盯偶数日一条闸。
-        </Paragraph>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          为什么“熊市马上防，牛市慢慢回”？下跌时拖延会放大损失；反弹时立刻追回去容易被单日情绪骗，
-          所以出防要么等恐慌深到 30% 以下、要么等趋势修复，还要挑偶数日。
-          流水线也不是为了机械，而是把“天天做决定”压缩成“按规则走的几个问题”。
+        <Paragraph style={{ marginBottom: 0 }}>
+          <Link to={`${DOCS_PATH}/decision-pipeline`}>
+            → 打开子篇《决策流水线》：可直接照着执行的问题清单与代码对照表
+          </Link>
         </Paragraph>
       </Section>
 
