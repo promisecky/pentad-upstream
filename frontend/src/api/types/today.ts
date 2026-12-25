@@ -286,6 +286,8 @@ export interface TodayCalendar {
   trading_days_to_entry: number | null;
   /** 未来 10 个交易日的网格标记（含今天）：只标“有资格动手的日子”，不预测宏观。 */
   upcoming?: Array<{ date: string; is_rebalance: boolean; is_entry: boolean }>;
+  /** 上月首日~下月末的全部交易日网格标记，供月历组件渲染；非交易日无条目。 */
+  grid_days?: Array<{ date: string; is_rebalance: boolean; is_entry: boolean }>;
 }
 
 /** 策略依据：进攻/防御排名快照（/api/today/context）。 */

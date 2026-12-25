@@ -1,4 +1,6 @@
-import { Card, Space, Tag, Typography } from 'antd';
+import { useMemo, useState } from 'react';
+import { Button, Card, Col, Row, Space, Tag, Typography } from 'antd';
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { DOCS_PATH } from '@/app/routes';
 import type { TodayCalendar, TodayMacroSection, TodayStatus, TodayStrategySection } from '@/api/types';
@@ -41,17 +43,141 @@ const STATE_LABEL: Record<string, { label: string; color: string }> = {
   cash: { label: '现金', color: 'default' },
 };
 
+const WEEK_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
+
 function fmtPct(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? '—' : `${(value * 100).toFixed(1)}%`;
 }
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
-
-function weekLabel(dateStr: string): string {
-  return WEEKDAYS[new Date(`${dateStr}T00:00:00`).getDay()] ?? '';
+function pad2(value: number): string {
+  return `${value}`.padStart(2, '0');
 }
 
-/** 今日决策流水线卡：把引擎当天的“翻译→提问→命中”过程原样展示在今日页。 */
+/** 月历节奏组件：轮动日 🔁、偶数日 ●、今天蓝框、上次实际换仓金底“换”。 */
+function MonthRhythmCalendar({
+  gridDays,
+  today,
+  lastRebalanceDate,
+}: {
+  gridDays: NonNullable<TodayCalendar['grid_days']>;
+  today: string;
+  lastRebalanceDate?: string | null;
+}) {
+  const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
+  const flags = useMemo(() => {
+    const map = new Map<string, { is_rebalance: boolean; is_entry: boolean }>();
+    for (const item of gridDays) map.set(item.date, item);
+    return map;
+  }, [gridDays]);
+  const months = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of gridDays) set.add(item.date.slice(0, 7));
+    return [...set].sort();
+  }, [gridDays]);
+
+  const [year, month] = viewMonth.split('-').map(Number);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const leading = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 周一起
+  const cells: Array<{ date: string | null; day: number }> = [];
+  for (let i = 0; i < leading; i += 1) cells.push({ date: null, day: 0 });
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    cells.push({ date: `${year}-${pad2(month)}-${pad2(d)}`, day: d });
+  }
+  const monthIndex = months.indexOf(viewMonth);
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <Button
+          size="small"
+          type="text"
+          icon={<LeftOutlined />}
+          disabled={monthIndex <= 0}
+          onClick={() => setViewMonth(months[monthIndex - 1])}
+        />
+        <Text strong style={{ fontSize: 13 }}>
+          {year} 年 {month} 月
+        </Text>
+        <Button
+          size="small"
+          type="text"
+          icon={<RightOutlined />}
+          disabled={monthIndex < 0 || monthIndex >= months.length - 1}
+          onClick={() => setViewMonth(months[monthIndex + 1])}
+        />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 3 }}>
+        {WEEK_HEADERS.map((w) => (
+          <div
+            key={w}
+            style={{
+              textAlign: 'center',
+              fontSize: 10.5,
+              color: 'var(--pentad-muted, #8c8c8c)',
+              paddingBottom: 2,
+            }}
+          >
+            {w}
+          </div>
+        ))}
+        {cells.map((cell, index) => {
+          if (!cell.date) return <div key={`blank-${index}`} />;
+          const flag = flags.get(cell.date);
+          const isTrading = flag != null;
+          const isToday = cell.date === today;
+          const isLastReb = lastRebalanceDate != null && cell.date === lastRebalanceDate;
+          return (
+            <div
+              key={cell.date}
+              title={
+                isTrading
+                  ? [
+                      cell.date,
+                      flag.is_rebalance ? '轮动日（同状态换票）' : '',
+                      flag.is_entry ? '偶数日（跨状态切换闸门）' : '',
+                      isLastReb ? '上次实际换仓' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : `${cell.date} 非交易日`
+              }
+              style={{
+                position: 'relative',
+                textAlign: 'center',
+                padding: '3px 0 2px',
+                borderRadius: 6,
+                minHeight: 34,
+                border: isToday ? '1.5px solid var(--pentad-blue, #1677ff)' : '1px solid transparent',
+                background: isLastReb
+                  ? 'rgba(250,173,20,0.16)'
+                  : flag?.is_rebalance
+                    ? 'rgba(207,19,34,0.08)'
+                    : 'transparent',
+                opacity: isTrading ? 1 : 0.35,
+              }}
+            >
+              <div style={{ fontSize: 11.5, lineHeight: '15px' }}>{cell.day}</div>
+              <div style={{ fontSize: 9.5, height: 13, lineHeight: '13px' }}>
+                {flag?.is_rebalance ? <span>🔁</span> : null}
+                {flag?.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : null}
+                {isLastReb ? (
+                  <span style={{ color: '#d48806', fontWeight: 700, fontSize: 9 }}>换</span>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <Text type="secondary" style={{ fontSize: 10.5, display: 'block', marginTop: 6 }}>
+        🔁 轮动日（i%6==4）· <span style={{ color: '#13c2c2' }}>●</span> 偶数日（i%2==0）·{' '}
+        <span style={{ color: '#d48806' }}>换</span> 上次实际换仓 · 蓝框 今天 · 灰显 非交易日；
+        日历只标“有资格动手的日子”，当天动不动由宏观判定决定。
+      </Text>
+    </div>
+  );
+}
+
+/** 今日决策流水线卡：左侧走当前状态的决策步骤，右侧月历看节奏，底部列今日观察项。 */
 export default function DecisionPipelineCard({
   strategy,
   macro,
@@ -81,7 +207,6 @@ export default function DecisionPipelineCard({
   const steps = state === 'attack' ? ATTACK_STEPS : state === 'defense' ? DEFENSE_STEPS : CASH_STEPS;
   const firedIndex = steps.findIndex((step) => reason && step.reasons.includes(reason));
 
-  // 翻译行的解释标签
   let translateTag: { text: string; color: string } | null = null;
   if (regime === 'bear') translateTag = { text: '判熊', color: 'green' };
   else if (risk === true) translateTag = { text: '恐慌出清', color: 'default' };
@@ -119,7 +244,7 @@ export default function DecisionPipelineCard({
         </Space>
       }
     >
-      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+      <Space direction="vertical" size={10} style={{ width: '100%' }}>
         <Text type="secondary" style={{ fontSize: 12.5 }}>
           判熊 = 危险象限{risk == null ? '' : risk ? ' ✓' : ' ✗'} 且 up10 &gt; 本侧线；
           up10 <Text strong>{fmtPct(up10)}</Text> vs {state === 'defense' ? '防御' : '进攻'}线{' '}
@@ -132,97 +257,67 @@ export default function DecisionPipelineCard({
             </Text>
           )}
         </Text>
-        <Space direction="vertical" size={6} style={{ width: '100%' }}>
-          {steps.map((step, index) => {
-            const fired = index === firedIndex;
-            const passed = firedIndex >= 0 && index < firedIndex;
-            return (
-              <div
-                key={step.no}
-                style={{
-                  display: 'flex',
-                  gap: 10,
-                  alignItems: 'baseline',
-                  padding: '6px 10px',
-                  borderRadius: 8,
-                  border: fired ? '1px solid var(--pentad-up)' : '1px solid transparent',
-                  background: fired ? 'rgba(207,19,34,0.07)' : 'transparent',
-                  opacity: !fired && firedIndex >= 0 ? 0.55 : 1,
-                }}
-              >
-                <Text style={{ fontWeight: 700, minWidth: 18 }}>{step.no}</Text>
-                <Text type="secondary" style={{ fontSize: 12.5, minWidth: 150 }}>
-                  {step.cond}
-                </Text>
-                <Text strong style={{ fontSize: 13, color: fired ? 'var(--pentad-up)' : undefined }}>
-                  {step.action}
-                </Text>
-                <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>
-                  {fired ? (
-                    <Tag color="red" style={{ marginInlineEnd: 0 }}>
-                      命中
-                    </Tag>
-                  ) : passed ? (
-                    <Text type="secondary" style={{ fontSize: 11 }}>
-                      未命中
-                    </Text>
-                  ) : (
-                    <Text type="secondary" style={{ fontSize: 11 }}>
-                      未走到
-                    </Text>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </Space>
-        {calendar?.upcoming && calendar.upcoming.length > 0 ? (
-          <div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {calendar.upcoming.map((day) => {
-                const isToday = day.date === status?.today;
+        <Row gutter={[12, 12]}>
+          <Col xs={24} md={13}>
+            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+              {steps.map((step, index) => {
+                const fired = index === firedIndex;
+                const passed = firedIndex >= 0 && index < firedIndex;
                 return (
                   <div
-                    key={day.date}
-                    title={`${day.date}${day.is_rebalance ? ' · 轮动日' : ''}${day.is_entry ? ' · 偶数日' : ''}`}
+                    key={step.no}
                     style={{
-                      minWidth: 52,
-                      textAlign: 'center',
-                      padding: '4px 2px',
-                      borderRadius: 6,
-                      border: isToday
-                        ? '1px solid var(--pentad-blue, #1677ff)'
-                        : '1px solid var(--pentad-border, #2a3442)',
-                      background: day.is_rebalance ? 'rgba(207,19,34,0.08)' : 'transparent',
+                      display: 'flex',
+                      gap: 8,
+                      alignItems: 'baseline',
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      border: fired ? '1px solid var(--pentad-up)' : '1px solid transparent',
+                      background: fired ? 'rgba(207,19,34,0.07)' : 'transparent',
+                      opacity: !fired && firedIndex >= 0 ? 0.55 : 1,
                     }}
                   >
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: isToday ? 'var(--pentad-blue, #1677ff)' : 'var(--pentad-text, #d8dee6)',
-                        fontWeight: isToday ? 700 : 400,
-                      }}
-                    >
-                      {day.date.slice(5)}
+                    <Text style={{ fontWeight: 700, minWidth: 16 }}>{step.no}</Text>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {step.cond}
+                      </Text>
+                      <div>
+                        <Text strong style={{ fontSize: 12.5, color: fired ? 'var(--pentad-up)' : undefined }}>
+                          {step.action}
+                        </Text>
+                      </div>
                     </div>
-                    <div style={{ fontSize: 10, color: 'var(--pentad-muted, #8c8c8c)' }}>
-                      周{weekLabel(day.date)}
-                    </div>
-                    <div style={{ fontSize: 11, height: 16, lineHeight: '16px' }}>
-                      {day.is_rebalance ? '🔁' : ''}
-                      {day.is_entry ? <span style={{ color: '#13c2c2' }}>●</span> : ''}
-                    </div>
+                    <span style={{ whiteSpace: 'nowrap' }}>
+                      {fired ? (
+                        <Tag color="red" style={{ marginInlineEnd: 0 }}>
+                          命中
+                        </Tag>
+                      ) : passed ? (
+                        <Text type="secondary" style={{ fontSize: 11 }}>
+                          未命中
+                        </Text>
+                      ) : (
+                        <Text type="secondary" style={{ fontSize: 11 }}>
+                          未走到
+                        </Text>
+                      )}
+                    </span>
                   </div>
                 );
               })}
-            </div>
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              🔁 轮动日（i%6==4，同状态换票）· <span style={{ color: '#13c2c2' }}>●</span>{' '}
-              偶数日（i%2==0，防御转攻/建仓闸门）· 蓝框=今天；日历只标“有资格动手的日子”，
-              当天动不动仍由宏观判定决定。
-            </Text>
-          </div>
-        ) : null}
+            </Space>
+          </Col>
+          <Col xs={24} md={11}>
+            {calendar?.grid_days && calendar.grid_days.length > 0 && status ? (
+              <MonthRhythmCalendar
+                gridDays={calendar.grid_days}
+                today={status.today}
+                lastRebalanceDate={src.last_rebalance_date}
+              />
+            ) : null}
+          </Col>
+        </Row>
         <Space wrap size={6}>
           {up10 != null && risk === true && regime === 'bear' ? (
             <Tag color="green" style={{ marginInlineEnd: 0 }}>

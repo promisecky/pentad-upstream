@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.finance.allweather.engine.calendar import (
@@ -62,6 +62,27 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
                     "is_entry": bool(is_entry_node(dates, day)),
                 }
             )
+    # 月历网格标记：上月首日至下月末的全部交易日（前端按月份渲染，非交易日无条目）；
+    # 同样只标网格资格，不标“会不会动手”。
+    grid_days: list[dict[str, Any]] = []
+    if dates:
+        today_d = datetime.strptime(today, "%Y-%m-%d").date()
+        first_this = today_d.replace(day=1)
+        prev_first = (first_this - timedelta(days=1)).replace(day=1)
+        month_after_next = first_this + timedelta(days=31 * 3)
+        after_next_first = month_after_next.replace(day=1)
+        lo, hi = prev_first.isoformat(), after_next_first.isoformat()
+        i = bisect_left(dates, lo)
+        while i < len(dates) and dates[i] < hi:
+            day = dates[i]
+            grid_days.append(
+                {
+                    "date": day,
+                    "is_rebalance": bool(is_rebalance_node(dates, day)),
+                    "is_entry": bool(is_entry_node(dates, day)),
+                }
+            )
+            i += 1
     return {
         "is_rebalance_day": is_rebalance_day,
         "next_rebalance_date": next_date,
@@ -70,4 +91,5 @@ def rebalance_calendar(today: str) -> dict[str, Any]:
         "next_entry_date": next_entry_date,
         "trading_days_to_entry": entry_remaining,
         "upcoming": upcoming,
+        "grid_days": grid_days,
     }
