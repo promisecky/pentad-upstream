@@ -32,6 +32,7 @@ export default function TodayData() {
         source: data.strategy.source,
         as_of: data.strategy.as_of,
         data: data.strategy.mode === 'preview' ? data.strategy.preview : data.official.data,
+        flips: data.strategy.flips,
       }
     : undefined;
 

@@ -428,6 +428,17 @@ export default function DecisionPipelineCard({
           </Col>
         </Row>
         <Space wrap size={6}>
+          {strategy?.flips && strategy.flips.state_flips > 0 ? (
+            <Tag
+              color="orange"
+              style={{ marginInlineEnd: 0 }}
+              title={`盘中 ${strategy.flips.samples} 份快照：牛熊翻转 ${strategy.flips.regime_flips} 次、动作翻转 ${strategy.flips.state_flips} 次${
+                strategy.flips.last_flip_at ? `，最近一次 ${strategy.flips.last_flip_at}` : ''
+              }。跳变越多说明读数越贴近阈值线，收盘结算才是定论。`}
+            >
+              ⚡ 今日判定已跳变 {strategy.flips.state_flips} 次
+            </Tag>
+          ) : null}
           {up10 != null && risk === true && regime === 'bear' ? (
             <Tag color="green" style={{ marginInlineEnd: 0 }}>
               熊已确认：up10 高于本侧线 {(up10 * 100 - line).toFixed(1)}pp

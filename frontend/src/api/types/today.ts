@@ -295,12 +295,21 @@ export interface TodayRankingsSection {
   defense: TodaySnapshot<TodayRankingPayload> | null;
 }
 
+/** 当日盘中 preview 判定跳变统计（只读快照序列）。 */
+export interface TodayDecisionFlips {
+  samples: number;
+  state_flips: number;
+  regime_flips: number;
+  last_flip_at: string | null;
+}
+
 /** /api/today 返回的策略视图元信息；preview 模式携带预估 payload，official 模式复用 official.data。 */
 export interface TodayStrategyOverview {
   mode: 'preview' | 'official';
   source: string;
   as_of: string | null;
   preview: TodayAllweatherPreview | null;
+  flips?: TodayDecisionFlips | null;
 }
 
 /** 组件使用的已解析策略 section（official 模式 data 指向 official.data）。 */
@@ -309,6 +318,7 @@ export interface TodayStrategySection {
   source: string;
   as_of: string | null;
   data: TodayAllweatherPreview | TodayOfficial | null;
+  flips?: TodayDecisionFlips | null;
 }
 
 /** 最新已落库正式记录；同时供当前持仓与策略 official 模式使用。 */

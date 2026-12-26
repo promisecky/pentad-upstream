@@ -42,7 +42,11 @@ def _strategy_section(
     strategy: str | None,
     preview_kind: str,
 ) -> dict[str, Any]:
-    """读取今日策略视图：已结算用 official；盘中只读已物化的对应策略 preview 快照。"""
+    """读取今日策略视图：已结算用 official；盘中只读已物化的对应策略 preview 快照。
+
+    返回附带 `flips`：当日盘中 preview 的判定跳变统计（快照 <2 份为 None），
+    供流水线卡展示“今日已跳变 N 次”；只读快照表，不重算 preview。
+    """
     moment = _now(now)
     today = _today(moment)
     status_data = status(now=moment)
@@ -54,6 +58,7 @@ def _strategy_section(
             "source": "official",
             "as_of": (official_data or {}).get("created_at"),
             "preview": None,
+            "flips": _decision_flips(get_conn(), today),
         }
 
     calendar = get_calendar_api()
@@ -67,6 +72,7 @@ def _strategy_section(
                 "source": "preview",
                 "as_of": payload.get("generated_at") or snapshot["snapshot_at"],
                 "preview": payload,
+                "flips": _decision_flips(conn, today),
             }
         # 未到定时快照窗口或尚无物化快照时，不在此处计算 preview；回退最近正式记录。
 
@@ -76,6 +82,41 @@ def _strategy_section(
         "source": "official",
         "as_of": (official_data or {}).get("created_at"),
         "preview": None,
+        "flips": _decision_flips(get_conn(), today),
+    }
+
+
+def _decision_flips(conn, day: str) -> dict[str, Any] | None:
+    """统计当日盘中 preview 快照的判定跳变（只读 today_snapshot，不做任何预测）。
+
+    - `state_flips`：动作（目标状态）相邻变化次数；
+    - `regime_flips`：牛熊判定相邻变化次数；
+    - 快照 <2 份返回 None（无从谈起）。
+    """
+    series = today_repo.day_series(conn, today_repo.PREVIEW_KIND, day)
+    if len(series) < 2:
+        return None
+    state_flips = 0
+    regime_flips = 0
+    last_flip_at: str | None = None
+    prev_state = None
+    prev_regime = None
+    for item in series:
+        payload = item["payload"]
+        state = payload.get("state")
+        regime = payload.get("regime")
+        if prev_state is not None and (state != prev_state or regime != prev_regime):
+            if state != prev_state:
+                state_flips += 1
+            if regime != prev_regime:
+                regime_flips += 1
+            last_flip_at = item["snapshot_at"]
+        prev_state, prev_regime = state, regime
+    return {
+        "samples": len(series),
+        "state_flips": state_flips,
+        "regime_flips": regime_flips,
+        "last_flip_at": last_flip_at,
     }
 
 

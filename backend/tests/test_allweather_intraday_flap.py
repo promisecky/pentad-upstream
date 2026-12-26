@@ -133,3 +133,35 @@ def test_defense_exit_needs_both_band_and_even_day() -> None:
     )
     assert even_exit.state == ATTACK
     assert even_exit.reason == "defense_exit"
+
+
+def test_flips_counted_from_today_snapshot_series() -> None:
+    """展示层跳变统计：从当日 preview 快照序列数出翻转次数（只读，不重算）。"""
+    import sqlite3
+
+    from app.application.queries.today.allweather import _decision_flips
+    from app.composition import ensure_schemas
+    from app.finance.today.data.repo import PREVIEW_KIND
+    from app.finance.today.data.store import save_snapshot
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    ensure_schemas(conn)
+    day = "2026-09-16"
+    series = [
+        ("2026-09-16 10:00:00", "attack", "bull"),
+        ("2026-09-16 10:01:00", "defense", "bear"),  # 跳变 1
+        ("2026-09-16 10:02:00", "defense", "bear"),  # 不变
+        ("2026-09-16 10:03:00", "attack", "bull"),  # 跳变 2
+    ]
+    for ts, state, regime in series:
+        save_snapshot(conn, PREVIEW_KIND, day, ts, {"state": state, "regime": regime})
+    flips = _decision_flips(conn, day)
+    assert flips is not None
+    assert flips["samples"] == 4
+    assert flips["state_flips"] == 2
+    assert flips["regime_flips"] == 2
+    assert flips["last_flip_at"] == "2026-09-16 10:03:00"
+    # 无快照/单快照日返回 None，不抛错
+    assert _decision_flips(conn, "2026-09-17") is None
+    conn.close()

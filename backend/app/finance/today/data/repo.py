@@ -23,6 +23,26 @@ def _decode(blob: bytes) -> dict[str, Any]:
     return json.loads(zlib.decompress(blob).decode("utf-8"))
 
 
+def day_series(
+    conn: sqlite3.Connection,
+    kind: str,
+    trade_date: str,
+) -> list[dict[str, Any]]:
+    """某日全部快照（时间正序）；用于统计盘中判定跳变，只读。"""
+    rows = conn.execute(
+        "SELECT snapshot_at, payload FROM today_snapshot "
+        "WHERE kind=? AND trade_date=? ORDER BY snapshot_at",
+        (kind, trade_date),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            out.append({"snapshot_at": str(row[0]), "payload": _decode(row[1])})
+        except Exception:  # noqa: BLE001 - 单份损坏不影响统计
+            continue
+    return out
+
+
 def latest(
     conn: sqlite3.Connection,
     kind: str,
