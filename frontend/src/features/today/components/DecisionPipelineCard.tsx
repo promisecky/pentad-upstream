@@ -6,7 +6,7 @@ import { DOCS_PATH } from '@/app/routes';
 import type { RebalanceEvent } from '@/api/types/allweather';
 import type { TodayCalendar, TodayMacroSection, TodayStatus, TodayStrategySection } from '@/api/types';
 import { useCalendarMonth } from '@/features/calendar/useCalendar';
-import { useRebalanceEvents } from '@/features/allweather/useAllWeather';
+import { useAllWeatherDay, useRebalanceEvents } from '@/features/allweather/useAllWeather';
 
 const { Text } = Typography;
 
@@ -193,6 +193,11 @@ function MonthRhythmCalendar({
 
 /** 换仓详情弹窗：牛熊、状态转移、原因与进出标的。 */
 function RebalanceDetail({ entry, onClose }: { entry: RebalanceEvent | null; onClose: () => void }) {
+  const day = useAllWeatherDay(entry?.date ?? null);
+  const positions = (day.data?.positions ?? []) as Array<{ code: string; name?: string | null; weight: number }>;
+  const st = day.data?.state as
+    | { cash_weight?: number | null; closed_segment_return?: number | null; nav?: number | null }
+    | undefined;
   return (
     <Modal
       open={entry != null}
@@ -256,6 +261,39 @@ function RebalanceDetail({ entry, onClose }: { entry: RebalanceEvent | null; onC
                 </Text>
               )}
             </div>
+          </div>
+          <div>
+            <Text strong style={{ fontSize: 12.5 }}>
+              换仓后持仓
+            </Text>
+            <div style={{ marginTop: 4 }}>
+              {day.isLoading ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>加载当日持仓…</Text>
+              ) : positions.length ? (
+                positions.map((pos) => (
+                  <Tag key={pos.code} style={{ marginBottom: 4 }}>
+                    {pos.name ?? pos.code} {pos.code}{' '}
+                    <Text strong style={{ color: '#1677ff' }}>
+                      {(pos.weight * 100).toFixed(1)}%
+                    </Text>
+                  </Tag>
+                ))
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>—</Text>
+              )}
+              {st && (st.cash_weight ?? 0) > 0.0001 ? (
+                <Tag style={{ marginBottom: 4 }}>现金 {(st.cash_weight! * 100).toFixed(1)}%</Tag>
+              ) : null}
+            </div>
+            {st?.closed_segment_return != null ? (
+              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+                该段收益{' '}
+                <Text style={{ color: st.closed_segment_return >= 0 ? '#cf1322' : '#389e0d' }}>
+                  {`${st.closed_segment_return > 0 ? '+' : ''}${(st.closed_segment_return * 100).toFixed(2)}%`}
+                </Text>
+                {' '}· 期末净值 {st.nav != null ? Number(st.nav).toFixed(4) : '—'}
+              </Text>
+            ) : null}
           </div>
           <Text type="secondary" style={{ fontSize: 11.5 }}>
             仅展示最近 5 次换仓的完整明细；更早记录请到
