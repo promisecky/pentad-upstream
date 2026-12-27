@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import type { RecordsOverviewRow } from '@/api/types/records';
@@ -71,6 +71,10 @@ export default function MobileRecords() {
   const overview = useRecordsOverview(start, null);
   const rows = useMemo(() => overview.data?.rows ?? [], [overview.data]);
   const [zoom, setZoom] = useState<{ s: number; e: number } | null>(null);
+  const rowsRef = useRef<RecordsOverviewRow[]>([]);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
   const [checked, setChecked] = useState<Record<string, boolean>>({ allweather: true, pure_attack: false, pure_defense: false, attack_cash: false, hs300: false });
   const [sheetDate, setSheetDate] = useState<string | null>(null);
   const day = useAllWeatherDay(sheetDate);
@@ -130,22 +134,25 @@ export default function MobileRecords() {
     };
   }, [rows, checked, episodes]);
 
-  const onEvents = useMemo(() => ({
-    datazoom: (ev: { start?: number; end?: number; batch?: Array<{ start?: number; end?: number }> }) => {
-      if (rows.length < 2) return;
-      const dz = ev?.batch?.[0] ?? ev;
+  /** 与桌面记录页同款：datazoom 读滑块区间联动指标；zr 点击把 x 像素换算成日期开弹层。 */
+  const onChartReady = (chart: import('echarts').ECharts) => {
+    chart.on('datazoom', () => {
+      const n = rowsRef.current.length;
+      if (n < 2) return;
+      const dz = (chart.getOption().dataZoom as Array<{ start?: number; end?: number }>)[0];
       const s0 = dz?.start ?? 0;
       const e0 = dz?.end ?? 100;
       if (s0 <= 0.5 && e0 >= 99.5) { setZoom(null); return; }
-      const s = Math.max(0, Math.round((s0 / 100) * (rows.length - 1)));
-      const e = Math.min(rows.length - 1, Math.round((e0 / 100) * (rows.length - 1)));
+      const s = Math.max(0, Math.round((s0 / 100) * (n - 1)));
+      const e = Math.min(n - 1, Math.round((e0 / 100) * (n - 1)));
       if (e - s >= 1) setZoom({ s, e });
-    },
-    click: (p: { dataIndex?: number }) => {
-      const r = rows[p?.dataIndex ?? -1];
+    });
+    chart.getZr().on('click', (event: { offsetX: number; offsetY: number }) => {
+      const idx = chart.convertFromPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY]);
+      const r = rowsRef.current[Math.round(idx?.[0] ?? -1)];
       if (r) setSheetDate(r.date);
-    },
-  }), [rows]);
+    });
+  };
 
   const last = rows[rows.length - 1];
   const st = (day.data as { state?: Record<string, unknown> } | undefined)?.state;
@@ -185,7 +192,7 @@ export default function MobileRecords() {
           ))}
         </div>
         {overview.isLoading ? <div className="m-loading">记录加载中…</div> : rows.length < 2 ? <div className="m-loading">该区间暂无数据</div> : (
-          <ThemedECharts option={option} onEvents={onEvents} style={{ height: 300 }} notMerge lazyUpdate />
+          <ThemedECharts option={option} onChartReady={onChartReady} style={{ height: 300 }} notMerge lazyUpdate />
         )}
         {metrics.length ? (
           <div style={{ marginTop: 8 }}>

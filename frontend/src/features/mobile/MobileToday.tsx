@@ -420,7 +420,7 @@ export default function MobileToday() {
           {v.picks.attack.map((x) => (
             <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
               <span className={`pr ${x.rank <= 5 ? 'top' : ''}`}>{x.rank}</span>
-              <span className="pn">{x.name}{x.held ? ' · 持仓中' : ''}</span>
+              <span className="pn">{x.name}{x.held ? ' · 持仓中' : ''} <i className="pcd">{x.code}</i></span>
               <span className="ps">{x.scoreText}</span>
               <span className={`pv ${x.pctTone}`}>{x.pctText}</span>
             </div>
@@ -429,7 +429,7 @@ export default function MobileToday() {
           {v.picks.defense.map((x) => (
             <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
               <span className="pr">{x.rank}</span>
-              <span className="pn">{x.name}{x.held ? ' · 持仓中' : ''}</span>
+              <span className="pn">{x.name}{x.held ? ' · 持仓中' : ''} <i className="pcd">{x.code}</i></span>
               <span className="ps">{x.scoreText}</span>
               <span className={`pv ${x.pctTone}`}>{x.pctText}</span>
             </div>
@@ -448,7 +448,9 @@ export default function MobileToday() {
           <div className="m-note">{v.pure.action}</div>
           {v.pure.top.map((x) => (
             <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
-              <span className="pn">{x.name}</span><span className="ps">{x.weight}</span><span className={`pv ${x.t}`}>{x.ret}</span>
+              <span className="pr" />
+              <span className="pn">{x.name} <i className="pcd">{x.code}</i></span>
+              <span className="ps">{x.weight}</span><span className={`pv ${x.t}`}>{x.ret}</span>
             </div>
           ))}
           <div className="m-note" style={{ marginTop: 8 }}>强制牛市假设下的对照策略，保留波动率/主题/拆分风控；仅对照进攻端持仓，不代表当前信号。</div>

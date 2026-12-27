@@ -232,3 +232,9 @@
 .m-seg-row .l2 .down { color: var(--m-down); }
 .m-seg-row .l2 .dd { font-style: normal; color: var(--m-text-3); }
 .m-rk-name .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-pick .pcd { font-style: normal; font-size: 10px; color: var(--m-text-3); font-family: monospace; margin-left: 4px; font-weight: 400; }
+
+.m-kv .k { white-space: nowrap; }
+.m-kv .v { flex: 1; text-align: right; }
+.m-link-row.static { opacity: .65; }
+.m-link-row.static .m-link-a { display: none; }

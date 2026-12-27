@@ -127,10 +127,14 @@ export default function MobileRankings() {
     return all.filter((x) => x.code.includes(k) || x.name.toLowerCase().includes(k) || x.theme.toLowerCase().includes(k));
   }, [lists, side, kw]);
 
-  const heldChips = useMemo(
-    () => [...lists.attack, ...lists.defense].filter((x) => x.held),
-    [lists],
-  );
+  const heldChips = useMemo(() => {
+    const seen = new Set<string>();
+    const out: RankItem[] = [];
+    [...lists.attack, ...lists.defense].forEach((x) => {
+      if (x.held && !seen.has(x.code)) { seen.add(x.code); out.push(x); }
+    });
+    return out;
+  }, [lists]);
 
   if (ctx.isLoading) return <div className="m-loading">排名加载中…</div>;
   if (ctx.isError || !lists.attack.length) return <div className="m-loading">排名数据不可用（快照缺失或后端不可达）</div>;

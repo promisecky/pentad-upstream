@@ -98,11 +98,10 @@ export default function MobileMy() {
           <span className="m-note">宏观象限 · 两套策略 · 攻防因子 · 市场认知 · 引擎</span>
           <span className="m-link-a">›</span>
         </button>
-        <button type="button" className="m-link-row" onClick={() => navigate('/dictionary/data/etfs')}>
+        <div className="m-link-row static">
           <span className="m-link-t">数据字典</span>
-          <span className="m-note">ETF 清单 · 分类 · 宏观 · 排名 · 全天候</span>
-          <span className="m-link-a">›</span>
-        </button>
+          <span className="m-note">含重建等运维操作，请在桌面版使用</span>
+        </div>
       </div>
 
       <div className="m-card">

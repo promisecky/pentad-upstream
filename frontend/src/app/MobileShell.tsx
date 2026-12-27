@@ -1,7 +1,6 @@
 import { BarChartOutlined, HomeOutlined, LeftOutlined, MoonOutlined, PieChartOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
 import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { isDataDataset, dataLibraryPath } from '@/app/routes';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from '@/theme/themeContext';
 import { writeLayoutPref } from './useIsMobile';
 import '@/features/mobile/mobile.css';
@@ -12,7 +11,6 @@ const MobileRecords = lazy(() => import('@/features/mobile/MobileRecords'));
 const MobileMy = lazy(() => import('@/features/mobile/MobileMy'));
 const EtfDetail = lazy(() => import('@/features/etfs/EtfDetailPage'));
 const DocsPage = lazy(() => import('@/features/docs/DocsPage'));
-const DataDictionary = lazy(() => import('@/features/dictionary/DataDictionaryPage'));
 
 const TABS = [
   { key: 'today', path: '/m/today', label: '今天', icon: <HomeOutlined /> },
@@ -42,16 +40,6 @@ function SubPage({ title, children }: { title: string; children: ReactNode }) {
       </div>
       <div className="m-sub-body">{children}</div>
     </div>
-  );
-}
-
-function DataLibrarySub() {
-  const { dataset } = useParams();
-  if (!isDataDataset(dataset)) return <Navigate to={dataLibraryPath()} replace />;
-  return (
-    <SubPage title="数据字典">
-      <DataDictionary tab="data" dataset={dataset} />
-    </SubPage>
   );
 }
 
@@ -99,7 +87,7 @@ export default function MobileShell() {
             <Route path="/etf/:code" element={<SubPage title="ETF 详情"><EtfDetail /></SubPage>} />
             <Route path="/docs" element={<SubPage title="文档"><DocsPage /></SubPage>} />
             <Route path="/docs/:slug" element={<SubPage title="文档"><DocsPage /></SubPage>} />
-            <Route path="/dictionary/data/:dataset" element={<DataLibrarySub />} />
+            <Route path="/dictionary/data/:dataset" element={<Navigate to="/m/my" replace />} />
             <Route path="*" element={<Navigate to="/m/today" replace />} />
           </Routes>
         </Suspense>
