@@ -55,9 +55,23 @@ initial_hold、up10_missing（缺失按判熊）。
 在 `rehearsal.py::SCENARIOS` 加一行（state/risk/up10/grid/expect/next_state），
 并同步 `rehearsal_ui.cjs::SCENARIOS` 的 reasonText；Tier 1 在矩阵测试里补断言。
 
+## 预演 harness 自身的坑（已修，勿回退）
+
+- **基线恢复**：`set_grid` 的日历删除与 `set_state` 的 cash 持仓清空都会跨场景累积破坏世界，
+  首次运行时把基线快照存到 `cal_baseline.json` / `state_baseline.json` / `pos_baseline.json`，
+  每次 apply 先恢复再改
+- **日历延伸**：真实日历止于年末，`prepare` 补 2027 年 1 月工作日，否则 calendar section
+  的"下次换仓"合法为空、chip 显示"—"
+- **服务生命周期**：`--cleanup` 删库后运行中的 uvicorn 仍持有旧 fd（WAL 更会污染新副本）；
+  顺序必须 kill → rm → prepare → start
+- **UI 断言取文本时机**：must/forbid 在桌面阶段取 `innerText`（移动壳 chip 文案不同）；
+  chip 断言用完整前缀「换仓日 今天/下次」「偶数日 今天/下次」，避免误伤月历图例「● 偶数日」
+
 ## 已固化的历史发现（回归锚点）
 
 1. `cash_enter` 是牛攻熊空专用第 12 个 reason（转现金不复用 defense_enter）——引擎正确，勿"修"
 2. 防御态偶数日但非轮动节点 + 判熊 → `defense_hold` 而非 defense_rebalance（再平衡只认 6k+4）
 3. 移动端"今日动作"必须 preview.reason_text 优先（曾因读 official 显示昨日原因）
 4. WAL 模式库不能直接拷文件（丢未 checkpoint 页），必须 sqlite3.backup
+5. 信息按持仓状态裁剪（2026-12-27 精简）：进攻态不展示偶数日/下次允许建仓，现金态不展示换仓日/调仓网格；
+   熊已确认/出清生效/安全区三 tag、"××盯…"观察句、"今日无拆分插队"属重复表述已删（无事不报）

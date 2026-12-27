@@ -32,11 +32,6 @@ const LANE_STEPS: Record<string, { no: string; cond: string; action: string; rea
     { no: '②', cond: '奇数日', action: '💤 持币等待', reasons: ['initial_hold', 'bear_cash_hold'] },
   ],
 };
-const STATE_WATCH: Record<string, string> = {
-  attack: '进攻盯 🔁 轮动日；例外：转熊当日 / 拆分插队',
-  defense: '防御盯 ⏳ 偶数日（转攻门）+ 🔁 再平衡',
-  cash: '现金盯 ⏳ 偶数日建仓',
-};
 const KIND_TEXT: Record<string, string> = { scheduled: '轮动调仓', entry: '建仓·转攻', defense_switch: '防御切换', immediate: '即时换仓' };
 const MODE_TITLE: Record<string, string> = {
   simulated_today: '今日模拟换仓 · 盘中计算，不落库',
@@ -204,17 +199,20 @@ export default function MobileToday() {
       judgeLine = '判熊 = 危险象限 ✓ 且 up10 > 本侧线；up10 缺失 → 按判熊处理（引擎口径）';
     }
 
+    // 信息精简：判定行已含 up10/滞回数字，不再重复三态 tag；拆分无事不报；观察句与泳道重复已删
+    const v_dueNote = cal.is_rebalance_day ? '换仓日：今天 ✓' : cal.next_rebalance_date ? `下次换仓 ${cal.next_rebalance_date}` : '—';
+    const v_entryNote = cal.is_entry_day ? '偶数日：今天 ✓' : cal.next_entry_date ? `下次偶数日 ${cal.next_entry_date}` : '—';
+    // 信息精简：判定行已含 up10/滞回数字，不再重复三态 tag；拆分无事不报；观察句与泳道重复已删
     const watchTags: { text: string; cls: string }[] = [];
-    if (up10 != null && risk === true && regime === 'bear') watchTags.push({ text: `熊已确认：up10 高于本侧线 ${(up10 * 100 - line).toFixed(1)}pp`, cls: 'green' });
-    else if (up10 != null && risk === true && regime !== 'bear') watchTags.push({ text: `出清生效：up10 需再升 ${(line - up10 * 100).toFixed(1)}pp`, cls: '' });
-    else if (risk === false) watchTags.push({ text: '安全区：转熊需先进入危险象限', cls: 'red' });
-    if (src.split_trigger != null) {
+    if (src.split_trigger === true) {
       const hits = src.split_hit_codes || [];
-      if (src.split_trigger && hits.length) watchTags.push({ text: `⚠️ 拆分 T+1 命中持仓：${hits.join('、')}`, cls: 'amber' });
-      else if (src.split_trigger) watchTags.push({ text: '拆分 T+1 有事件但未命中持仓', cls: '' });
-      else watchTags.push({ text: '今日无拆分插队', cls: '' });
+      if (hits.length) watchTags.push({ text: `⚠️ 拆分 T+1 命中持仓：${hits.join('、')}`, cls: 'amber' });
+      else watchTags.push({ text: '拆分 T+1 有事件但未命中持仓', cls: '' });
     }
-    if (STATE_WATCH[state]) watchTags.push({ text: STATE_WATCH[state], cls: '' });
+    const calendarNote = [
+      state !== 'cash' ? v_dueNote : '',
+      state !== 'attack' ? v_entryNote : '',
+    ].filter(Boolean).join(' · ');
 
     const seg = c?.segment;
     let segmentLine: { label: string; text: string; tone: string } | null = null;
@@ -319,8 +317,9 @@ export default function MobileToday() {
       regimeCls: regime === 'bear' ? 'green' : 'red',
       stateLabel: sm.label, stateCls: sm.cls, verdict, steps, judgeLine, watchTags,
       segmentLine, segLabel,
-      dueNote: cal.is_rebalance_day ? '换仓日：今天 ✓' : cal.next_rebalance_date ? `下次换仓 ${cal.next_rebalance_date}` : '—',
-      entryNote: cal.is_entry_day ? '偶数日：今天 ✓' : cal.next_entry_date ? `下次偶数日 ${cal.next_entry_date}` : '—',
+      dueNote: v_dueNote,
+      entryNote: v_entryNote,
+      calendarNote,
       action: src.reason_text || official.reason_text || reason || '—',
       nav: official.nav != null ? official.nav.toFixed(4) : '—',
       dayReturn: spct(official.day_return), dayTone: tone(official.day_return),
@@ -364,7 +363,7 @@ export default function MobileToday() {
 
       {/* 决策流水线 */}
       <div className="m-card">
-        <div className="m-card-title">决策流水线<span className="m-sub">{v.dueNote} · {v.entryNote}</span></div>
+        <div className="m-card-title">决策流水线<span className="m-sub">{v.calendarNote}</span></div>
         {v.judgeLine ? <div className="m-judge">{v.judgeLine}</div> : null}
         {v.steps.map((s) => (
           <div key={s.no} className={`m-lane ${s.cls}`}>

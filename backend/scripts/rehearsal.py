@@ -20,9 +20,11 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import zlib
+from datetime import date, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -91,6 +93,12 @@ def prepare() -> None:
     dst.close()
     with _conn() as conn:
         conn.execute("INSERT OR IGNORE INTO trade_calendar(date) VALUES (?)", (TODAY,))
+        # 真实日历止于 12-31：补 2027 年 1 月工作日，保证 calendar section 能给出"下次换仓/偶数日"
+        probe = date(2027, 1, 4)
+        while probe <= date(2027, 1, 29):
+            if probe.weekday() < 5:
+                conn.execute("INSERT OR IGNORE INTO trade_calendar(date) VALUES (?)", (probe.isoformat(),))
+            probe += timedelta(days=1)
     print(f"prepared copy at {DB}")
 
 
@@ -103,8 +111,9 @@ def cleanup() -> None:
         marker.unlink()
         now = _md5(SRC_DB)
         print(f"original db md5 unchanged: {original == now} ({now[:12]})")
-    if HOME.exists() and not any(HOME.iterdir()):
-        HOME.rmdir()
+    if HOME.exists():
+        shutil.rmtree(HOME)
+        print("rehearsal home removed")
 
 
 def _calendar(conn: sqlite3.Connection) -> list[str]:
@@ -134,29 +143,43 @@ def set_grid(conn: sqlite3.Connection, grid: str) -> None:
     raise RuntimeError(f"failed to reach grid {grid}")
 
 
+STATE_BASELINE = HOME / "state_baseline.json"
+POS_BASELINE = HOME / "pos_baseline.json"
+
+
 def set_state(conn: sqlite3.Connection, state: str) -> None:
-    conn.execute("DELETE FROM allweather_state_daily WHERE date>=?", (TODAY,))
-    conn.execute("DELETE FROM allweather_position_daily WHERE date>=?", (TODAY,))
-    if state == "defense":
-        conn.execute(
-            "UPDATE allweather_state_daily SET state='defense', state_before='defense', regime='bear',"
-            " reason='defense_hold', is_rebalance=0 WHERE date=?",
-            (PREV,),
-        )
-        return
-    if state == "attack":
-        conn.execute(
-            "UPDATE allweather_state_daily SET state='attack', state_before='attack', regime='bull',"
-            " reason='attack_hold', is_rebalance=0 WHERE date=?",
-            (PREV,),
-        )
-        return
+    """先恢复 PREV 的 state/position 基线（cash 场景会删持仓行，防跨场景累积破坏），再改状态。"""
+    if not STATE_BASELINE.exists():
+        row = conn.execute("SELECT * FROM allweather_state_daily WHERE date=?", (PREV,)).fetchone()
+        cols = list(row.keys())
+        STATE_BASELINE.write_text(json.dumps({"cols": cols, "row": [row[c] for c in cols]}))
+        pos_rows = conn.execute(
+            "SELECT code,name,sleeve,weight,close,price_date,stale,entry_date"
+            " FROM allweather_position_daily WHERE date=?", (PREV,),
+        ).fetchall()
+        POS_BASELINE.write_text(json.dumps([list(r) for r in pos_rows]))
+    conn.execute("DELETE FROM allweather_state_daily WHERE date>=?", (PREV,))
+    conn.execute("DELETE FROM allweather_position_daily WHERE date>=?", (PREV,))
+    base = json.loads(STATE_BASELINE.read_text())
     conn.execute(
-        "UPDATE allweather_state_daily SET state='cash', state_before='cash', regime='bull',"
-        " reason='initial_hold', cash_weight=1.0, positions_count=0 WHERE date=?",
-        (PREV,),
+        f"INSERT INTO allweather_state_daily({','.join(base['cols'])})"
+        f" VALUES ({','.join('?' * len(base['cols']))})", base["row"],
     )
-    conn.execute("DELETE FROM allweather_position_daily WHERE date=?", (PREV,))
+    for r in json.loads(POS_BASELINE.read_text()):
+        conn.execute(
+            "INSERT INTO allweather_position_daily(date,code,name,sleeve,weight,close,price_date,stale,entry_date)"
+            " VALUES (?,?,?,?,?,?,?,?,?)", [PREV, *r],
+        )
+    conn.execute(
+        "UPDATE allweather_state_daily SET state=?, state_before=?, regime=?, reason=?, is_rebalance=0 WHERE date=?",
+        (state, state, "bear" if state == "defense" else "bull",
+         {"defense": "defense_hold", "attack": "attack_hold", "cash": "initial_hold"}[state], PREV),
+    )
+    if state == "cash":
+        conn.execute(
+            "UPDATE allweather_state_daily SET cash_weight=1.0, positions_count=0 WHERE date=?", (PREV,),
+        )
+        conn.execute("DELETE FROM allweather_position_daily WHERE date=?", (PREV,))
 
 
 def set_macro(conn: sqlite3.Connection, risk: bool, up10: float | None) -> None:
@@ -269,6 +292,11 @@ def _synthetic(sid: str, spec: dict, conn, today_repo, save_snap, save_snapshot:
     if row is None:
         return {"scenario": sid, "pass": False, "error": "no base preview snapshot for synthetic"}
     payload = json.loads(zlib.decompress(row[0]).decode("utf-8"))
+    # 非调仓日 payload 的 positions/held_positions 可能为空，直接取 checkpoint 持仓行
+    held_row = conn.execute(
+        "SELECT code FROM allweather_position_daily WHERE date=? LIMIT 1", (PREV,)
+    ).fetchone()
+    first_held = held_row[0] if held_row else None
     payload.update(
         date=TODAY,
         state="attack",
@@ -277,6 +305,7 @@ def _synthetic(sid: str, spec: dict, conn, today_repo, save_snap, save_snapshot:
         reason_text="拆分风险命中持仓，立即清理换仓",
         is_rebalance=True,
         split_trigger=True,
+        split_hit_codes=[first_held] if first_held else [],
     )
     out = {
         "scenario": sid, "engine_status": "synthetic",

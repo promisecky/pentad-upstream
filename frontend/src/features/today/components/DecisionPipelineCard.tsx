@@ -331,8 +331,12 @@ export default function DecisionPipelineCard({
               {translateTag.text}
             </Tag>
           ) : null}
-          <Tag style={{ marginInlineEnd: 0 }}>换仓日 {dueNote}</Tag>
-          <Tag style={{ marginInlineEnd: 0 }}>偶数日 {entryNote}</Tag>
+          {state !== 'cash' ? (
+            <Tag style={{ marginInlineEnd: 0 }}>换仓日 {dueNote}</Tag>
+          ) : null}
+          {state !== 'attack' ? (
+            <Tag style={{ marginInlineEnd: 0 }}>偶数日 {entryNote}</Tag>
+          ) : null}
         </Space>
       }
     >
@@ -442,21 +446,6 @@ export default function DecisionPipelineCard({
               ⚡ 今日判定已跳变 {strategy.flips.state_flips} 次
             </Tag>
           ) : null}
-          {up10 != null && risk === true && regime === 'bear' ? (
-            <Tag color="green" style={{ marginInlineEnd: 0 }}>
-              熊已确认：up10 高于本侧线 {(up10 * 100 - line).toFixed(1)}pp
-            </Tag>
-          ) : null}
-          {up10 != null && risk === true && regime !== 'bear' ? (
-            <Tag style={{ marginInlineEnd: 0 }}>
-              出清生效：up10 需再升 {(line - up10 * 100).toFixed(1)}pp 才回到本侧线上方
-            </Tag>
-          ) : null}
-          {risk === false ? (
-            <Tag color="red" style={{ marginInlineEnd: 0 }}>
-              安全区：转熊需先进入危险象限
-            </Tag>
-          ) : null}
           {src.split_trigger === true ? (
             (src.split_hit_codes ?? []).length > 0 ? (
               <Tag color="orange" style={{ marginInlineEnd: 0 }}>
@@ -465,16 +454,7 @@ export default function DecisionPipelineCard({
             ) : (
               <Tag style={{ marginInlineEnd: 0 }}>拆分 T+1 有事件但未命中持仓</Tag>
             )
-          ) : src.split_trigger === false ? (
-            <Tag style={{ marginInlineEnd: 0 }}>今日无拆分插队</Tag>
           ) : null}
-          <Tag style={{ marginInlineEnd: 0 }}>
-            {state === 'attack'
-              ? '进攻盯 🔁 轮动日；例外：转熊当日 / 拆分插队'
-              : state === 'defense'
-                ? '防御盯 ⏳ 偶数日（转攻门）+ 🔁 再平衡'
-                : '现金盯 ⏳ 偶数日建仓'}
-          </Tag>
         </Space>
         <Text type="secondary" style={{ fontSize: 12 }}>
           今日动作：
