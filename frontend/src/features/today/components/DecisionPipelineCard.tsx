@@ -23,18 +23,18 @@ const ATTACK_STEPS: LaneStep[] = [
   { no: '①', cond: '判熊？', action: '⚡ 当天切防御（不看日历）', reasons: ['defense_enter'] },
   { no: '②', cond: '换仓日 i%6==4？', action: '🔁 换票：重选 TOP5', reasons: ['attack_rotate'] },
   { no: '③', cond: '拆分 T+1 打到持仓？', action: '⚠️ 插队强换', reasons: ['split_clean'] },
-  { no: '④', cond: '以上都不是', action: '💤 睡觉（持仓漂移）', reasons: ['attack_hold'] },
+  { no: '④', cond: '以上都不是', action: '⏸ 持有不动（持仓漂移）', reasons: ['attack_hold'] },
 ];
 
 const DEFENSE_STEPS: LaneStep[] = [
   {
     no: '①',
-    cond: '判熊？→ 换仓日再平衡，否则睡觉',
+    cond: '判熊？→ 换仓日再平衡，否则持有不动',
     action: '🛡️ 守',
     reasons: ['defense_rebalance', 'defense_hold'],
   },
   { no: '②', cond: '非熊 且 偶数日？', action: '🏃 切进攻', reasons: ['defense_exit'] },
-  { no: '③', cond: '非熊 但 奇数日', action: '💤 睡觉（等偶数日）', reasons: ['defense_hold_bull'] },
+  { no: '③', cond: '非熊 但 奇数日', action: '⏸ 持有不动（等偶数日）', reasons: ['defense_hold_bull'] },
 ];
 
 const CASH_STEPS: LaneStep[] = [
