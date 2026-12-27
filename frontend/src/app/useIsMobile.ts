@@ -41,5 +41,5 @@ export function useIsMobile() {
     setPrefState(next);
   }, []);
 
-  return { isMobile: pref === 'auto' && narrow, pref, setPref };
+  return { isMobile: pref === 'auto' && narrow, narrow, pref, setPref };
 }

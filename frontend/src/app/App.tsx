@@ -49,7 +49,7 @@ function ThemeToggle() {
 }
 
 export default function App() {
-  const { isMobile } = useIsMobile();
+  const { isMobile, narrow, setPref } = useIsMobile();
   if (isMobile) return <MobileShell />;
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -61,6 +61,15 @@ export default function App() {
           <Text strong style={{ fontSize: 18 }}>Pentad</Text>
         </Link>
         <HeaderNav />
+        {narrow ? (
+          <Button
+            size="small"
+            style={{ marginLeft: 'auto', flex: 'none' }}
+            onClick={() => { setPref('auto'); window.location.reload(); }}
+          >
+            移动版
+          </Button>
+        ) : null}
         <ThemeToggle />
       </Header>
       <Content style={{ padding: 16 }}>
