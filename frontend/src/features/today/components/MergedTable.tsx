@@ -88,6 +88,7 @@ export default function MergedTable({
       width: 210,
       render: (_, row) => (
         <Space size={4} wrap>
+          {showAction ? actionTag(row) : null}
           <Typography.Text strong>{row.code}</Typography.Text>
           <Typography.Text style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{row.name || '—'}</Typography.Text>
           {row.stale ? <Tag color="orange">陈旧</Tag> : null}
@@ -164,14 +165,6 @@ export default function MergedTable({
           {row.segmentReturn == null ? '—' : fmtSignedPct(row.segmentReturn)}
         </span>
       ),
-    });
-  }
-
-  if (showAction) {
-    columns.push({
-      title: '动作',
-      width: 86,
-      render: (_, row) => actionTag(row),
     });
   }
 
