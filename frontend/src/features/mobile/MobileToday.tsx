@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TodayOverview, TodayContext, TodayAllweatherPreview, TodayOfficial } from '@/api/types/today';
 
@@ -77,6 +77,19 @@ function CalCard({ dataDate }: { dataDate: string }) {
     }));
     return out;
   }, [cal.data, evs.data, dataDate]);
+
+  // 左右方向键翻月（与桌面一致；输入控件聚焦时不劫持）
+  useEffect(() => {
+    if (!month) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      setMonth(shiftMonth(month, e.key === 'ArrowLeft' ? -1 : 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [month]);
 
   if (!month) return null;
   const shEv = sheetDate ? cells.find((c) => c.k === sheetDate)?.ev ?? null : null;

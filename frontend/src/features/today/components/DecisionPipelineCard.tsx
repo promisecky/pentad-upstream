@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Col, Modal, Row, Space, Spin, Tag, Typography } from 'antd';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
@@ -87,6 +87,17 @@ function MonthRhythmCalendar({
     const d = new Date(year, mon - 1 + delta, 1);
     setViewMonth(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
   };
+  // 左右方向键翻月（输入框/编辑区聚焦时不劫持按键）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      shift(e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const leading = days.length ? (new Date(`${viewMonth}-01T00:00:00`).getDay() + 6) % 7 : 0;
   const cells: Array<{ date: string | null; day: number }> = [];
   for (let i = 0; i < leading; i += 1) cells.push({ date: null, day: 0 });
