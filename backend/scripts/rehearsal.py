@@ -354,11 +354,29 @@ def _synthetic(sid: str, spec: dict, conn, today_repo, save_snap, save_snapshot:
             names = {
                 n[0]: n[1] for n in conn.execute("SELECT code, name FROM etfs").fetchall()
             }
+            moved = 0.0
             for pos in payload["positions"]:
                 if pos.get("code") == first_held:
+                    moved = float(pos.get("weight") or 0)
                     pos["code"] = replacement
                     pos["name"] = names.get(replacement) or replacement
                     break
+            # 动作标签由 trades 流水推导：补一卖一买，模拟表即可显示 卖出/买入
+            sold_name = names.get(first_held) or first_held
+            payload["trades"] = [
+                {
+                    "code": first_held, "name": sold_name, "action": "sell",
+                    "prev_weight": moved, "target_weight": 0.0, "delta_weight": -moved,
+                    "price": None, "shares": None, "amount": None,
+                },
+                {
+                    "code": replacement, "name": names.get(replacement) or replacement, "action": "buy",
+                    "prev_weight": 0.0, "target_weight": moved, "delta_weight": moved,
+                    "price": None, "shares": None, "amount": None,
+                },
+            ]
+            payload["trade_count"] = 2
+            payload["turnover"] = moved
     out = {
         "scenario": sid, "engine_status": "synthetic",
         "reason": "split_clean", "expect": spec["expect"], "pass": True,
