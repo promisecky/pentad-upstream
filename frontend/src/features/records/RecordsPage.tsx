@@ -171,7 +171,8 @@ export default function RecordsPage() {
   const [rangeMode, setRangeMode] = useState(false);
   const [rangeSelection, setRangeSelection] = useState<RangeSelection | null>(null);
   /** 底部滑块/滚轮缩放后的可见行区间 [s, e]，带数据签名；签名不符自动失效。 */
-  const [zoomIdx, setZoomIdx] = useState<{ s: number; e: number; sig: string } | null>(null);
+  const [zoomIdx, setZoomIdx] = useState<{ s: number; e: number; sig: string; rk: string } | null>(null);
+  const rangeKeyRef = useRef('');
   const [segmentStrategy, setSegmentStrategy] = useState<RecordsStrategy>('allweather');
   const [navVisibility, setNavVisibility] = useState<NavSeriesVisibility>(
     DEFAULT_NAV_SERIES_VISIBILITY,
@@ -219,6 +220,7 @@ export default function RecordsPage() {
     if (!customStart) return;
     const existing = savedRanges.find((item) => item.start === customStart);
     if (existing) {
+      setZoomIdx(null);
       setRange(`saved:${existing.id}`);
       return;
     }
@@ -230,6 +232,7 @@ export default function RecordsPage() {
     setSavedRanges((previous) =>
       [...previous, saved].sort((a, b) => a.start.localeCompare(b.start)),
     );
+    setZoomIdx(null);
     setRange(`saved:${saved.id}`);
   };
 
@@ -237,6 +240,7 @@ export default function RecordsPage() {
     if (!activeSavedRange) return;
     const fallbackStart = activeSavedRange.start;
     setSavedRanges((previous) => previous.filter((item) => item.id !== activeSavedRange.id));
+    setZoomIdx(null);
     setCustomStart(fallbackStart);
     setRange('custom');
   };
@@ -287,9 +291,14 @@ export default function RecordsPage() {
   }, [rows]);
   const plotBand = useMemo(() => recordsPlotBand(chartHeight, isMobile), [chartHeight, isMobile]);
   const rangeStats = useMemo(() => computeRangeStats(rows, rangeSelection), [rows, rangeSelection]);
-  // 数据签名（区间+行数）变化即视为重载，缩放窗口自动作废
+  // 数据签名（区间+行数）变化即视为重载；区间键变化（切预设/起始日）则旧缩放作废——
+  // rows 是 React Query 缓存引用，切回旧区间时签名不变，必须靠区间键区分
+  useEffect(() => {
+    rangeKeyRef.current = `${range}|${customStart ?? ''}`;
+  }, [range, customStart]);
   const zoomSig = `${rows.length}:${rows[0]?.date ?? ''}:${rows[rows.length - 1]?.date ?? ''}`;
-  const activeZoom = zoomIdx && zoomIdx.sig === zoomSig ? zoomIdx : null;
+  const rangeKey = `${range}|${customStart ?? ''}`;
+  const activeZoom = zoomIdx && zoomIdx.sig === zoomSig && zoomIdx.rk === rangeKey ? zoomIdx : null;
   /** 缩放窗口内的行切片；未缩放时即全量 rows。指标表与“当前状态”都以它为准。 */
   const windowRows = useMemo(
     () => (activeZoom && rows.length ? rows.slice(activeZoom.s, activeZoom.e + 1) : rows),
@@ -612,7 +621,11 @@ export default function RecordsPage() {
     const s = Math.max(0, Math.round((start / 100) * (n - 1)));
     const e = Math.min(n - 1, Math.round((end / 100) * (n - 1)));
     if (e - s < 1) return;
-    setZoomIdx((prev) => (prev && prev.s === s && prev.e === e && prev.sig === sig ? prev : { s, e, sig }));
+    setZoomIdx((prev) =>
+        prev && prev.s === s && prev.e === e && prev.sig === sig && prev.rk === rangeKeyRef.current
+          ? prev
+          : { s, e, sig, rk: rangeKeyRef.current },
+      );
   };
 
   /** 折线本身很难点中；用 zrender 把任意网格内的点击换算成日期。 */
@@ -664,6 +677,7 @@ export default function RecordsPage() {
               value={range}
               options={rangeOptions}
               onChange={(value) => {
+                setZoomIdx(null);
                 setRange(String(value) as Range);
                 setCustomStart(null);
                 clearRangeSelection();
@@ -684,9 +698,11 @@ export default function RecordsPage() {
                   if (value) {
                     const formatted = value.format('YYYY-MM-DD');
                     const existing = savedRanges.find((item) => item.start === formatted);
+                    setZoomIdx(null);
                     setCustomStart(formatted);
                     setRange(existing ? `saved:${existing.id}` : 'custom');
                   } else {
+                    setZoomIdx(null);
                     setCustomStart(null);
                     setRange('3y');
                   }
