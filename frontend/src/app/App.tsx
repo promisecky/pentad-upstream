@@ -3,6 +3,8 @@ import { Button, Layout, Tooltip, Typography } from 'antd';
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import HeaderNav from '@/app/layout/HeaderNav';
+import MobileShell from '@/app/MobileShell';
+import { useIsMobile } from '@/app/useIsMobile';
 import { useTheme } from '@/theme/themeContext';
 import {
   DATA_LIBRARY_PATH,
@@ -47,6 +49,8 @@ function ThemeToggle() {
 }
 
 export default function App() {
+  const { isMobile } = useIsMobile();
+  if (isMobile) return <MobileShell />;
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Header

@@ -1,0 +1,459 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { TodayOverview, TodayContext, TodayAllweatherPreview, TodayOfficial } from '@/api/types/today';
+
+type TodayAllweatherPreviewLike = TodayAllweatherPreview & TodayOfficial;
+import type { RebalanceEvent } from '@/api/types/allweather';
+import { useTodayOverview, useTodayContext } from '@/features/today/useToday';
+import { useCalendarMonth } from '@/features/calendar/useCalendar';
+import { useRebalanceEvents, useAllWeatherDay } from '@/features/allweather/useAllWeather';
+
+const MODE_LABEL: Record<string, string> = { settled: '已结算', intraday: '盘中', pending_settlement: '待结算', carried: '沿用上一日' };
+const SESSION_LABEL: Record<string, string> = { pre_open: '盘前', open: '交易中', lunch: '午间休市', closed: '已收盘', non_trading: '非交易日' };
+const STATE_META: Record<string, { label: string; cls: string }> = {
+  attack: { label: '进攻', cls: 'red' },
+  defense: { label: '防御', cls: 'amber' },
+  cash: { label: '现金', cls: '' },
+};
+const LANE_STEPS: Record<string, { no: string; cond: string; action: string; reasons: string[] }[]> = {
+  attack: [
+    { no: '①', cond: '判熊？', action: '⚡ 当天切防御（不看日历）', reasons: ['defense_enter'] },
+    { no: '②', cond: '换仓日 i%6==4？', action: '🔁 换票：重选 TOP5', reasons: ['attack_rotate'] },
+    { no: '③', cond: '拆分 T+1 打到持仓？', action: '⚠️ 插队强换', reasons: ['split_clean'] },
+    { no: '④', cond: '以上都不是', action: '💤 睡觉（持仓漂移）', reasons: ['attack_hold'] },
+  ],
+  defense: [
+    { no: '①', cond: '判熊？', action: '🛡️ 守：换仓日再平衡，否则睡觉', reasons: ['defense_rebalance', 'defense_hold'] },
+    { no: '②', cond: '非熊 且 偶数日？', action: '🏃 切进攻', reasons: ['defense_exit'] },
+    { no: '③', cond: '非熊 但 奇数日', action: '💤 睡觉（等偶数日）', reasons: ['defense_hold_bull'] },
+  ],
+  cash: [
+    { no: '①', cond: '偶数日？', action: '🏗️ 建仓（按牛熊进攻/防）', reasons: ['initial_buy'] },
+    { no: '②', cond: '奇数日', action: '💤 持币等待', reasons: ['initial_hold', 'bear_cash_hold'] },
+  ],
+};
+const STATE_WATCH: Record<string, string> = {
+  attack: '进攻盯 🔁 轮动日；例外：转熊当日 / 拆分插队',
+  defense: '防御盯 ⏳ 偶数日（转攻门）+ 🔁 再平衡',
+  cash: '现金盯 ⏳ 偶数日建仓',
+};
+const KIND_TEXT: Record<string, string> = { scheduled: '轮动调仓', entry: '建仓·转攻', defense_switch: '防御切换', immediate: '即时换仓' };
+const MODE_TITLE: Record<string, string> = {
+  simulated_today: '今日模拟换仓 · 盘中计算，不落库',
+  official_today: '今日正式换仓 · 已落库',
+  planned_today: '今日轮动日 · 快照未生成',
+};
+const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+
+const pct = (v: number | null | undefined, d = 2) => (v == null || !isFinite(v) ? '—' : `${(v * 100).toFixed(d)}%`);
+const spct = (v: number | null | undefined, d = 2) => (v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(d)}%`);
+const pp = (v: number | null | undefined) => (v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(2)}pp`);
+const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'down');
+const stateLabel = (s?: string | null) => (s ? (STATE_META[s] || STATE_META.cash).label : '—');
+
+function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** 月历（数据日所在月，可翻月；金"换"格点开 Sheet） */
+function CalCard({ dataDate }: { dataDate: string }) {
+  const [month, setMonth] = useState(dataDate ? dataDate.slice(0, 7) : '');
+  const cal = useCalendarMonth(month, Boolean(month));
+  const evs = useRebalanceEvents(month, Boolean(month));
+  const [sheetDate, setSheetDate] = useState<string | null>(null);
+  const day = useAllWeatherDay(sheetDate);
+
+  const cells = useMemo(() => {
+    const d = cal.data;
+    if (!d) return [];
+    const evMap: Record<string, RebalanceEvent> = {};
+    ((evs.data as { events?: RebalanceEvent[] } | undefined)?.events ?? []).forEach((e) => { evMap[e.date] = e; });
+    interface CalCell { k: string; day?: number; blank?: boolean; trading?: boolean; rebal?: boolean; entry?: boolean; hasEvent?: boolean; isToday?: boolean; isData?: boolean; future?: boolean; ev?: RebalanceEvent | null }
+    const out: CalCell[] = [];
+    const first = (d.days ?? [])[0];
+    for (let i = 0; i < (first ? first.weekday : 0); i++) out.push({ blank: true, k: `b${i}` });
+    (d.days ?? []).forEach((x) => out.push({
+      k: x.date, day: Number(x.date.slice(8, 10)),
+      trading: !!x.trading_day, rebal: !!x.is_rebalance, entry: !!x.is_entry,
+      hasEvent: !!evMap[x.date], isToday: x.date === d.today, isData: x.date === dataDate, future: !!x.future,
+      ev: evMap[x.date] || null,
+    }));
+    return out;
+  }, [cal.data, evs.data, dataDate]);
+
+  if (!month) return null;
+  const shEv = sheetDate ? cells.find((c) => c.k === sheetDate)?.ev ?? null : null;
+  const st = (day.data as { state?: Record<string, unknown> } | undefined)?.state;
+  return (
+    <div className="m-card">
+      <div className="m-card-title">
+        <span>
+          <button type="button" className="m-cal-nav" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+          <b>{month}</b>
+          <button type="button" className="m-cal-nav" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+        </span>
+        <span className="m-sub">{((evs.data as { count?: number } | undefined)?.count ?? 0)} 个实际换仓</span>
+      </div>
+      <div className="m-cal-week">{WEEK.map((w) => <span key={w}>{w}</span>)}</div>
+      <div className="m-cal-grid">
+        {cells.map((c) => c.blank ? <span key={String(c.k)} className="m-cal-day blank" /> : (
+          <span
+            key={String(c.k)}
+            className={`m-cal-day ${!c.trading ? 'off' : ''} ${c.isToday ? 'today' : ''} ${c.isData ? 'data' : ''} ${c.future ? 'fut' : ''} ${c.hasEvent ? 'ev' : ''}`}
+            onClick={() => c.hasEvent && setSheetDate(String(c.k))}
+          >
+            {c.day}
+            {c.hasEvent ? <i>换</i> : c.rebal ? <i className="dot gold" /> : c.entry ? <i className="dot blue" /> : null}
+          </span>
+        ))}
+      </div>
+      <div className="m-note" style={{ marginTop: 6 }}>
+        <span className="m-chip gold">换</span>过去·实际换仓（点看） <span className="m-chip">🔁</span>未来·轮动日资格 <span className="m-chip">●</span>未来·偶数准入
+      </div>
+      <div className="m-note">过去只画事实，未来只画资格，不预测宏观；突发转熊/拆分插队会产生网格外换仓。</div>
+
+      {sheetDate ? <div className="m-mask" onClick={() => setSheetDate(null)} /> : null}
+      {sheetDate ? (
+        <div className="m-sheet">
+          <div className="m-sheet-head">
+            <span className="m-sheet-title">
+              {sheetDate}
+              {shEv ? <span className={`m-chip ${shEv.regime === 'bear' ? 'green' : 'red'}`} style={{ marginLeft: 8 }}>{shEv.regime === 'bear' ? '熊' : '牛'}</span> : null}
+              {shEv && shEv.state_before && shEv.state_before !== shEv.state ? (
+                <span className="m-chip gold">{stateLabel(shEv.state_before)} → {stateLabel(shEv.state)}</span>
+              ) : null}
+            </span>
+            <button type="button" className="m-sheet-x" onClick={() => setSheetDate(null)}>×</button>
+          </div>
+          <div className="m-sheet-body">
+            <div className="m-note">{shEv?.reason_text || shEv?.reason || (day.isLoading ? '加载中…' : '')}</div>
+            {st ? (
+              <div className="m-note" style={{ marginTop: 4 }}>
+                该段收益：<span className={tone(st.closed_segment_return as number)}>{spct(st.closed_segment_return as number)}</span>
+                {' · '}期末净值 {st.nav != null ? Number(st.nav).toFixed(4) : '—'}
+              </div>
+            ) : null}
+            <div className="m-sheet-sec">新进标的</div>
+            <div className="m-tags">
+              {(shEv?.added ?? []).map((x) => <span key={x.code} className="m-chip red">+ {x.name || x.code} {x.code}</span>)}
+              {shEv && !shEv.added.length ? <span className="m-chip">无（仅调权重或清仓）</span> : null}
+            </div>
+            <div className="m-sheet-sec">清仓标的</div>
+            <div className="m-tags">
+              {(shEv?.removed ?? []).map((x) => <span key={x.code} className="m-chip green">- {x.name || x.code} {x.code}</span>)}
+              {shEv && !shEv.removed.length ? <span className="m-chip">无</span> : null}
+            </div>
+            <div className="m-sheet-sec">换仓后持仓</div>
+            <div className="m-tags">
+              {(((day.data as { positions?: Array<{ code: string; name?: string; weight: number }> })?.positions) ?? []).map((p) => (
+                <span key={p.code} className="m-chip">{p.name || p.code} {p.code} <b className="m-blue">{pct(p.weight, 1)}</b></span>
+              ))}
+              {st && Number(st.cash_weight ?? 0) > 0.0001 ? <span className="m-chip">现金 {pct(st.cash_weight as number, 1)}</span> : null}
+            </div>
+            <div className="m-note" style={{ marginTop: 10 }}>最多展示各 6 条；更早换仓请到记录页按区间查看。</div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default function MobileToday() {
+  const overview = useTodayOverview();
+  const ctx = useTodayContext();
+  const navigate = useNavigate();
+  const d = overview.data as TodayOverview | undefined;
+
+  const v = useMemo(() => {
+    if (!d) return null;
+    const c = ctx.data as TodayContext | undefined;
+    const st = d.status || ({} as TodayOverview['status']);
+    const macro = (d.macro || {}).data || ({} as TodayOverview['macro']['data']);
+    const cal = d.calendar || ({} as TodayOverview['calendar']);
+    const strat = d.strategy;
+    const official = (d.official?.data ?? {}) as NonNullable<TodayOverview['official']['data']>;
+    const src = (strat.mode === 'preview' && strat.preview ? strat.preview : official) as NonNullable<TodayAllweatherPreviewLike>;
+    const state = official.state || 'cash';
+    const sm = STATE_META[state] || STATE_META.cash;
+
+    const risk = src.macro_risk_condition != null ? src.macro_risk_condition : macro.risk_condition;
+    const regime = src.regime != null ? src.regime : official.regime;
+    const reason = src.reason || official.reason || '';
+    let verdict = { label: '—', cls: '' };
+    if (regime === 'bear') verdict = { label: '判熊', cls: 'green' };
+    else if (risk === true) verdict = { label: '恐慌出清', cls: '' };
+    else if (risk === false) verdict = { label: '安全区', cls: 'red' };
+
+    const steps = (LANE_STEPS[state] || LANE_STEPS.cash).map((s) => ({ ...s, cls: '', badge: '' }));
+    const fired = steps.findIndex((s) => s.reasons.includes(reason));
+    steps.forEach((s, i) => {
+      s.cls = i === fired ? 'fired' : fired >= 0 && i < fired ? 'missed' : fired >= 0 ? 'unreached' : '';
+      s.badge = i === fired ? '命中' : fired >= 0 && i < fired ? '未命中' : fired >= 0 ? '未走到' : '';
+    });
+
+    const up10 = macro.up_ratio_ma10;
+    const line = state === 'defense' ? 30 : 35;
+    const other = state === 'defense' ? 35 : 30;
+    let judgeLine = '';
+    if (up10 != null) {
+      judgeLine = `判熊 = 危险象限 ${risk ? '✓' : '✗'} 且 up10 > 本侧线；up10 ${pct(up10, 1)} vs ${state === 'defense' ? '防御' : '进攻'}线 ${line}%`;
+      if (risk === true) judgeLine += `（另一侧线 ${other}% 会判${state === 'defense' ? '非熊' : '熊'}——滞回灰区即两侧不同判）`;
+    }
+
+    const watchTags: { text: string; cls: string }[] = [];
+    if (up10 != null && risk === true && regime === 'bear') watchTags.push({ text: `熊已确认：up10 高于本侧线 ${(up10 * 100 - line).toFixed(1)}pp`, cls: 'green' });
+    else if (up10 != null && risk === true && regime !== 'bear') watchTags.push({ text: `出清生效：up10 需再升 ${(line - up10 * 100).toFixed(1)}pp`, cls: '' });
+    else if (risk === false) watchTags.push({ text: '安全区：转熊需先进入危险象限', cls: 'red' });
+    if (src.split_trigger != null) {
+      const hits = src.split_hit_codes || [];
+      if (src.split_trigger && hits.length) watchTags.push({ text: `⚠️ 拆分 T+1 命中持仓：${hits.join('、')}`, cls: 'amber' });
+      else if (src.split_trigger) watchTags.push({ text: '拆分 T+1 有事件但未命中持仓', cls: '' });
+      else watchTags.push({ text: '今日无拆分插队', cls: '' });
+    }
+    if (STATE_WATCH[state]) watchTags.push({ text: STATE_WATCH[state], cls: '' });
+
+    const seg = c?.segment;
+    let segmentLine: { label: string; text: string; tone: string } | null = null;
+    if (seg && seg.start_date && seg.portfolio_return != null) {
+      const notStarted = seg.mode === 'current' && (seg.trading_days ?? 0) <= 1 && official.is_rebalance;
+      segmentLine = notStarted
+        ? { label: '本段', text: '本段尚未开始：最新正式日为换仓日', tone: '' }
+        : {
+            label: seg.mode === 'closed' ? '上一段' : '本段',
+            text: `${seg.start_date} → ${seg.end_date} · ${seg.trading_days} 个交易日 · 收益 ${spct(seg.portfolio_return)} · 净值 ${(seg.portfolio_nav_start ?? 0).toFixed(2)} → ${(seg.portfolio_nav_end ?? 0).toFixed(2)}`,
+            tone: tone(seg.portfolio_return),
+          };
+    }
+
+    const byCode = seg?.by_code ?? {};
+    const pnlMap: Record<string, { contribution?: number | null; stale?: boolean | null }> = {};
+    (official.pnl ?? []).forEach((r) => { pnlMap[r.code] = r; });
+    const segLabel = seg?.mode === 'closed' ? '上段' : '本段';
+    const positions = (official.positions ?? []).map((p) => {
+      const r = pnlMap[p.code] || {};
+      const stale = !!p.stale || !!r.stale;
+      const segRet = byCode[p.code]?.return;
+      return {
+        code: p.code, name: p.name || p.code,
+        weight: pct(p.weight, 1),
+        ret: stale ? '—' : spct(p.day_return), t1: stale ? '' : tone(p.day_return),
+        segRet: segRet == null ? '—' : spct(segRet), t2: segRet == null ? '' : tone(segRet),
+        contrib: stale ? '—' : pp(r.contribution), t3: stale ? '' : tone(r.contribution),
+        stale,
+      };
+    });
+
+    const rb = (d.rebalance || {}).data;
+    let rebalance: null | {
+      title: string; isSim: boolean; kind: string; transition: string; reason: string;
+      turnover: string; cashText: string;
+      trades: Array<{ code: string; name: string; buy: boolean; actText: string; moveText: string; deltaText: string }>;
+      targets: Array<{ code: string; name: string; weight: string }>;
+    } = null;
+    if (rb && rb.mode && rb.mode !== 'empty' && (rb.trades ?? []).length) {
+      rebalance = {
+        title: MODE_TITLE[rb.mode] || `最近一次换仓 · ${rb.date || ''}`,
+        isSim: rb.mode === 'simulated_today',
+        kind: KIND_TEXT[rb.rebalance_kind ?? ''] || '',
+        transition: rb.state_before && rb.state_before !== rb.state ? `${stateLabel(rb.state_before)} → ${stateLabel(rb.state)}` : '',
+        reason: rb.reason_text || rb.reason || '',
+        turnover: rb.turnover != null ? pct(rb.turnover, 1) : '',
+        cashText: `现金 ${pct(rb.cash_weight_start, 1)} → ${pct(rb.cash_weight, 1)}`,
+        trades: (rb.trades ?? []).map((t) => ({
+          code: t.code, name: t.name || t.code, buy: t.action === 'buy', actText: t.action === 'buy' ? '买' : '卖',
+          moveText: `${((t.prev_weight ?? 0) * 100).toFixed(1)}% → ${((t.target_weight ?? 0) * 100).toFixed(1)}%`,
+          deltaText: `${(t.delta_weight ?? 0) > 0 ? '+' : ''}${((t.delta_weight ?? 0) * 100).toFixed(1)}pp`,
+        })),
+        targets: (rb.positions ?? []).map((x) => ({ code: x.code, name: x.name || x.code, weight: pct(x.weight, 1) })),
+      };
+    }
+
+    const rk = c?.rankings;
+    const atkSel = ((rk?.attack?.payload?.rows ?? []).filter((x) => x.selected)).slice(0, 5);
+    const defSel = ((rk?.defense?.payload?.rows ?? []).filter((x) => x.selected)).slice(0, 3);
+    const mapPick = (x: (typeof atkSel)[number]) => ({
+      code: x.code, name: x.name || x.code, rank: x.attack_rank ?? x.rank ?? 0,
+      scoreText: x.score != null ? x.score.toFixed(3) : '—',
+      pctText: spct(x.last_pct), pctTone: tone(x.last_pct), held: !!x.held,
+    });
+    const picks = atkSel.length || defSel.length ? {
+      source: rk?.source === 'intraday' || rk?.attack?.payload?.live ? '盘中' : '结算',
+      attack: atkSel.map(mapPick), defense: defSel.map(mapPick),
+      dueDay: !!cal.is_rebalance_day, nextDue: cal.next_rebalance_date || '',
+    } : null;
+
+    const po = (d.pure_attack?.official?.data ?? null) as NonNullable<TodayOverview['pure_attack']['official']['data']> | null;
+    const flip = strat.flips && strat.flips.state_flips > 0
+      ? `⚡ 今日判定已跳变 ${strat.flips.state_flips} 次（盘中模拟，以收盘结算为准）` : '';
+
+    return {
+      modeLabel: MODE_LABEL[st.mode] || st.mode || '—',
+      sessionLabel: SESSION_LABEL[st.session] || '',
+      dataDate: st.data_date || st.official_date || '',
+      isTrading: st.is_trading_day,
+      hs300: macro.hs300 ? { price: macro.hs300.price != null ? macro.hs300.price.toFixed(2) : '—', pctText: spct(macro.hs300.pct), t: tone(macro.hs300.pct) } : null,
+      breadth60: pct(macro.breadth60, 1),
+      breadthDanger: macro.breadth60 != null && macro.threshold != null && macro.breadth60 < macro.threshold,
+      up10: pct(up10, 1),
+      regimeText: regime === 'bear' ? '熊' : regime === 'bull' ? '牛' : '—',
+      regimeCls: regime === 'bear' ? 'green' : 'red',
+      stateLabel: sm.label, stateCls: sm.cls, verdict, steps, judgeLine, watchTags,
+      segmentLine, segLabel,
+      dueNote: cal.is_rebalance_day ? '换仓日：今天 ✓' : cal.next_rebalance_date ? `下次换仓 ${cal.next_rebalance_date}` : '—',
+      entryNote: cal.is_entry_day ? '偶数日：今天 ✓' : cal.next_entry_date ? `下次偶数日 ${cal.next_entry_date}` : '—',
+      action: official.reason_text || reason || '—',
+      nav: official.nav != null ? official.nav.toFixed(4) : '—',
+      dayReturn: spct(official.day_return), dayTone: tone(official.day_return),
+      cash: pct(official.cash_weight, 1),
+      positions, rebalance, picks, flip,
+      pure: po ? {
+        stateLabel: stateLabel(po.state), regimeText: po.regime === 'bear' ? '实际宏观 熊' : '实际宏观 牛',
+        regimeCls: po.regime === 'bear' ? 'green' : 'red',
+        nav: po.nav != null ? po.nav.toFixed(4) : '—',
+        dayReturn: spct(po.day_return), dayTone: tone(po.day_return),
+        action: po.reason_text || '—',
+        top: (po.positions ?? []).map((x) => ({ code: x.code, name: x.name || x.code, weight: pct(x.weight, 1), ret: spct(x.day_return), t: tone(x.day_return) })),
+      } : null,
+    };
+  }, [d, ctx.data]);
+
+  if (overview.isLoading) return <div className="m-loading">今日数据加载中…</div>;
+  if (!v) return <div className="m-loading">{overview.isError ? '加载失败：确认后端可达' : '暂无数据'}</div>;
+
+  const goEtf = (code: string, name: string) => navigate(`/etf/${code}?name=${encodeURIComponent(name)}`);
+
+  return (
+    <div>
+      {/* 状态条 + 结论 */}
+      <div className="m-card m-hero">
+        <div className="m-hero-top">
+          <div>
+            <div className="m-hero-title">Pentad · 全天候</div>
+            <div className="m-note">{MODE_LABEL[v.modeLabel] ?? v.modeLabel} · {v.isTrading ? '交易日' : '非交易日'} · 数据日 {v.dataDate || '—'}</div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <span className={`m-chip ${v.stateCls}`}>持仓 {v.stateLabel}</span>
+            <span className={`m-chip ${v.verdict.cls}`}>{v.verdict.label}</span>
+            <span className={`m-chip ${v.regimeCls}`}>宏观 {v.regimeText}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 宏观卡 */}
+      <div className="m-card">
+        <div className="m-card-title">今日宏观</div>
+        <div className="m-macro3">
+          <div><span className="k">沪深300</span><span className="v">{v.hs300 ? v.hs300.price : '—'}</span><span className={`s ${v.hs300?.t ?? ''}`}>{v.hs300 ? v.hs300.pctText : ''}</span></div>
+          <div><span className="k">breadth60</span><span className={`v ${v.breadthDanger ? 'amber' : ''}`}>{v.breadth60}</span><span className="s">低于阈值 30%</span></div>
+          <div><span className="k">10日均上涨</span><span className="v">{v.up10}</span><span className="s">出清线 35% / 30%</span></div>
+        </div>
+      </div>
+
+      {/* 决策流水线 */}
+      <div className="m-card">
+        <div className="m-card-title">决策流水线<span className="m-sub">{v.dueNote} · {v.entryNote}</span></div>
+        {v.judgeLine ? <div className="m-judge">{v.judgeLine}</div> : null}
+        {v.steps.map((s) => (
+          <div key={s.no} className={`m-lane ${s.cls}`}>
+            <span className="no">{s.no}</span>
+            <span className="body"><b>{s.cond}</b><br /><span className="act">{s.action}</span></span>
+            {s.badge ? <span className={`badge ${s.cls}`}>{s.badge}</span> : null}
+          </div>
+        ))}
+        <div className="m-action-line">今日动作 <b>{v.action}</b></div>
+        {v.segmentLine ? <div className="m-note"><span className="m-chip gold">{v.segmentLine.label}</span><span className={v.segmentLine.tone}>{v.segmentLine.text}</span></div> : null}
+        {v.flip ? <div className="m-flip">{v.flip}</div> : null}
+        {v.watchTags.length ? <div className="m-tags" style={{ marginTop: 8 }}>{v.watchTags.map((t, i) => <span key={i} className={`m-chip ${t.cls}`}>{t.text}</span>)}</div> : null}
+        <div className="m-note" style={{ marginTop: 8 }}>净值 {v.nav} · 今日 <span className={v.dayTone}>{v.dayReturn}</span> · 现金 {v.cash}</div>
+      </div>
+
+      {/* 月历 */}
+      <CalCard dataDate={v.dataDate} />
+
+      {/* 持仓 */}
+      {v.positions.length ? (
+        <div className="m-card">
+          <div className="m-card-title">当前持仓<span className="m-sub">净值 {v.nav} · 今日 <span className={v.dayTone}>{v.dayReturn}</span> · 现金 {v.cash}</span></div>
+          <div className="m-pos-head"><span>标的</span><span>权重</span><span>当日</span><span>{v.segLabel}涨跌</span><span>贡献</span></div>
+          {v.positions.map((p) => (
+            <div key={p.code} className={`m-pos-row ${p.stale ? 'stale' : ''}`} onClick={() => goEtf(p.code, p.name)}>
+              <span className="nm">{p.name}<i>{p.code}</i></span>
+              <span>{p.weight}</span>
+              <span className={p.t1}>{p.ret}</span>
+              <span className={p.t2}>{p.segRet}</span>
+              <span className={p.t3}>{p.contrib}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {/* 换仓卡 */}
+      {v.rebalance ? (
+        <div className="m-card">
+          <div className="m-card-title">{v.rebalance.title}<span className="m-chip blue">{v.rebalance.kind}</span></div>
+          <div className="m-note">
+            {v.rebalance.transition ? `${v.rebalance.transition} · ` : ''}{v.rebalance.reason}
+            {v.rebalance.turnover ? ` · 单边换手 ${v.rebalance.turnover}` : ''} · {v.rebalance.cashText}
+          </div>
+          <div className="m-sheet-sec" style={{ marginTop: 10 }}>成交明细（{v.rebalance.trades.length} 笔）</div>
+          {v.rebalance.trades.map((t) => (
+            <div key={`${t.code}-${t.actText}`} className="m-tr" onClick={() => goEtf(t.code, t.name)}>
+              <span className={`m-tr-a ${t.buy ? 'buy' : 'sell'}`}>{t.actText}</span>
+              <span className="m-tr-m"><b>{t.name}</b><i>{t.code} · {t.moveText} · {t.deltaText}</i></span>
+            </div>
+          ))}
+          <div className="m-sheet-sec" style={{ marginTop: 10 }}>目标持仓</div>
+          <div className="m-tags">
+            {v.rebalance.targets.map((x) => <span key={x.code} className="m-chip">{x.name} {x.weight}</span>)}
+          </div>
+          {v.rebalance.isSim ? <div className="m-note" style={{ marginTop: 6 }}>盘中预估，收盘结算后才成为正式持仓。</div> : null}
+        </div>
+      ) : null}
+
+      {/* 当日入选 */}
+      {v.picks ? (
+        <div className="m-card">
+          <div className="m-card-title">当日入选 <span className="m-chip">{v.picks.source}</span><span className="m-sub">{v.picks.dueDay ? '轮动日：入选即目标名单' : '预备名单，仅作观察'}</span></div>
+          <div className="m-note">进攻 TOP5{v.stateLabel === '防御' ? '（防御状态时为下一轮切换目标）' : ''}</div>
+          {v.picks.attack.map((x) => (
+            <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
+              <span className={`pr ${x.rank <= 5 ? 'top' : ''}`}>{x.rank}</span>
+              <span className="pn">{x.name}{x.held ? ' · 持仓中' : ''}</span>
+              <span className="ps">{x.scoreText}</span>
+              <span className={`pv ${x.pctTone}`}>{x.pctText}</span>
+            </div>
+          ))}
+          <div className="m-note" style={{ marginTop: 8 }}>防御 TOP3</div>
+          {v.picks.defense.map((x) => (
+            <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
+              <span className="pr">{x.rank}</span>
+              <span className="pn">{x.name}{x.held ? ' · 持仓中' : ''}</span>
+              <span className="ps">{x.scoreText}</span>
+              <span className={`pv ${x.pctTone}`}>{x.pctText}</span>
+            </div>
+          ))}
+          {!v.picks.dueDay && v.picks.nextDue ? <div className="m-note" style={{ marginTop: 8 }}>非轮动日网格不换仓；下次调仓 {v.picks.nextDue}。名单按当日排名生成，牛转熊等即时切换以策略卡结论为准。</div> : null}
+        </div>
+      ) : null}
+
+      {/* 纯进攻对照 */}
+      {v.pure ? (
+        <div className="m-card">
+          <div className="m-card-title">
+            <span>纯进攻对照 <span className="m-chip red">进攻</span><span className={`m-chip ${v.pure.regimeCls}`}>{v.pure.regimeText}</span></span>
+            <span className="m-sub">净值 {v.pure.nav} · 今日 <span className={v.pure.dayTone}>{v.pure.dayReturn}</span></span>
+          </div>
+          <div className="m-note">{v.pure.action}</div>
+          {v.pure.top.map((x) => (
+            <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
+              <span className="pn">{x.name}</span><span className="ps">{x.weight}</span><span className={`pv ${x.t}`}>{x.ret}</span>
+            </div>
+          ))}
+          <div className="m-note" style={{ marginTop: 8 }}>强制牛市假设下的对照策略，保留波动率/主题/拆分风控；仅对照进攻端持仓，不代表当前信号。</div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
