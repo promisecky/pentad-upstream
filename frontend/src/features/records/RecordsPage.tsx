@@ -170,6 +170,8 @@ export default function RecordsPage() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [rangeMode, setRangeMode] = useState(false);
   const [rangeSelection, setRangeSelection] = useState<RangeSelection | null>(null);
+  /** 底部滑块/滚轮缩放后的可见行区间 [s, e]，带数据签名；签名不符自动失效。 */
+  const [zoomIdx, setZoomIdx] = useState<{ s: number; e: number; sig: string } | null>(null);
   const [segmentStrategy, setSegmentStrategy] = useState<RecordsStrategy>('allweather');
   const [navVisibility, setNavVisibility] = useState<NavSeriesVisibility>(
     DEFAULT_NAV_SERIES_VISIBILITY,
@@ -285,9 +287,17 @@ export default function RecordsPage() {
   }, [rows]);
   const plotBand = useMemo(() => recordsPlotBand(chartHeight, isMobile), [chartHeight, isMobile]);
   const rangeStats = useMemo(() => computeRangeStats(rows, rangeSelection), [rows, rangeSelection]);
+  // 数据签名（区间+行数）变化即视为重载，缩放窗口自动作废
+  const zoomSig = `${rows.length}:${rows[0]?.date ?? ''}:${rows[rows.length - 1]?.date ?? ''}`;
+  const activeZoom = zoomIdx && zoomIdx.sig === zoomSig ? zoomIdx : null;
+  /** 缩放窗口内的行切片；未缩放时即全量 rows。指标表与“当前状态”都以它为准。 */
+  const windowRows = useMemo(
+    () => (activeZoom && rows.length ? rows.slice(activeZoom.s, activeZoom.e + 1) : rows),
+    [rows, activeZoom],
+  );
   const visibleNavMetrics = useMemo(
-    () => computeVisibleNavMetrics(rows, navVisibility),
-    [rows, navVisibility],
+    () => computeVisibleNavMetrics(windowRows, navVisibility),
+    [windowRows, navVisibility],
   );
   const strategyPnl = useMemo<RecordsStrategyPnlMaps>(() => {
     const map: RecordsStrategyPnlMaps = {};
@@ -459,6 +469,7 @@ export default function RecordsPage() {
   );
 
   const lastRow = rows[rows.length - 1];
+  const windowLastRow = windowRows[windowRows.length - 1] ?? lastRow;
   const selectedRow = selectedDate
     ? activeSegmentRows.find((row) => row.date === selectedDate)
     : undefined;
@@ -586,12 +597,31 @@ export default function RecordsPage() {
     hideRangeCursor();
   };
 
+  /** 读取滑块起止百分比 → 行下标区间，驱动指标表动态重算；接近全区间时归零。 */
+  const syncZoomMetrics = (chart: ECharts) => {
+    const n = rowsRef.current.length;
+    if (n < 2) return;
+    const dz = (chart.getOption().dataZoom as Array<{ start?: number; end?: number }> | undefined)?.[0];
+    const start = dz?.start ?? 0;
+    const end = dz?.end ?? 100;
+    if (start <= 0.5 && end >= 99.5) {
+      setZoomIdx((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const sig = `${n}:${rowsRef.current[0]?.date ?? ''}:${rowsRef.current[n - 1]?.date ?? ''}`;
+    const s = Math.max(0, Math.round((start / 100) * (n - 1)));
+    const e = Math.min(n - 1, Math.round((end / 100) * (n - 1)));
+    if (e - s < 1) return;
+    setZoomIdx((prev) => (prev && prev.s === s && prev.e === e && prev.sig === sig ? prev : { s, e, sig }));
+  };
+
   /** 折线本身很难点中；用 zrender 把任意网格内的点击换算成日期。 */
   const onChartReady = (chart: ECharts) => {
     chartRef.current = chart;
     chart.on('datazoom', () => {
       hideRangeCursor();
       syncSelectionBand();
+      syncZoomMetrics(chart);
     });
     chart.getZr().on('click', (event) => {
       if (rangeModeRef.current) return;
@@ -712,6 +742,12 @@ export default function RecordsPage() {
         ) : (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             {visibleNavMetrics.length > 0 ? (
+              <>
+                {activeZoom && windowRows.length > 1 ? (
+                  <div className="records-metrics__zoom">
+                    指标跟随缩放窗口：{windowRows[0].date} → {windowLastRow?.date} · {windowRows.length} 个交易日（恢复滑块到两端即回到全区间）
+                  </div>
+                ) : null}
               <div className="records-metrics" role="table" aria-label="已勾选曲线区间指标">
                 <div className="records-metrics__row records-metrics__row--head" role="row">
                   <span role="columnheader">曲线</span>
@@ -739,7 +775,7 @@ export default function RecordsPage() {
                   <span role="columnheader">当前状态</span>
                 </div>
                 {visibleNavMetrics.map((series) => {
-                  const status = seriesStatus(series.key, lastRow);
+                  const status = seriesStatus(series.key, windowLastRow);
                   return (
                     <div key={series.key} className="records-metrics__row" role="row">
                       <span className="records-metrics__name" role="cell">
@@ -813,6 +849,7 @@ export default function RecordsPage() {
                   );
                 })}
               </div>
+              </>
             ) : (
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 未勾选净值曲线，勾选上方开关后显示对应区间指标。

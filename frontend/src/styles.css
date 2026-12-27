@@ -1095,6 +1095,12 @@ a {
   line-height: 1.6;
 }
 
+.records-metrics__zoom {
+  font-size: 12px;
+  color: #d48806;
+  margin-bottom: 6px;
+}
+
 .records-metrics {
   border: 1px solid var(--pentad-border);
   border-radius: 8px;
