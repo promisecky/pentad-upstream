@@ -64,11 +64,13 @@ function MonthRhythmCalendar({
   today,
   todayRebalanced,
   todayEntry,
+  selectedDate,
   onSelect,
 }: {
   today: string;
   todayRebalanced: boolean;
   todayEntry: RebalanceEvent | null;
+  selectedDate: string | null;
   onSelect: (entry: RebalanceEvent) => void;
 }) {
   const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
@@ -87,17 +89,23 @@ function MonthRhythmCalendar({
     const d = new Date(year, mon - 1 + delta, 1);
     setViewMonth(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
   };
-  // 左右方向键翻月（输入框/编辑区聚焦时不劫持按键）
+  // 弹层打开时：←/→ 在本月换仓日之间切换（按日期升序，到头停止）
   useEffect(() => {
+    if (!selectedDate) return;
+    const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-      shift(e.key === 'ArrowLeft' ? -1 : 1);
+      const idx = sorted.findIndex((item) => item.date === selectedDate);
+      if (idx < 0) return;
+      const next = sorted[idx + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (next) onSelect(next);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [selectedDate, events, onSelect]);
+
   const leading = days.length ? (new Date(`${viewMonth}-01T00:00:00`).getDay() + 6) % 7 : 0;
   const cells: Array<{ date: string | null; day: number }> = [];
   for (let i = 0; i < leading; i += 1) cells.push({ date: null, day: 0 });
@@ -462,6 +470,7 @@ export default function DecisionPipelineCard({
           <Col xs={24} md={11}>
             {status ? (
               <MonthRhythmCalendar
+                selectedDate={selected?.date ?? null}
                 today={status.today}
                 todayRebalanced={Boolean(src.is_rebalance)}
                 todayEntry={

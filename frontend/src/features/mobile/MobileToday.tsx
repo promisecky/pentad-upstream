@@ -78,18 +78,23 @@ function CalCard({ dataDate }: { dataDate: string }) {
     return out;
   }, [cal.data, evs.data, dataDate]);
 
-  // 左右方向键翻月（与桌面一致；输入控件聚焦时不劫持）
+  // 弹层打开时：←/→ 在本月换仓日之间切换（升序，到头停止）
   useEffect(() => {
-    if (!month) return;
+    if (!sheetDate) return;
+    const dates = (((evs.data as { events?: RebalanceEvent[] } | undefined)?.events ?? [])
+      .map((e) => e.date) as string[]).sort();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      setMonth(shiftMonth(month, e.key === 'ArrowLeft' ? -1 : 1));
+      const i = dates.indexOf(sheetDate);
+      if (i < 0) return;
+      const n = dates[i + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (n) setSheetDate(n);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [month]);
+  }, [sheetDate, evs.data]);
 
   if (!month) return null;
   const shEv = sheetDate ? cells.find((c) => c.k === sheetDate)?.ev ?? null : null;
