@@ -100,20 +100,6 @@ export default function TodayData() {
         loading={overview.isLoading}
         error={overview.error}
       />
-      <PureAttackSection
-        variant="pure_defense"
-        section={data?.pure_defense}
-        segment={context.data?.pure_defense?.segment}
-        loading={overview.isLoading}
-        error={overview.error}
-      />
-      <PureAttackSection
-        variant="attack_cash"
-        section={data?.attack_cash}
-        segment={context.data?.attack_cash?.segment}
-        loading={overview.isLoading}
-        error={overview.error}
-      />
       <RankingsSection
         section={context.data?.rankings}
         segment={segment}

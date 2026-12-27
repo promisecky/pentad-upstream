@@ -302,8 +302,6 @@ export default function MobileToday() {
     };
     const peers = [
       { key: 'pure_attack', title: '纯进攻对照', tag: '强制牛市', tagCls: 'red', note: '强制牛市假设下的对照策略，保留波动率/主题/拆分风控；仅对照进攻端持仓，不代表当前信号。', data: buildPeer('pure_attack') },
-      { key: 'pure_defense', title: '纯防守对照', tag: '强制熊市', tagCls: 'amber', note: '强制熊市假设下的对照策略，始终持有 40/60 逆波动率防守组合；对照全天候的熊腿执行。', data: buildPeer('pure_defense') },
-      { key: 'attack_cash', title: '牛攻熊空对照', tag: '原始象限', tagCls: 'blue', note: '牛时进攻、转熊立即清仓为现金（危险象限直判，无出清豁免、不进防守）；对照空仓腿。', data: buildPeer('attack_cash') },
     ].filter((x) => x.data);
     const flip = strat.flips && strat.flips.state_flips > 0
       ? `⚡ 今日判定已跳变 ${strat.flips.state_flips} 次（盘中模拟，以收盘结算为准）` : '';
