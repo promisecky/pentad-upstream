@@ -67,7 +67,9 @@ export default function MobileRecords() {
   }, []);
   const [rangeKey, setRangeKey] = useState('1y');
   const [customStart, setCustomStart] = useState<string | null>(null);
-  const start = rangeKey === 'custom' ? customStart : presetStart(PRESETS.find((x) => x.key === rangeKey)?.years ?? 1, latest);
+  const preset = PRESETS.find((x) => x.key === rangeKey);
+  // years=null 是「全部」的合法值，不能用 ?? 回退（会把 null 当缺失）
+  const start = rangeKey === 'custom' ? customStart : presetStart(preset ? preset.years : 1, latest);
   const overview = useRecordsOverview(start, null);
   const rows = useMemo(() => overview.data?.rows ?? [], [overview.data]);
   const [zoom, setZoom] = useState<{ s: number; e: number } | null>(null);
