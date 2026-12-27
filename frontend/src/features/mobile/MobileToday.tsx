@@ -200,6 +200,8 @@ export default function MobileToday() {
     if (up10 != null) {
       judgeLine = `判熊 = 危险象限 ${risk ? '✓' : '✗'} 且 up10 > 本侧线；up10 ${pct(up10, 1)} vs ${state === 'defense' ? '防御' : '进攻'}线 ${line}%`;
       if (risk === true) judgeLine += `（另一侧线 ${other}% 会判${state === 'defense' ? '非熊' : '熊'}——滞回灰区即两侧不同判）`;
+    } else if (risk === true) {
+      judgeLine = '判熊 = 危险象限 ✓ 且 up10 > 本侧线；up10 缺失 → 按判熊处理（引擎口径）';
     }
 
     const watchTags: { text: string; cls: string }[] = [];
@@ -284,7 +286,25 @@ export default function MobileToday() {
       dueDay: !!cal.is_rebalance_day, nextDue: cal.next_rebalance_date || '',
     } : null;
 
-    const po = (d.pure_attack?.official?.data ?? null) as NonNullable<TodayOverview['pure_attack']['official']['data']> | null;
+    const buildPeer = (key: 'pure_attack' | 'pure_defense' | 'attack_cash') => {
+      const ps = d[key];
+      const po = ps?.official?.data ?? null;
+      if (!po) return null;
+      return {
+        stateLabel: stateLabel(po.state),
+        regimeText: po.regime === 'bear' ? '实际宏观 熊' : '实际宏观 牛',
+        regimeCls: po.regime === 'bear' ? 'green' : 'red',
+        nav: po.nav != null ? po.nav.toFixed(4) : '—',
+        dayReturn: spct(po.day_return), dayTone: tone(po.day_return),
+        action: po.reason_text || '—',
+        top: (po.positions ?? []).map((x) => ({ code: x.code, name: x.name || x.code, weight: pct(x.weight, 1), ret: spct(x.day_return), t: tone(x.day_return) })),
+      };
+    };
+    const peers = [
+      { key: 'pure_attack', title: '纯进攻对照', tag: '强制牛市', tagCls: 'red', note: '强制牛市假设下的对照策略，保留波动率/主题/拆分风控；仅对照进攻端持仓，不代表当前信号。', data: buildPeer('pure_attack') },
+      { key: 'pure_defense', title: '纯防守对照', tag: '强制熊市', tagCls: 'amber', note: '强制熊市假设下的对照策略，始终持有 40/60 逆波动率防守组合；对照全天候的熊腿执行。', data: buildPeer('pure_defense') },
+      { key: 'attack_cash', title: '牛攻熊空对照', tag: '原始象限', tagCls: 'blue', note: '牛时进攻、转熊立即清仓为现金（危险象限直判，无出清豁免、不进防守）；对照空仓腿。', data: buildPeer('attack_cash') },
+    ].filter((x) => x.data);
     const flip = strat.flips && strat.flips.state_flips > 0
       ? `⚡ 今日判定已跳变 ${strat.flips.state_flips} 次（盘中模拟，以收盘结算为准）` : '';
 
@@ -303,19 +323,12 @@ export default function MobileToday() {
       segmentLine, segLabel,
       dueNote: cal.is_rebalance_day ? '换仓日：今天 ✓' : cal.next_rebalance_date ? `下次换仓 ${cal.next_rebalance_date}` : '—',
       entryNote: cal.is_entry_day ? '偶数日：今天 ✓' : cal.next_entry_date ? `下次偶数日 ${cal.next_entry_date}` : '—',
-      action: official.reason_text || reason || '—',
+      action: src.reason_text || official.reason_text || reason || '—',
       nav: official.nav != null ? official.nav.toFixed(4) : '—',
       dayReturn: spct(official.day_return), dayTone: tone(official.day_return),
       cash: pct(official.cash_weight, 1),
       positions, rebalance, picks, flip,
-      pure: po ? {
-        stateLabel: stateLabel(po.state), regimeText: po.regime === 'bear' ? '实际宏观 熊' : '实际宏观 牛',
-        regimeCls: po.regime === 'bear' ? 'green' : 'red',
-        nav: po.nav != null ? po.nav.toFixed(4) : '—',
-        dayReturn: spct(po.day_return), dayTone: tone(po.day_return),
-        action: po.reason_text || '—',
-        top: (po.positions ?? []).map((x) => ({ code: x.code, name: x.name || x.code, weight: pct(x.weight, 1), ret: spct(x.day_return), t: tone(x.day_return) })),
-      } : null,
+      peers,
     };
   }, [d, ctx.data]);
 
@@ -438,24 +451,24 @@ export default function MobileToday() {
         </div>
       ) : null}
 
-      {/* 纯进攻对照 */}
-      {v.pure ? (
-        <div className="m-card">
+      {/* 伴生策略对照（纯进攻/纯防守/牛攻熊空） */}
+      {v.peers.map((peer) => (
+        <div key={peer.key} className="m-card">
           <div className="m-card-title">
-            <span>纯进攻对照 <span className="m-chip red">进攻</span><span className={`m-chip ${v.pure.regimeCls}`}>{v.pure.regimeText}</span></span>
-            <span className="m-sub">净值 {v.pure.nav} · 今日 <span className={v.pure.dayTone}>{v.pure.dayReturn}</span></span>
+            <span>{peer.title} <span className={`m-chip ${peer.tagCls}`}>{peer.tag}</span><span className={`m-chip ${peer.data!.regimeCls}`}>{peer.data!.regimeText}</span></span>
+            <span className="m-sub">净值 {peer.data!.nav} · 今日 <span className={peer.data!.dayTone}>{peer.data!.dayReturn}</span></span>
           </div>
-          <div className="m-note">{v.pure.action}</div>
-          {v.pure.top.map((x) => (
+          <div className="m-note">{peer.data!.action}</div>
+          {peer.data!.top.map((x) => (
             <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
               <span className="pr" />
               <span className="pn">{x.name} <i className="pcd">{x.code}</i></span>
               <span className="ps">{x.weight}</span><span className={`pv ${x.t}`}>{x.ret}</span>
             </div>
           ))}
-          <div className="m-note" style={{ marginTop: 8 }}>强制牛市假设下的对照策略，保留波动率/主题/拆分风控；仅对照进攻端持仓，不代表当前信号。</div>
+          <div className="m-note" style={{ marginTop: 8 }}>{peer.note}</div>
         </div>
-      ) : null}
+      ))}
     </div>
   );
 }

@@ -9,24 +9,26 @@ import RebalanceCard from './RebalanceCard';
 import StrategyPairCard, { StrategyPairCol } from './StrategyPairCard';
 import { regimeText } from './allweatherView';
 
-const PURE_ATTACK_NOTE =
-  '强制宏观为牛、始终持有进攻组合（保留波动率、主题与拆分风控）；仅用于对照进攻端持仓，不代表全天候当前信号。';
+import { PEER_CONFIGS, type PeerVariant } from './peerConfigs';
 
 /**
  * 今日页纯进攻对照：当前持仓与最近一次换仓。
  * 数据来自 strategy_* 表；盘中使用与全天候同批生成的 pure_attack_preview 快照。
  */
 export default function PureAttackSection({
+  variant = 'pure_attack',
   section,
   segment,
   loading,
   error,
 }: {
+  variant?: PeerVariant;
   section?: TodayPureAttackOverview;
   segment?: TodaySegment;
   loading?: boolean;
   error?: unknown;
 }) {
+  const cfg = PEER_CONFIGS[variant];
   const livePreview =
     section?.strategy.mode === 'preview' ? section.strategy.preview : null;
   const strategySection: TodayStrategySection | undefined = section
@@ -43,11 +45,11 @@ export default function PureAttackSection({
 
   return (
     <StrategyPairCard
-      title="纯进攻策略"
+      title={cfg.title}
       tags={
         <>
-          <Tag color="red" style={{ marginInlineEnd: 0 }}>
-            强制牛市
+          <Tag color={cfg.forceColor} style={{ marginInlineEnd: 0 }}>
+            {cfg.forceTag}
           </Tag>
           <Tag color={regimeTagColor} style={{ marginInlineEnd: 0 }}>
             实际宏观 {regimeText(actualRegime)}
@@ -55,7 +57,7 @@ export default function PureAttackSection({
         </>
       }
       note={
-        <Typography.Text type="secondary">{PURE_ATTACK_NOTE}</Typography.Text>
+        <Typography.Text type="secondary">{cfg.note}</Typography.Text>
       }
     >
       <StrategyPairCol>
@@ -65,9 +67,9 @@ export default function PureAttackSection({
           segment={segment}
           loading={loading}
           error={error}
-          titlePrefix="纯进攻 · "
-          strategyTag={<Tag color="red">强制牛市</Tag>}
-          strategyNote="纯进攻强制宏观为牛；实际宏观仅作展示，不代表全天候当前信号。"
+          titlePrefix={cfg.prefix}
+          strategyTag={<Tag color={cfg.forceColor}>{cfg.forceTag}</Tag>}
+          strategyNote={cfg.strategyNote}
         />
       </StrategyPairCol>
       <StrategyPairCol>
@@ -76,8 +78,8 @@ export default function PureAttackSection({
           strategy={strategySection}
           loading={loading}
           error={error}
-          titlePrefix="纯进攻 · "
-          strategyTag={<Tag color="red">强制牛市</Tag>}
+          titlePrefix={cfg.prefix}
+          strategyTag={<Tag color={cfg.forceColor}>{cfg.forceTag}</Tag>}
         />
       </StrategyPairCol>
     </StrategyPairCard>

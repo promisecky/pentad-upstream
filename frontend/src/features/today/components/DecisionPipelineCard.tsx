@@ -341,6 +341,9 @@ export default function DecisionPipelineCard({
           判熊 = 危险象限{risk == null ? '' : risk ? ' ✓' : ' ✗'} 且 up10 &gt; 本侧线；
           up10 <Text strong>{fmtPct(up10)}</Text> vs {state === 'defense' ? '防御' : '进攻'}线{' '}
           <Text strong>{line}%</Text>
+          {up10 == null && risk === true ? (
+            <Text type="warning">（up10 缺失 → 按判熊处理，引擎口径）</Text>
+          ) : null}
           {up10 != null && risk === true && (
             <Text type="secondary">
               {' '}

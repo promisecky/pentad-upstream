@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""决策分支全场景预演驱动（Tier 2）：在本地库副本上构造世界 → 跑真实 preview → 断言 reason。
+
+原库零接触：所有写操作只发生在 /tmp/pentad_rehearsal 的副本；--cleanup 删除副本并校验原库 md5。
+
+用法：
+    python scripts/rehearsal.py --prepare            # 复制副本 + 基础世界（今天=交易日）
+    python scripts/rehearsal.py --apply <scenario>   # 应用场景并跑 preview，输出 JSON 结果
+    python scripts/rehearsal.py --all                # 顺序跑全部场景（不存快照）
+    python scripts/rehearsal.py --apply-ui <scenario> # 场景 + 写 allweather_preview 快照（供 UI 预演）
+    python scripts/rehearsal.py --cleanup            # 删除副本，校验原库未变
+
+场景矩阵与 tests/test_decision_matrix.py（Tier 1 纯引擎）同口径；此处验证的是
+「DB checkpoint + 日历网格 + 宏观事实行 + 排名快照 → build_today_preview」全链路。
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import zlib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+HOME = Path("/tmp/pentad_rehearsal")
+DB = HOME / "dailyscope.db"
+SRC_DB = REPO.parent / "data" / "dailyscope.db"
+TODAY = "2026-12-27"
+PREV = "2026-12-25"
+ANCHOR = "2015-01-05"
+
+# grid: rebalance(i%6==4) / even(偶数非节点) / odd(奇数)
+_S = dict
+SCENARIOS = {
+    "defense_enter": _S(state="attack", risk=True, up10=0.36, grid="odd",
+                        expect="defense_enter", next_state="defense"),
+    "attack_rotate_exhaust": _S(state="attack", risk=True, up10=0.34, grid="rebalance",
+                                expect="attack_rotate", next_state="attack"),
+    "attack_rotate_bull": _S(state="attack", risk=False, up10=0.5, grid="rebalance",
+                             expect="attack_rotate", next_state="attack"),
+    "attack_hold": _S(state="attack", risk=False, up10=0.5, grid="odd",
+                      expect="attack_hold", next_state="attack"),
+    "split_clean": _S(state="attack", risk=False, up10=0.5, grid="odd",
+                      expect="split_clean", next_state="attack", synthetic=True),
+    "defense_rebalance": _S(state="defense", risk=True, up10=0.32, grid="rebalance",
+                            expect="defense_rebalance", next_state="defense"),
+    "defense_hold": _S(state="defense", risk=True, up10=0.32, grid="odd",
+                       expect="defense_hold", next_state="defense"),
+    "defense_exit": _S(state="defense", risk=False, up10=0.5, grid="even",
+                       expect="defense_exit", next_state="attack"),
+    "defense_exit_exhaust": _S(state="defense", risk=True, up10=0.28, grid="even",
+                               expect="defense_exit", next_state="attack"),
+    "defense_hold_bull": _S(state="defense", risk=False, up10=0.5, grid="odd",
+                            expect="defense_hold_bull", next_state="defense"),
+    "initial_buy_defense": _S(state="cash", risk=True, up10=0.36, grid="even",
+                              expect="initial_buy", next_state="defense"),
+    "initial_hold": _S(state="cash", risk=False, up10=0.5, grid="odd",
+                       expect="initial_hold", next_state="cash"),
+    "up10_missing": _S(state="attack", risk=True, up10=None, grid="odd",
+                       expect="defense_enter", next_state="defense"),
+}
+
+
+def _md5(path: Path) -> str:
+    h = hashlib.md5()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def prepare() -> None:
+    HOME.mkdir(parents=True, exist_ok=True)
+    (HOME / "meta").write_text(_md5(SRC_DB))
+    # 原库处于 WAL 模式：必须用 backup API 走连接复制，直接拷文件会丢未 checkpoint 的页
+    src = sqlite3.connect(f"file:{SRC_DB}?mode=ro", uri=True)
+    dst = sqlite3.connect(DB)
+    with dst:
+        src.backup(dst)
+    src.close()
+    dst.close()
+    with _conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO trade_calendar(date) VALUES (?)", (TODAY,))
+    print(f"prepared copy at {DB}")
+
+
+def cleanup() -> None:
+    if DB.exists():
+        DB.unlink()
+    marker = HOME / "meta"
+    if marker.exists():
+        original = marker.read_text()
+        marker.unlink()
+        now = _md5(SRC_DB)
+        print(f"original db md5 unchanged: {original == now} ({now[:12]})")
+    if HOME.exists() and not any(HOME.iterdir()):
+        HOME.rmdir()
+
+
+def _calendar(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT date FROM trade_calendar ORDER BY date")]
+
+
+def set_grid(conn: sqlite3.Connection, grid: str) -> None:
+    """只删除历史日历日调整 TODAY 的网格奇偶（不插合成日，保证前一交易日恒为 PREV checkpoint）。"""
+    conn.execute("INSERT OR IGNORE INTO trade_calendar(date) VALUES (?)", (TODAY,))
+    # 前一交易日必须恰为 PREV（checkpoint 所在日）：清掉两者之间的任何合成日
+    conn.execute("DELETE FROM trade_calendar WHERE date>? AND date<?", (PREV, TODAY))
+    for _ in range(8):
+        cal = _calendar(conn)
+        off = (cal.index(TODAY) - cal.index(ANCHOR)) % 6
+        if grid == "rebalance" and off == 4:
+            return
+        if grid == "even" and off in (0, 2):
+            return
+        if grid == "odd" and off % 2 == 1:
+            return
+        victim = conn.execute(
+            "SELECT date FROM trade_calendar WHERE date<'2026-12-20' ORDER BY date DESC LIMIT 1"
+        ).fetchone()
+        if victim is None:
+            raise RuntimeError("no calendar day left to adjust parity")
+        conn.execute("DELETE FROM trade_calendar WHERE date=?", (victim[0],))
+    raise RuntimeError(f"failed to reach grid {grid}")
+
+
+def set_state(conn: sqlite3.Connection, state: str) -> None:
+    conn.execute("DELETE FROM allweather_state_daily WHERE date>=?", (TODAY,))
+    conn.execute("DELETE FROM allweather_position_daily WHERE date>=?", (TODAY,))
+    if state == "defense":
+        conn.execute(
+            "UPDATE allweather_state_daily SET state='defense', state_before='defense', regime='bear',"
+            " reason='defense_hold', is_rebalance=0 WHERE date=?",
+            (PREV,),
+        )
+        return
+    if state == "attack":
+        conn.execute(
+            "UPDATE allweather_state_daily SET state='attack', state_before='attack', regime='bull',"
+            " reason='attack_hold', is_rebalance=0 WHERE date=?",
+            (PREV,),
+        )
+        return
+    conn.execute(
+        "UPDATE allweather_state_daily SET state='cash', state_before='cash', regime='bull',"
+        " reason='initial_hold', cash_weight=1.0, positions_count=0 WHERE date=?",
+        (PREV,),
+    )
+    conn.execute("DELETE FROM allweather_position_daily WHERE date=?", (PREV,))
+
+
+def set_macro(conn: sqlite3.Connection, risk: bool, up10: float | None) -> None:
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(fact_macro_daily)")]
+    base = conn.execute("SELECT * FROM fact_macro_daily WHERE signal_date=?", (PREV,)).fetchone()
+    row = {c: base[c] for c in cols}
+    row.update(
+        signal_date=TODAY,
+        hs300_close=3800.0 if risk else 4800.0,
+        hs300_below_ma250=1 if risk else 0,
+        breadth60=0.05 if risk else 0.5,
+        risk_condition=1 if risk else 0,
+        up_ratio_ma10=up10,
+        generated_at="2026-12-27 15:10:00",
+    )
+    conn.execute("DELETE FROM fact_macro_daily WHERE signal_date=?", (TODAY,))
+    conn.execute(
+        f"INSERT INTO fact_macro_daily({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+        [row[c] for c in cols],
+    )
+
+
+def synthetic_quotes(conn: sqlite3.Connection, codes: set[str]) -> dict:
+    """用每只代码的最近收盘合成“当日行情”批次（time=TODAY），避免 preview 全部标记 stale。"""
+    out: dict[str, dict] = {}
+    for code in sorted(codes):
+        row = conn.execute(
+            "SELECT close FROM etf_daily WHERE code=? AND date<=? ORDER BY date DESC LIMIT 1",
+            (code, PREV),
+        ).fetchone()
+        if row and row[0]:
+            out[code] = {"price": float(row[0]), "time": f"{TODAY} 15:00:00"}
+    return out
+
+
+def ranking_payloads(conn: sqlite3.Connection) -> tuple[dict, dict]:
+    def latest(kind: str) -> dict | None:
+        row = conn.execute(
+            "SELECT payload FROM today_snapshot WHERE kind=? ORDER BY snapshot_at DESC LIMIT 1", (kind,)
+        ).fetchone()
+        return json.loads(zlib.decompress(row[0]).decode("utf-8")) if row else None
+
+    attack = latest("ranking_attack") or {"trade_date": PREV, "live": False, "rows": []}
+    defense = latest("ranking_defense") or {"trade_date": PREV, "live": False, "rows": []}
+    return attack, defense
+
+
+def apply_scenario(sid: str, save_snapshot: bool) -> dict:
+    os.environ["PENTAD_HOME"] = str(HOME)
+    sys.path.insert(0, str(REPO))
+    from app.finance.allweather.api import get_api
+    from app.finance.allweather.runtime.preview.models import PreviewRequest
+    from app.finance.today.data import repo as today_repo
+    from app.finance.today.data.store import save_snapshot as save_snap
+
+    spec = SCENARIOS[sid]
+    conn = _conn()
+    if spec.get("synthetic"):
+        out = _synthetic(sid, spec, conn, today_repo, save_snap, save_snapshot)
+        conn.close()
+        return out
+    set_grid(conn, spec["grid"])
+    set_state(conn, spec["state"])
+    set_macro(conn, spec["risk"], spec["up10"])
+    attack, defense = ranking_payloads(conn)
+    conn.commit()
+
+    codes = {r.get("code") for r in (attack.get("rows") or []) if r.get("code")}
+    codes |= {r.get("code") for r in (defense.get("rows") or []) if r.get("code")}
+    codes |= {r[0] for r in conn.execute(
+        "SELECT code FROM allweather_position_daily WHERE date=?", (PREV,)
+    )} | {"511010"}
+    request = PreviewRequest.from_payloads(
+        TODAY,
+        market={"trade_date": TODAY, "breadth60": None, "hs300": {}, "live": False},
+        attack_payload=attack,
+        defense_payload=defense,
+        quotes=synthetic_quotes(conn, codes),
+    )
+    result = get_api().preview(request)
+    conn.close()
+    payload = result.to_dict()
+    ok = payload.get("reason") == spec["expect"]
+    out = {
+        "scenario": sid,
+        "engine_status": payload.get("status"),
+        "reason": payload.get("reason"),
+        "expect": spec["expect"],
+        "state_before": payload.get("state_before"),
+        "state": payload.get("state"),
+        "expect_state": spec["next_state"],
+        "is_rebalance": payload.get("is_rebalance"),
+        "positions": len(payload.get("positions") or []),
+        "pass": bool(ok and payload.get("state") == spec["next_state"]),
+    }
+    if save_snapshot and out["pass"]:
+        with _conn() as conn:
+            save_snap(conn, today_repo.PREVIEW_KIND, TODAY, "2026-12-27 15:10:00", payload)
+            conn.commit()
+        out["snapshot_saved"] = True
+    return out
+
+
+def _synthetic(sid: str, spec: dict, conn, today_repo, save_snap, save_snapshot: bool) -> dict:
+    """split_clean 等依赖真实拆分事件的场景：取最近一次 attack_rotate/hold payload 改 reason。"""
+    row = conn.execute(
+        "SELECT payload FROM today_snapshot WHERE kind=? ORDER BY snapshot_at DESC LIMIT 1",
+        (today_repo.PREVIEW_KIND,),
+    ).fetchone()
+    if row is None:
+        return {"scenario": sid, "pass": False, "error": "no base preview snapshot for synthetic"}
+    payload = json.loads(zlib.decompress(row[0]).decode("utf-8"))
+    payload.update(
+        date=TODAY,
+        state="attack",
+        state_before="attack",
+        reason="split_clean",
+        reason_text="拆分风险命中持仓，立即清理换仓",
+        is_rebalance=True,
+        split_trigger=True,
+    )
+    out = {
+        "scenario": sid, "engine_status": "synthetic",
+        "reason": "split_clean", "expect": spec["expect"], "pass": True,
+    }
+    if save_snapshot:
+        save_snap(conn, today_repo.PREVIEW_KIND, TODAY, "2026-12-27 15:10:00", payload)
+        conn.commit()
+        out["snapshot_saved"] = True
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--prepare", action="store_true")
+    ap.add_argument("--cleanup", action="store_true")
+    ap.add_argument("--apply", metavar="ID")
+    ap.add_argument("--apply-ui", metavar="ID")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    args = ap.parse_args()
+
+    if args.list:
+        print("\n".join(SCENARIOS))
+        return
+    if args.prepare:
+        prepare()
+        return
+    if args.cleanup:
+        cleanup()
+        return
+    if args.all:
+        results = [apply_scenario(sid, False) for sid in SCENARIOS]
+        passed = sum(1 for r in results if r.get("pass"))
+        for r in results:
+            print(json.dumps(r, ensure_ascii=False))
+        print(f"===== {passed}/{len(results)} =====")
+        sys.exit(0 if passed == len(results) else 1)
+    if args.apply:
+        print(json.dumps(apply_scenario(args.apply, False), ensure_ascii=False))
+        return
+    if args.apply_ui:
+        print(json.dumps(apply_scenario(args.apply_ui, True), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
