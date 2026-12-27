@@ -159,6 +159,7 @@ export default function MobileToday() {
   const overview = useTodayOverview();
   const ctx = useTodayContext();
   const navigate = useNavigate();
+  const [peerOpen, setPeerOpen] = useState<Record<string, boolean>>({});
   const d = overview.data as TodayOverview | undefined;
 
   const v = useMemo(() => {
@@ -451,19 +452,29 @@ export default function MobileToday() {
       {/* 伴生策略对照（纯进攻/纯防守/牛攻熊空） */}
       {v.peers.map((peer) => (
         <div key={peer.key} className="m-card">
-          <div className="m-card-title">
+          <div className="m-card-title" onClick={() => setPeerOpen((o) => ({ ...o, [peer.key]: !o[peer.key] }))}>
             <span>{peer.title} <span className={`m-chip ${peer.tagCls}`}>{peer.tag}</span><span className={`m-chip ${peer.data!.regimeCls}`}>{peer.data!.regimeText}</span></span>
-            <span className="m-sub">净值 {peer.data!.nav} · 今日 <span className={peer.data!.dayTone}>{peer.data!.dayReturn}</span></span>
+            <span className="m-sub">
+              净值 {peer.data!.nav} · 今日 <span className={peer.data!.dayTone}>{peer.data!.dayReturn}</span>
+              {' '}{peerOpen[peer.key] ? '▴' : '▾'}
+            </span>
           </div>
-          <div className="m-note">{peer.data!.action}</div>
-          {peer.data!.top.map((x) => (
-            <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
-              <span className="pr" />
-              <span className="pn">{x.name} <i className="pcd">{x.code}</i></span>
-              <span className="ps">{x.weight}</span><span className={`pv ${x.t}`}>{x.ret}</span>
-            </div>
-          ))}
-          <div className="m-note" style={{ marginTop: 8 }}>{peer.note}</div>
+          {!peerOpen[peer.key] ? (
+            <div className="m-note">持仓 {peer.data!.top.length} 只 · 点标题展开明细</div>
+          ) : null}
+          {peerOpen[peer.key] ? <div className="m-note">{peer.data!.action}</div> : null}
+          {peerOpen[peer.key] ? (
+            <>
+              {peer.data!.top.map((x) => (
+                <div key={x.code} className="m-pick" onClick={() => goEtf(x.code, x.name)}>
+                  <span className="pr" />
+                  <span className="pn">{x.name} <i className="pcd">{x.code}</i></span>
+                  <span className="ps">{x.weight}</span><span className={`pv ${x.t}`}>{x.ret}</span>
+                </div>
+              ))}
+              <div className="m-note" style={{ marginTop: 8 }}>{peer.note}</div>
+            </>
+          ) : null}
         </div>
       ))}
     </div>

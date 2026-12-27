@@ -1,4 +1,5 @@
-import { Tag, Typography } from 'antd';
+import { Button, Card, Space, Tag, Typography } from 'antd';
+import { useState } from 'react';
 import type {
   TodayPureAttackOverview,
   TodaySegment,
@@ -29,6 +30,7 @@ export default function PureAttackSection({
   error?: unknown;
 }) {
   const cfg = PEER_CONFIGS[variant];
+
   const livePreview =
     section?.strategy.mode === 'preview' ? section.strategy.preview : null;
   const strategySection: TodayStrategySection | undefined = section
@@ -42,8 +44,54 @@ export default function PureAttackSection({
   const actualRegime = livePreview?.regime ?? section?.official.data?.regime ?? null;
   const regimeTagColor =
     actualRegime === 'bear' ? 'green' : actualRegime === 'bull' ? 'red' : 'default';
+  const [open, setOpen] = useState(false);
+  const STATE_TEXT: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
+  const head = livePreview ?? section?.official?.data ?? null;
+  const summary = (
+    <Space wrap size={16} style={{ fontSize: 12 }}>
+      <span>
+        状态 <Tag color={cfg.forceColor} style={{ marginInlineEnd: 0 }}>{STATE_TEXT[head?.state ?? ''] ?? '—'}</Tag>
+      </span>
+      <span>净值 {head?.nav != null ? Number(head.nav).toFixed(4) : '—'}</span>
+      <span>
+        今日{' '}
+        <span style={{ color: (head?.day_return ?? 0) > 0 ? '#cf1322' : (head?.day_return ?? 0) < 0 ? '#389e0d' : undefined }}>
+          {head?.day_return != null ? `${head.day_return > 0 ? '+' : ''}${(head.day_return * 100).toFixed(2)}%` : '—'}
+        </span>
+      </span>
+      <span>持仓 {(head?.positions ?? []).length} 只</span>
+    </Space>
+  );
+
+  if (!open) {
+    return (
+      <Card
+        size="small"
+        title={
+          <Space wrap size={6}>
+            <Typography.Text strong>{cfg.title}</Typography.Text>
+            <Tag color={cfg.forceColor} style={{ marginInlineEnd: 0 }}>{cfg.forceTag}</Tag>
+            <Tag color={regimeTagColor} style={{ marginInlineEnd: 0 }}>实际宏观 {regimeText(actualRegime)}</Tag>
+          </Space>
+        }
+        extra={
+          <Button type="link" size="small" onClick={() => setOpen(true)}>
+            展开
+          </Button>
+        }
+      >
+        {summary}
+      </Card>
+    );
+  }
 
   return (
+    <div>
+      <div style={{ textAlign: 'right', marginBottom: 4 }}>
+        <Button type="link" size="small" onClick={() => setOpen(false)}>
+          收起 {cfg.title}
+        </Button>
+      </div>
     <StrategyPairCard
       title={cfg.title}
       tags={
@@ -83,5 +131,6 @@ export default function PureAttackSection({
         />
       </StrategyPairCol>
     </StrategyPairCard>
+    </div>
   );
 }
