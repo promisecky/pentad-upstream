@@ -180,6 +180,31 @@ def set_state(conn: sqlite3.Connection, state: str) -> None:
             "UPDATE allweather_state_daily SET cash_weight=1.0, positions_count=0 WHERE date=?", (PREV,),
         )
         conn.execute("DELETE FROM allweather_position_daily WHERE date=?", (PREV,))
+    elif state == "attack":
+        # 世界自洽：进攻态持仓必须是进攻篮子（5 只权益等权，无国债），
+        # 否则截图出现"状态进攻、持仓 60% 国债"的矛盾画面
+        conn.execute(
+            "UPDATE allweather_state_daily SET cash_weight=0.0, positions_count=5 WHERE date=?", (PREV,),
+        )
+        conn.execute("DELETE FROM allweather_position_daily WHERE date=?", (PREV,))
+        attack_basket = (
+            ("515220", "煤炭ETF国泰", 0.2021),
+            ("510880", "红利ETF华泰柏瑞", 0.2015),
+            ("159209", "红利质量ETF招商", 0.1998),
+            ("512040", "价值ETF富国", 0.1992),
+            ("515300", "300红利低波ETF嘉实", 0.1974),
+        )
+        for code, name, weight in attack_basket:
+            last = conn.execute(
+                "SELECT close FROM etf_daily WHERE code=? AND date<=? ORDER BY date DESC LIMIT 1",
+                (code, PREV),
+            ).fetchone()
+            close = float(last[0]) if last and last[0] else 1.0
+            conn.execute(
+                "INSERT INTO allweather_position_daily(date,code,name,sleeve,weight,close,price_date,stale,entry_date)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (PREV, code, name, "attack", weight, close, PREV, 0, PREV),
+            )
 
 
 def set_macro(conn: sqlite3.Connection, risk: bool, up10: float | None) -> None:
@@ -227,7 +252,7 @@ def ranking_payloads(conn: sqlite3.Connection) -> tuple[dict, dict]:
     return attack, defense
 
 
-def apply_scenario(sid: str, save_snapshot: bool) -> dict:
+def apply_scenario(sid: str, save_snapshot: bool, want_payload: bool = False) -> dict:
     os.environ["PENTAD_HOME"] = str(HOME)
     sys.path.insert(0, str(REPO))
     from app.finance.allweather.api import get_api
@@ -280,18 +305,21 @@ def apply_scenario(sid: str, save_snapshot: bool) -> dict:
             save_snap(conn, today_repo.PREVIEW_KIND, TODAY, "2026-12-27 15:10:00", payload)
             conn.commit()
         out["snapshot_saved"] = True
+    if want_payload:
+        out["_payload"] = payload
     return out
 
 
 def _synthetic(sid: str, spec: dict, conn, today_repo, save_snap, save_snapshot: bool) -> dict:
-    """split_clean 等依赖真实拆分事件的场景：取最近一次 attack_rotate/hold payload 改 reason。"""
-    row = conn.execute(
-        "SELECT payload FROM today_snapshot WHERE kind=? ORDER BY snapshot_at DESC LIMIT 1",
-        (today_repo.PREVIEW_KIND,),
-    ).fetchone()
-    if row is None:
-        return {"scenario": sid, "pass": False, "error": "no base preview snapshot for synthetic"}
-    payload = json.loads(zlib.decompress(row[0]).decode("utf-8"))
+    """split_clean 等依赖真实拆分事件的场景：先跑 attack_hold 拿进攻态 payload，再改 reason。
+
+    不能从库里捞"最近快照"当底——上一个场景可能是防御态，会造出
+    "状态进攻、持仓 60% 国债"的矛盾画面。
+    """
+    base = apply_scenario("attack_hold", False, want_payload=True)
+    payload = base.get("_payload")
+    if not payload or payload.get("reason") != "attack_hold":
+        return {"scenario": sid, "pass": False, "error": f"bad base payload: {base}"}
     # 非调仓日 payload 的 positions/held_positions 可能为空，直接取 checkpoint 持仓行
     held_row = conn.execute(
         "SELECT code FROM allweather_position_daily WHERE date=? LIMIT 1", (PREV,)
@@ -307,6 +335,30 @@ def _synthetic(sid: str, spec: dict, conn, today_repo, save_snap, save_snapshot:
         split_trigger=True,
         split_hit_codes=[first_held] if first_held else [],
     )
+    # 目标名单自洽：split_clean 语义是被罚票清出、按当日排名补足——
+    # 把命中票从 positions 换成攻击榜第一只未持有代码，权重平移
+    if first_held and payload.get("positions"):
+        rk_row = conn.execute(
+            "SELECT payload FROM today_snapshot WHERE kind='ranking_attack' ORDER BY snapshot_at DESC LIMIT 1"
+        ).fetchone()
+        replacement = None
+        if rk_row:
+            ranks = json.loads(zlib.decompress(rk_row[0]).decode()).get("rows") or []
+            held_now = {r.get("code") for r in payload["positions"]}
+            for r in ranks:
+                code = r.get("code")
+                if code and code != first_held and code not in held_now:
+                    replacement = code
+                    break
+        if replacement:
+            names = {
+                n[0]: n[1] for n in conn.execute("SELECT code, name FROM etfs").fetchall()
+            }
+            for pos in payload["positions"]:
+                if pos.get("code") == first_held:
+                    pos["code"] = replacement
+                    pos["name"] = names.get(replacement) or replacement
+                    break
     out = {
         "scenario": sid, "engine_status": "synthetic",
         "reason": "split_clean", "expect": spec["expect"], "pass": True,
