@@ -89,9 +89,7 @@ export default function MergedTable({
       render: (_, row) => (
         <Space size={4} wrap>
           <Typography.Text strong>{row.code}</Typography.Text>
-          <Typography.Text ellipsis style={{ maxWidth: 120 }}>
-            {row.name || '—'}
-          </Typography.Text>
+          <Typography.Text style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{row.name || '—'}</Typography.Text>
           {row.stale ? <Tag color="orange">陈旧</Tag> : null}
         </Space>
       ),
