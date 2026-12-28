@@ -76,6 +76,8 @@ class CaptureIntradaySnapshot:
         }
         quote_as_of = str(macro.get("quote_as_of") or "").strip()
         snapshot_at = quote_as_of or moment.strftime("%Y-%m-%d %H:%M:%S")
+        # 分钟线自攒已迁出主程序：由独立项目 pentad-minutes 的采集器单写 DuckDB，
+        # 主快照链不再写研究语料（单写入者原则）。
         ranking_updated = False
         if live_quotes:
             attack, defense = build_intraday_rankings(conn, day, live_quotes, macro=macro)
