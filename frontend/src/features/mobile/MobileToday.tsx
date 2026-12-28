@@ -13,7 +13,13 @@ type TodayAllweatherPreviewLike = TodayAllweatherPreview & TodayOfficial;
 import type { RebalanceEvent } from '@/api/types/allweather';
 import { useTodayOverview, useTodayContext } from '@/features/today/useToday';
 import { usePositionAmount } from '@/features/today/usePositionAmount';
-import { LOT_SHARES, sizePosition, summarizeSizing, type SizingSummary } from '@/features/today/positionSizing';
+import {
+  LOT_SHARES,
+  positionTodayPnl,
+  sizePosition,
+  summarizeSizing,
+  type SizingSummary,
+} from '@/features/today/positionSizing';
 import { fmtMoney, fmtSignedMoney } from '@/shared/money';
 import { useCalendarMonth } from '@/features/calendar/useCalendar';
 import { useRebalanceEvents, useAllWeatherDay } from '@/features/allweather/useAllWeather';
@@ -358,6 +364,7 @@ export default function MobileToday() {
         ? currentSegmentReturn(seg, p.code, p.close, Boolean(live))
         : null;
       const sized = positionAmount ? sizePosition(p.weight, p.close, positionAmount) : null;
+      const pnl = sized ? positionTodayPnl(sized.actualAmount, dayReturn, stale) : null;
       return {
         code: p.code, name: p.name || r.name || p.code,
         weight: pct(p.weight, 1),
@@ -370,6 +377,8 @@ export default function MobileToday() {
           actualText: fmtMoney(sized.actualAmount),
           targetText: fmtMoney(sized.targetAmount),
           weightText: pct(sized.actualWeight, 2),
+          pnlText: pnl == null ? null : fmtSignedMoney(pnl),
+          pnlTone: tone(pnl),
         } : null,
       };
     });
@@ -702,8 +711,13 @@ export default function MobileToday() {
                     fontVariantNumeric: 'tabular-nums',
                   }}
                 >
-                  整手 {p.sizing.lotsText} · 实际 {p.sizing.actualText} · 占比 {p.sizing.weightText}
-                  {' · '}目标 {p.sizing.targetText}
+                  <div>
+                    整手 {p.sizing.lotsText} · 实际 {p.sizing.actualText} · 占比 {p.sizing.weightText}
+                    {' · '}目标 {p.sizing.targetText}
+                  </div>
+                  {p.sizing.pnlText ? (
+                    <div className={p.sizing.pnlTone}>当日涨跌金额 {p.sizing.pnlText}</div>
+                  ) : null}
                 </div>
               ) : null}
             </div>

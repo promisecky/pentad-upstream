@@ -92,6 +92,18 @@ export function sizePosition(
   };
 }
 
+/** 单只标的当日金额盈亏：day_return = 现价 / 昨收 - 1，实际金额按现价计。 */
+export function positionTodayPnl(
+  actualAmount: number | null | undefined,
+  dayReturn: number | null | undefined,
+  stale?: boolean | null,
+): number | null {
+  if (stale) return null;
+  if (actualAmount == null || !Number.isFinite(actualAmount)) return null;
+  if (dayReturn == null || !Number.isFinite(dayReturn) || 1 + dayReturn <= 0) return null;
+  return (actualAmount * dayReturn) / (1 + dayReturn);
+}
+
 export function summarizeSizing(
   rows: SizingInput[],
   totalAmount: number,
@@ -121,18 +133,12 @@ export function summarizeSizing(
     if (sized.actualAmount != null) {
       invested += sized.actualAmount;
       if (returnsProvided && weight > 0) {
-        const dayReturn = row.dayReturn;
-        if (
-          row.stale ||
-          dayReturn == null ||
-          !Number.isFinite(dayReturn) ||
-          1 + dayReturn <= 0
-        ) {
+        const rowPnl = positionTodayPnl(sized.actualAmount, row.dayReturn, row.stale);
+        if (rowPnl == null) {
           missingReturnCount += 1;
           returnsComplete = false;
         } else {
-          // day_return = 现价 / 昨收 - 1，实际金额按现价计，故当日盈亏 = 实际金额 × r / (1 + r)。
-          pnl += (sized.actualAmount * dayReturn) / (1 + dayReturn);
+          pnl += rowPnl;
         }
       }
     }

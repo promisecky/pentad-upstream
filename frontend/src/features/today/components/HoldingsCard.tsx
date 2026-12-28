@@ -9,8 +9,8 @@ import type {
   TodaySegment,
 } from '@/api/types/today';
 import { fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, QUANTITY_COLOR, returnColor } from '@/shared/format';
-import { fmtMoney } from '@/shared/money';
-import { LOT_SHARES, sizePosition, type PositionSizing } from '../positionSizing';
+import { fmtMoney, fmtSignedMoney } from '@/shared/money';
+import { LOT_SHARES, positionTodayPnl, sizePosition, type PositionSizing } from '../positionSizing';
 import SizingSummary from './SizingSummary';
 import { pnlUnavailable, stateTagColor, stateText } from './allweatherView';
 
@@ -79,15 +79,32 @@ function buildColumns(
       ),
     },
     {
-      title: '当日涨跌',
-      dataIndex: 'dayReturn',
-      width: sizing ? 74 : 88,
-      align: 'right',
-      render: (value: number | null | undefined, row) => (
-        <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
-          {row.stale ? '—' : fmtSignedPct(value, 2)}
-        </span>
+      title: sizing ? (
+        <Tooltip title="下方为按整手实际持仓金额估算的当日涨跌金额。">
+          <span>当日涨跌</span>
+        </Tooltip>
+      ) : (
+        '当日涨跌'
       ),
+      dataIndex: 'dayReturn',
+      width: sizing ? 86 : 88,
+      align: 'right',
+      render: (value: number | null | undefined, row) => {
+        const sized = sizingByCode?.get(row.code);
+        const pnl = sized
+          ? positionTodayPnl(sized.actualAmount, value, row.stale)
+          : null;
+        return (
+          <div style={{ lineHeight: 1.35, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            <div style={{ color: row.stale ? undefined : returnColor(value) }}>
+              {row.stale ? '—' : fmtSignedPct(value, 2)}
+            </div>
+            {pnl != null ? (
+              <div style={{ fontSize: 11, color: returnColor(pnl) }}>{fmtSignedMoney(pnl)}</div>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       title: '贡献(pp)',
@@ -108,7 +125,7 @@ function buildColumns(
           <span>整手 / 金额</span>
         </Tooltip>
       ),
-      width: 120,
+      width: 108,
       align: 'right',
       render: (_, row) => {
         const sized = sizingByCode.get(row.code);
