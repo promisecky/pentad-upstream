@@ -22,12 +22,15 @@ export default function PureAttackSection({
   segment,
   loading,
   error,
+  positionAmount,
 }: {
   variant?: PeerVariant;
   section?: TodayPureAttackOverview;
   segment?: TodaySegment;
   loading?: boolean;
   error?: unknown;
+  /** 仓位总金额；为空时不展示金额/整手测算列。 */
+  positionAmount?: number | null;
 }) {
   const cfg = PEER_CONFIGS[variant];
 
@@ -115,6 +118,7 @@ export default function PureAttackSection({
           segment={segment}
           loading={loading}
           error={error}
+          positionAmount={positionAmount}
           titlePrefix={cfg.prefix}
           strategyTag={<Tag color={cfg.forceColor}>{cfg.forceTag}</Tag>}
           strategyNote={cfg.strategyNote}
@@ -126,6 +130,7 @@ export default function PureAttackSection({
           strategy={strategySection}
           loading={loading}
           error={error}
+          positionAmount={positionAmount}
           titlePrefix={cfg.prefix}
           strategyTag={<Tag color={cfg.forceColor}>{cfg.forceTag}</Tag>}
         />

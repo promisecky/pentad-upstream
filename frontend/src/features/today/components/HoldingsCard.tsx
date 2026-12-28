@@ -8,7 +8,10 @@ import type {
   TodayPreviewPosition,
   TodaySegment,
 } from '@/api/types/today';
-import { fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, returnColor } from '@/shared/format';
+import { fmtNum, fmtPct, fmtSignedPct, fmtSignedPp, QUANTITY_COLOR, returnColor } from '@/shared/format';
+import { fmtMoney } from '@/shared/money';
+import { LOT_SHARES, sizePosition, type PositionSizing } from '../positionSizing';
+import SizingSummary from './SizingSummary';
 import { pnlUnavailable, stateTagColor, stateText } from './allweatherView';
 
 interface HoldingRow {
@@ -27,11 +30,13 @@ function buildColumns(
   priceLabel: string,
   segmentLabel?: string,
   segmentTip?: string,
+  sizingByCode?: Map<string, PositionSizing | null> | null,
 ): ColumnsType<HoldingRow> {
+  const sizing = Boolean(sizingByCode);
   const columns: ColumnsType<HoldingRow> = [
     {
       title: '标的',
-      width: 190,
+      width: sizing ? 146 : 190,
       render: (_, row) => (
         <Space size={4} wrap>
           <Typography.Text strong>{row.code}</Typography.Text>
@@ -41,16 +46,33 @@ function buildColumns(
       ),
     },
     {
-      title: '权重',
+      title: sizing ? (
+        <Tooltip title="权重为策略目标权重；下方实际占比 = 整手实际金额 / 仓位金额。">
+          <span>权重</span>
+        </Tooltip>
+      ) : (
+        '权重'
+      ),
       dataIndex: 'weight',
-      width: 78,
+      width: sizing ? 80 : 78,
       align: 'right',
-      render: (value: number) => fmtPct(value, 2),
+      render: (value: number, row) => {
+        const sized = sizingByCode?.get(row.code);
+        if (!sized) return fmtPct(value, 2);
+        return (
+          <div style={{ lineHeight: 1.35, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            <div>{fmtPct(value, 2)}</div>
+            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+              实际 {fmtPct(sized.actualWeight, 2)}
+            </Typography.Text>
+          </div>
+        );
+      },
     },
     {
       title: priceLabel,
       dataIndex: 'close',
-      width: 80,
+      width: sizing ? 68 : 80,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <Typography.Text type={row.stale ? 'secondary' : undefined}>{fmtNum(value, 3)}</Typography.Text>
@@ -59,7 +81,7 @@ function buildColumns(
     {
       title: '当日涨跌',
       dataIndex: 'dayReturn',
-      width: 88,
+      width: sizing ? 74 : 88,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
@@ -70,7 +92,7 @@ function buildColumns(
     {
       title: '贡献(pp)',
       dataIndex: 'contribution',
-      width: 88,
+      width: sizing ? 78 : 88,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
@@ -79,6 +101,37 @@ function buildColumns(
       ),
     },
   ];
+  if (sizingByCode) {
+    columns.splice(2, 0, {
+      title: (
+        <Tooltip title={`整手按 1 手 = ${LOT_SHARES} 份向下取整；实际金额 = 份数 × 价格，悬停可看目标金额。`}>
+          <span>整手 / 金额</span>
+        </Tooltip>
+      ),
+      width: 126,
+      align: 'right',
+      render: (_, row) => {
+        const sized = sizingByCode.get(row.code);
+        if (!sized) return '—';
+        if (sized.lots == null || sized.shares == null) {
+          return (
+            <Tooltip title="缺少价格，无法计算整手">
+              <span>—</span>
+            </Tooltip>
+          );
+        }
+        const title = `目标金额 ${fmtMoney(sized.targetAmount)} · ${sized.shares.toLocaleString('zh-CN')} 份`;
+        return (
+          <Tooltip title={title}>
+            <div style={{ lineHeight: 1.35, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+              <div style={{ color: QUANTITY_COLOR }}>{`${sized.lots.toLocaleString('zh-CN')} 手`}</div>
+              <div>{fmtMoney(sized.actualAmount)}</div>
+            </div>
+          </Tooltip>
+        );
+      },
+    });
+  }
   if (segmentLabel) {
     const title = segmentTip ? (
       <Tooltip title={segmentTip}>
@@ -87,10 +140,10 @@ function buildColumns(
     ) : (
       segmentLabel
     );
-    columns.splice(4, 0, {
+    columns.splice(columns.length - 1, 0, {
       title,
       dataIndex: 'segmentReturn',
-      width: 92,
+      width: sizing ? 76 : 92,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <span style={{ color: row.stale ? undefined : returnColor(value), whiteSpace: 'nowrap' }}>
@@ -218,6 +271,7 @@ export default function HoldingsCard({
   segment,
   loading,
   error,
+  positionAmount,
   titlePrefix = '',
   strategyTag,
   strategyNote,
@@ -227,6 +281,8 @@ export default function HoldingsCard({
   segment?: TodaySegment;
   loading?: boolean;
   error?: unknown;
+  /** 仓位总金额；为空时不展示金额/整手测算列。 */
+  positionAmount?: number | null;
   /** 卡片标题前缀，如“纯进攻 · ”；默认空字符串。 */
   titlePrefix?: string;
   /** 标题旁策略标签（如“强制牛市”），用于区分伴生策略。 */
@@ -273,6 +329,10 @@ export default function HoldingsCard({
       : segmentStartDate && segmentEndDate
         ? `本段收益：从 ${segmentStartDate} 收盘到 ${segmentEndDate} 最新价/收盘的组合净值收益；不是当日收益。`
         : '本段收益：从最近换仓日收盘到当前/最新收盘的组合净值收益；不是当日收益。';
+  const sizingActive = positionAmount != null && positionAmount > 0;
+  const sizingByCode = sizingActive
+    ? new Map(rows.map((row) => [row.code, sizePosition(row.weight, row.close, positionAmount)]))
+    : null;
   const positionsCount = live
     ? rows.length
     : (official.positions_count ?? official.positions?.length ?? rows.length);
@@ -336,6 +396,11 @@ export default function HoldingsCard({
           </span>
         </Tooltip>
       </Space>
+      <SizingSummary
+        amount={positionAmount}
+        rows={rows.map((row) => ({ weight: row.weight, price: row.close, stale: row.stale }))}
+        cashWeight={cashWeight}
+      />
       <Table<HoldingRow>
         rowKey="code"
         size="small"
@@ -344,9 +409,18 @@ export default function HoldingsCard({
           live ? '现价' : '收盘',
           segment?.start_date ? '本段涨跌' : undefined,
           segmentTip.replace('本段收益', '本段涨跌').replace('组合净值收益', '涨跌'),
+          sizingByCode,
         )}
         dataSource={rows}
-        scroll={{ x: segment?.start_date ? 640 : 560 }}
+        scroll={{
+          x: sizingActive
+            ? segment?.start_date
+              ? 646
+              : 570
+            : segment?.start_date
+              ? 640
+              : 560,
+        }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前空仓（现金 100%）" /> }}
       />
       {strategyNote ? (

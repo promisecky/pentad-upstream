@@ -12,6 +12,9 @@ import type {
 type TodayAllweatherPreviewLike = TodayAllweatherPreview & TodayOfficial;
 import type { RebalanceEvent } from '@/api/types/allweather';
 import { useTodayOverview, useTodayContext } from '@/features/today/useToday';
+import { usePositionAmount } from '@/features/today/usePositionAmount';
+import { LOT_SHARES, sizePosition, summarizeSizing, type SizingSummary } from '@/features/today/positionSizing';
+import { fmtMoney } from '@/shared/money';
 import { useCalendarMonth } from '@/features/calendar/useCalendar';
 import { useRebalanceEvents, useAllWeatherDay } from '@/features/allweather/useAllWeather';
 
@@ -242,6 +245,7 @@ export default function MobileToday() {
   const ctx = useTodayContext();
   const navigate = useNavigate();
   const [peerOpen, setPeerOpen] = useState<Record<string, boolean>>({});
+  const [positionAmount, setPositionAmount] = usePositionAmount();
   const d = overview.data as TodayOverview | undefined;
 
   const v = useMemo(() => {
@@ -350,6 +354,7 @@ export default function MobileToday() {
       const segRet = seg?.start_date
         ? currentSegmentReturn(seg, p.code, p.close, Boolean(live))
         : null;
+      const sized = positionAmount ? sizePosition(p.weight, p.close, positionAmount) : null;
       return {
         code: p.code, name: p.name || r.name || p.code,
         weight: pct(p.weight, 1),
@@ -357,15 +362,32 @@ export default function MobileToday() {
         segRet: segRet == null ? '—' : spct(segRet), t2: segRet == null ? '' : tone(segRet),
         contrib: stale ? '—' : pp(r.contribution), t3: stale ? '' : tone(r.contribution),
         stale,
+        sizing: sized ? {
+          lotsText: sized.lots == null ? '—' : `${sized.lots.toLocaleString('zh-CN')} 手`,
+          actualText: fmtMoney(sized.actualAmount),
+          targetText: fmtMoney(sized.targetAmount),
+          weightText: pct(sized.actualWeight, 2),
+        } : null,
       };
     });
+    const holdingsSummary: SizingSummary | null = positionAmount
+      ? summarizeSizing(
+          heldList.map((p) => ({ weight: p.weight, price: p.close, stale: p.stale })),
+          positionAmount,
+          cashWeight,
+        )
+      : null;
 
     const rb = (d.rebalance || {}).data;
     let rebalance: null | {
       title: string; isSim: boolean; kind: string; transition: string; reason: string;
       turnover: string; cashText: string;
       trades: Array<{ code: string; name: string; buy: boolean; actText: string; moveText: string; deltaText: string }>;
-      targets: Array<{ code: string; name: string; weight: string }>;
+      targets: Array<{
+        code: string; name: string; weight: string;
+        sizing: { lotsText: string; actualText: string; weightText: string } | null;
+      }>;
+      sizingSummary: SizingSummary | null;
     } = null;
     if (rb && rb.mode && rb.mode !== 'empty' && (rb.trades ?? []).length) {
       rebalance = {
@@ -381,7 +403,24 @@ export default function MobileToday() {
           moveText: `${((t.prev_weight ?? 0) * 100).toFixed(1)}% → ${((t.target_weight ?? 0) * 100).toFixed(1)}%`,
           deltaText: `${(t.delta_weight ?? 0) > 0 ? '+' : ''}${((t.delta_weight ?? 0) * 100).toFixed(1)}pp`,
         })),
-        targets: (rb.positions ?? []).map((x) => ({ code: x.code, name: x.name || x.code, weight: pct(x.weight, 1) })),
+        targets: (rb.positions ?? []).map((x) => {
+          const sized = positionAmount ? sizePosition(x.weight, x.close, positionAmount) : null;
+          return {
+            code: x.code, name: x.name || x.code, weight: pct(x.weight, 1),
+            sizing: sized ? {
+              lotsText: sized.lots == null ? '—' : `${sized.lots.toLocaleString('zh-CN')} 手`,
+              actualText: fmtMoney(sized.actualAmount),
+              weightText: pct(sized.actualWeight, 2),
+            } : null,
+          };
+        }),
+        sizingSummary: positionAmount
+          ? summarizeSizing(
+              (rb.positions ?? []).map((x) => ({ weight: x.weight, price: x.close, stale: x.stale })),
+              positionAmount,
+              rb.cash_weight,
+            )
+          : null,
       };
     }
 
@@ -461,10 +500,10 @@ export default function MobileToday() {
       nav: portfolio.nav != null ? portfolio.nav.toFixed(4) : '—',
       dayReturn: spct(portfolio.day_return), dayTone: tone(portfolio.day_return),
       cash: pct(cashWeight, 1),
-      positions, rebalance, picks, flip,
+      positions, holdingsSummary, rebalance, picks, flip,
       peers,
     };
-  }, [d, ctx.data]);
+  }, [d, ctx.data, positionAmount]);
 
   if (overview.isLoading) return <div className="m-loading">今日数据加载中…</div>;
   if (!v) return <div className="m-loading">{overview.isError ? '加载失败：确认后端可达' : '暂无数据'}</div>;
@@ -519,6 +558,50 @@ export default function MobileToday() {
       {/* 月历 */}
       <CalCard dataDate={v.dataDate} />
 
+      {/* 仓位金额测算 */}
+      <div className="m-card">
+        <div className="m-card-title">仓位金额测算<span className="m-sub">仅保存在当前浏览器</span></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ color: 'var(--m-text-3)', fontSize: 13 }}>¥</span>
+          <input
+            aria-label="仓位金额"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            step={10000}
+            value={positionAmount ?? ''}
+            placeholder="输入总金额"
+            onChange={(e) => {
+              const value = e.target.value === '' ? null : Number(e.target.value);
+              setPositionAmount(value != null && Number.isFinite(value) && value > 0 ? value : null);
+            }}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              border: '1px solid var(--m-line)',
+              borderRadius: 8,
+              padding: '8px 10px',
+              fontSize: 14,
+              background: 'var(--m-chip)',
+              color: 'var(--m-text)',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          />
+          {positionAmount ? (
+            <button
+              type="button"
+              onClick={() => setPositionAmount(null)}
+              style={{ border: 'none', background: 'transparent', color: 'var(--m-blue)', fontSize: 13, padding: '4px 2px' }}
+            >
+              清空
+            </button>
+          ) : null}
+        </div>
+        <div className="m-note" style={{ marginTop: 6 }}>
+          按整手测算（1 手 = {LOT_SHARES} 份），向下取整，不足 1 手计入余留现金
+        </div>
+      </div>
+
       {/* 持仓 */}
       {v.positions.length ? (
         <div className="m-card">
@@ -531,6 +614,41 @@ export default function MobileToday() {
             {v.isLive && v.isRebalanceLive ? <span className="m-chip amber">换仓前实际持仓</span> : null}
             <span>{v.isLive ? `行情 ${v.quoteAt || '—'}` : `生成于 ${v.generatedAt || '—'}`}</span>
           </div>
+          {v.holdingsSummary ? (
+            <div
+              className="m-note"
+              style={{
+                marginBottom: 8,
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--m-chip)',
+                lineHeight: 1.7,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              <div>
+                仓位金额 <b style={{ color: 'var(--m-text)' }}>{fmtMoney(v.holdingsSummary.totalAmount)}</b>
+                {' · '}持仓实际{' '}
+                <b style={{ color: 'var(--m-blue)' }}>{fmtMoney(v.holdingsSummary.investedAmount)}</b>
+              </div>
+              <div>
+                余留现金 <b style={{ color: 'var(--m-text)' }}>{fmtMoney(v.holdingsSummary.remainingCash)}</b>
+                {v.holdingsSummary.remainingCashWeight != null
+                  ? `（${pct(v.holdingsSummary.remainingCashWeight, 2)}）`
+                  : ''}
+                {' · '}目标现金 {fmtMoney(v.holdingsSummary.targetCashAmount)}
+                {' · '}整手余留 {fmtMoney(v.holdingsSummary.roundingCash)}
+              </div>
+              {v.holdingsSummary.missingPriceCount > 0 ? (
+                <div style={{ color: 'var(--m-amber)' }}>
+                  {v.holdingsSummary.missingPriceCount} 只标的缺少价格，整手与余留现金无法完整汇总。
+                </div>
+              ) : null}
+              {v.holdingsSummary.stalePriceCount > 0 && v.holdingsSummary.missingPriceCount === 0 ? (
+                <div>含 {v.holdingsSummary.stalePriceCount} 只陈旧价，按最新可得价测算。</div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="m-pos-head"><span>标的</span><span>权重</span><span>当日</span><span>{v.segLabel}涨跌</span><span>贡献</span></div>
           {v.positions.map((p) => (
             <div key={p.code} className={`m-pos-row ${p.stale ? 'stale' : ''}`} onClick={() => goEtf(p.code, p.name)}>
@@ -539,6 +657,20 @@ export default function MobileToday() {
               <span className={p.t1}>{p.ret}</span>
               <span className={p.t2}>{p.segRet}</span>
               <span className={p.t3}>{p.contrib}</span>
+              {p.sizing ? (
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    fontSize: 10.5,
+                    color: 'var(--m-text-3)',
+                    paddingTop: 2,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  整手 {p.sizing.lotsText} · 实际 {p.sizing.actualText} · 占比 {p.sizing.weightText}
+                  {' · '}目标 {p.sizing.targetText}
+                </div>
+              ) : null}
             </div>
           ))}
           <div className="m-note" style={{ marginTop: 8 }}>
@@ -559,6 +691,34 @@ export default function MobileToday() {
             {v.rebalance.transition ? `${v.rebalance.transition} · ` : ''}{v.rebalance.reason}
             {v.rebalance.turnover ? ` · 单边换手 ${v.rebalance.turnover}` : ''} · {v.rebalance.cashText}
           </div>
+          {v.rebalance.sizingSummary ? (
+            <div
+              className="m-note"
+              style={{
+                marginTop: 8,
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--m-chip)',
+                lineHeight: 1.7,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              <div>
+                仓位金额 <b style={{ color: 'var(--m-text)' }}>{fmtMoney(v.rebalance.sizingSummary.totalAmount)}</b>
+                {' · '}目标持仓实际{' '}
+                <b style={{ color: 'var(--m-blue)' }}>{fmtMoney(v.rebalance.sizingSummary.investedAmount)}</b>
+              </div>
+              <div>
+                余留现金{' '}
+                <b style={{ color: 'var(--m-text)' }}>{fmtMoney(v.rebalance.sizingSummary.remainingCash)}</b>
+                {v.rebalance.sizingSummary.remainingCashWeight != null
+                  ? `（${pct(v.rebalance.sizingSummary.remainingCashWeight, 2)}）`
+                  : ''}
+                {' · '}目标现金 {fmtMoney(v.rebalance.sizingSummary.targetCashAmount)}
+                {' · '}整手余留 {fmtMoney(v.rebalance.sizingSummary.roundingCash)}
+              </div>
+            </div>
+          ) : null}
           <div className="m-sheet-sec" style={{ marginTop: 10 }}>成交明细（{v.rebalance.trades.length} 笔）</div>
           {v.rebalance.trades.map((t) => (
             <div key={`${t.code}-${t.actText}`} className="m-tr" onClick={() => goEtf(t.code, t.name)}>
@@ -568,7 +728,27 @@ export default function MobileToday() {
           ))}
           <div className="m-sheet-sec" style={{ marginTop: 10 }}>目标持仓</div>
           <div className="m-tags">
-            {v.rebalance.targets.map((x) => <span key={x.code} className="m-chip">{x.name} {x.weight}</span>)}
+            {v.rebalance.targets.map((x) => (
+              <span
+                key={x.code}
+                className="m-chip"
+                style={x.sizing ? {
+                  display: 'inline-flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  borderRadius: 8,
+                  padding: '5px 8px',
+                  lineHeight: 1.45,
+                } : undefined}
+              >
+                <span>{x.name} {x.weight}</span>
+                {x.sizing ? (
+                  <span style={{ fontSize: 10.5, color: 'var(--m-text-3)', fontVariantNumeric: 'tabular-nums' }}>
+                    {x.sizing.lotsText} · {x.sizing.actualText} · 占 {x.sizing.weightText}
+                  </span>
+                ) : null}
+              </span>
+            ))}
           </div>
           {v.rebalance.isSim ? <div className="m-note" style={{ marginTop: 6 }}>盘中预估，收盘结算后才成为正式持仓。</div> : null}
         </div>
