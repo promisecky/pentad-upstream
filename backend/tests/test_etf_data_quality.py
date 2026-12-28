@@ -8,9 +8,9 @@ from app.application.commands.repair import RepairDerivedData
 from app.application.commands.settlement import SettleTradingDay
 from app.composition import ensure_schemas
 from app.finance.allweather.data import theme_flow
-from app.finance.marketdata import quality
 from app.finance.marketdata.repositories import daily as daily_repo
 from app.finance.marketdata.repositories import shares as shares_repo
+from app.finance.quality import inspection as quality
 
 
 def _memory_conn() -> sqlite3.Connection:
@@ -150,7 +150,7 @@ def test_quality_self_check_and_repair_plan(monkeypatch) -> None:
         lambda connection, calendar: {"2026-01-05": 0.1},
     )
     monkeypatch.setattr(
-        "app.finance.marketdata.changes._meta_get", lambda connection, key: "new-qfq" if key == "qfq_revision" else None
+        "app.finance.quality.changes._meta_get", lambda connection, key: "new-qfq" if key == "qfq_revision" else None
     )
     report = quality.run_self_check(conn, limit=5)
     by_key = {issue.key: issue for issue in report.issues}

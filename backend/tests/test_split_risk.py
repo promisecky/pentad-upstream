@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from app.composition import ensure_schemas
-from app.finance.marketdata.categories import BOARD_LINKED_INDUSTRIES
+from app.finance.classification.categories import BOARD_LINKED_INDUSTRIES
 from app.finance.rankings import build as ranking_build
 from app.finance.rankings.constants import ATTACK_RULE_VERSION
 from app.finance.rankings.numpy_tasks import run_rankings_numpy

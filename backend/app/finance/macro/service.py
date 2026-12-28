@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.db import get_conn
-from app.finance.data import store as analytics_repo
 from app.finance.macro import build, history, regime, snapshot
+from app.finance.macro.data import store as analytics_repo
 
 
 class MacroService:

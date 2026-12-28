@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from app.composition import ensure_schemas
-from app.finance.marketdata.universe import is_equity_etf, load_etf_meta
+from app.finance.classification.universe import is_equity_etf, load_etf_meta
 
 
 def test_equity_pool_uses_classification_instead_of_name_regex() -> None:

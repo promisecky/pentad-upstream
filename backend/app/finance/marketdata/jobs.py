@@ -178,7 +178,7 @@ def _mark_full_pull(code: str, end: str) -> None:
             (revision, code),
         )
         adjust_repo.upsert_state(conn, code, "incremental_full_pull", revision, last_audit_end=end)
-        from app.finance.marketdata.changes import record_change
+        from app.finance.quality.changes import record_change
 
         first_row = conn.execute("SELECT MIN(date) FROM etf_daily WHERE code=?", (code,)).fetchone()
         repair_from = str(first_row[0])[:10] if first_row and first_row[0] else end

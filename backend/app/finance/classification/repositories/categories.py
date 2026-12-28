@@ -1,7 +1,7 @@
 """ETF 静态分类清单：代码库 CSV 快照的读取、落库迁移与只读读模型。
 
 分类不再由名称/类型规则生成，也没有“待标记/已确认”状态。唯一事实源是
-`marketdata/etf_categories_static.csv`；`ensure_category_schema` 负责把旧库的
+`classification/etf_categories_static.csv`；`ensure_category_schema` 负责把旧库的
 规则表与确认列迁移为静态四列表，`sync_static_categories` 把静态清单同步到
 `etf_category`，页面与策略只读这张表。
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.db import get_conn
-from app.finance.marketdata.categories import (
+from app.finance.classification.categories import (
     BOARD_AFFILIATION_CATEGORIES,
     BOARD_VALUES,
     CATEGORIES,
@@ -26,7 +26,7 @@ from app.finance.marketdata.categories import (
     INDUSTRY_THEME,
     INDUSTRY_VALUES,
 )
-from app.finance.marketdata.repositories import metadata as metadata_repo
+from app.finance.classification.repositories import metadata as metadata_repo
 
 CATEGORY_REVISION_KEY = "etf_category_revision"
 STATIC_CATEGORIES_PATH = Path(__file__).resolve().parents[1] / "etf_categories_static.csv"
@@ -243,7 +243,7 @@ def sync_static_categories(conn: sqlite3.Connection | None = None) -> dict[str, 
         if existing_codes:
             with conn:
                 _bump_revision(conn)
-                from app.finance.marketdata.changes import record_change
+                from app.finance.quality.changes import record_change
 
                 record_change(
                     conn,
@@ -252,13 +252,13 @@ def sync_static_categories(conn: sqlite3.Connection | None = None) -> dict[str, 
                     change_date=_now()[:10],
                     detail=f"ETF 分类补充: 新增 {len(inserted)} 只: {', '.join(inserted[:10])}",
                 )
-    from app.finance.marketdata.repositories import exposures as exposure_repo
+    from app.finance.classification.repositories import exposures as exposure_repo
 
     exposure_result = exposure_repo.sync_static_exposures(conn)
     if exposure_result.get("changed"):
         with conn:
             _bump_revision(conn)
-            from app.finance.marketdata.changes import record_change
+            from app.finance.quality.changes import record_change
 
             record_change(
                 conn,

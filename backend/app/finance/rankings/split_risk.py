@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.finance.marketdata.categories import (
+from app.finance.classification.categories import (
     BOARD_LINKED_INDUSTRIES,
     BOARD_VALUES,
     INDUSTRY_OTHER,

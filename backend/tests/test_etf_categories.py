@@ -6,7 +6,7 @@ import sqlite3
 
 from app.application.queries.etf_category_config import category_config
 from app.composition import build_readers, ensure_schemas
-from app.finance.marketdata.repositories import categories as repo
+from app.finance.classification.repositories import categories as repo
 
 
 def _conn() -> sqlite3.Connection:
@@ -231,7 +231,7 @@ def test_ensure_schema_migrates_legacy_category_table_and_drops_rules() -> None:
 
 
 def test_static_industry_exposures_cover_all_industry_theme_etfs() -> None:
-    from app.finance.marketdata.repositories import exposures as exposure_repo
+    from app.finance.classification.repositories import exposures as exposure_repo
 
     category_items = {
         item.code: item for item in repo.load_static_categories()
@@ -270,7 +270,7 @@ def test_static_industry_exposures_cover_all_industry_theme_etfs() -> None:
 
 
 def test_exposure_read_model_and_category_config() -> None:
-    from app.finance.marketdata.repositories import exposures as exposure_repo
+    from app.finance.classification.repositories import exposures as exposure_repo
 
     conn = _conn()
     _insert_etfs(

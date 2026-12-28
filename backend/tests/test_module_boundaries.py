@@ -14,13 +14,23 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 UPPER_DIRS = ("app/api", "app/application", "app/scheduler")
 # finance 对外唯一门面：`app/finance/<pkg>_api.py` 六个文件（子包内部不再有 api.py）
 FINANCE_API_MODULES = frozenset(
     f"app.finance.{pkg}_api"
-    for pkg in ("marketdata", "macro", "rankings", "allweather", "calendar", "today")
+    for pkg in (
+        "marketdata",
+        "macro",
+        "rankings",
+        "allweather",
+        "calendar",
+        "today",
+        "classification",
+        "quality",
+    )
 )
 
 FACTORY_NAMES = {
@@ -90,17 +100,17 @@ test_allweather_theme_overlay.py:app.finance.allweather.data.store
 test_allweather_theme_overlay.py:app.finance.allweather.engine.models
 test_allweather_theme_overlay.py:app.finance.allweather.engine.step
 test_allweather_theme_overlay.py:app.finance.allweather.engine.factors.theme
-test_classification_management.py:app.finance.marketdata.repositories
+test_classification_management.py:app.finance.classification.repositories
 test_daily_close_fast_path.py:app.finance.marketdata
 test_daily_close_fast_path.py:app.finance.marketdata.service
 test_decision_matrix.py:app.finance.allweather.engine.models
 test_decision_matrix.py:app.finance.allweather.engine.regime
 test_decision_matrix.py:app.finance.allweather.engine.step
 test_decision_matrix.py:app.finance.rankings.constants
-test_etf_categories.py:app.finance.marketdata.repositories
+test_etf_categories.py:app.finance.classification.repositories
 test_etf_coverage.py:app.finance.marketdata.repositories
 test_etf_data_quality.py:app.finance.allweather.data
-test_etf_data_quality.py:app.finance.marketdata
+test_etf_data_quality.py:app.finance.quality
 test_etf_data_quality.py:app.finance.marketdata.repositories
 test_etf_flows.py:app.finance.marketdata
 test_ex_dividend_daily_return.py:app.finance.allweather.data.facts
@@ -113,13 +123,13 @@ test_intraday_snapshot.py:app.finance.allweather.runtime.preview
 test_macro_factors.py:app.finance.allweather.data.facts
 test_macro_factors.py:app.finance.allweather.engine.factors.volatility
 test_macro_factors.py:app.finance.allweather.engine.sizing
-test_macro_factors.py:app.finance.data
+test_macro_factors.py:app.finance.macro.data
 test_macro_factors.py:app.finance.macro
 test_macro_factors.py:app.finance.macro.history
 test_macro_factors.py:app.finance.macro.indicator
 test_macro_factors.py:app.finance.today.sampling
 test_macro_factors.py:app.finance.today.view
-test_macro_split_facts.py:app.finance.data
+test_macro_split_facts.py:app.finance.macro.data
 test_macro_split_facts.py:app.finance.macro
 test_numpy_tasks.py:app.finance.allweather.data.facts
 test_numpy_tasks.py:app.finance.allweather.numpy_tasks.facts
@@ -134,7 +144,7 @@ test_share_scale_rebuild.py:app.finance.allweather.data.theme_flow
 test_share_scale_rebuild.py:app.finance.rankings.numpy_tasks.inputs
 test_share_scale_rebuild.py:app.finance.rankings.scoring
 test_smoke.py:app.finance.rankings.targets
-test_split_risk.py:app.finance.marketdata.categories
+test_split_risk.py:app.finance.classification.categories
 test_split_risk.py:app.finance.rankings
 test_split_risk.py:app.finance.rankings.constants
 test_split_risk.py:app.finance.rankings.numpy_tasks
@@ -143,7 +153,7 @@ test_split_risk.py:app.finance.rankings.split_risk_data
 test_today_rebalance.py:app.finance.allweather.runtime
 test_today_settled.py:app.finance.allweather.runtime.preview
 test_today_settled.py:app.finance.rankings
-test_universe.py:app.finance.marketdata.universe
+test_universe.py:app.finance.classification.universe
 """.strip().splitlines()
 )
 
@@ -167,6 +177,71 @@ def _imported_modules(path: pathlib.Path) -> list[str]:
 def _is_allowed_finance_module(module: str) -> bool:
     return module in FINANCE_API_MODULES
 
+
+# ---- SQL 裸表名棘轮基线（存量登记，只减不增；迁移到 schema 常量后请下调对应条目） ----
+RAW_SQL_TABLE_COUNTS = {
+    "api/routers/dictionary/allweather.py": 14,
+    "api/routers/dictionary/calendar.py": 1,
+    "api/routers/dictionary/macro.py": 7,
+    "api/routers/dictionary/rankings.py": 26,
+    "application/commands/repair.py": 2,
+    "application/commands/shares.py": 1,
+    "application/queries/rebalance_events.py": 2,
+    "application/queries/records.py": 5,
+    "application/queries/today/segment.py": 9,
+    "application/runtime/watermarks.py": 7,
+    "application/seed/runner.py": 1,
+    "finance/allweather/data/facts.py": 13,
+    "finance/allweather/data/theme_flow.py": 9,
+    "finance/allweather/numpy_tasks/facts.py": 6,
+    "finance/allweather/runtime/official.py": 2,
+    "finance/allweather/runtime/preview/facts.py": 2,
+    "finance/allweather/runtime/preview/payload.py": 2,
+    "finance/calendar/internal/repository.py": 5,
+    "finance/classification/repositories/categories.py": 27,
+    "finance/classification/repositories/classification_admin.py": 11,
+    "finance/classification/repositories/exposures.py": 6,
+    "finance/classification/repositories/metadata.py": 21,
+    "finance/classification/service.py": 7,
+    "finance/classification/universe.py": 3,
+    "finance/macro/build.py": 8,
+    "finance/macro/data/store.py": 15,
+    "finance/macro/history.py": 3,
+    "finance/macro/indicator.py": 2,
+    "finance/macro/numpy_task.py": 7,
+    "finance/macro/snapshot.py": 3,
+    "finance/macro/split_facts.py": 5,
+    "finance/marketdata/flows.py": 9,
+    "finance/marketdata/jobs.py": 6,
+    "finance/marketdata/kline/states.py": 1,
+    "finance/marketdata/repositories/adjustments.py": 12,
+    "finance/marketdata/repositories/daily.py": 12,
+    "finance/marketdata/repositories/etfs.py": 41,
+    "finance/marketdata/repositories/indices.py": 6,
+    "finance/marketdata/repositories/shares.py": 13,
+    "finance/marketdata/service.py": 2,
+    "finance/quality/changes.py": 5,
+    "finance/quality/inspection.py": 20,
+    "finance/quality/service.py": 1,
+    "finance/rankings/build.py": 9,
+    "finance/rankings/defense.py": 5,
+    "finance/rankings/factors.py": 1,
+    "finance/rankings/numpy_tasks/inputs.py": 9,
+    "finance/rankings/numpy_tasks/runner.py": 4,
+    "finance/rankings/scoring/features.py": 5,
+    "finance/rankings/split_consensus_data.py": 6,
+    "finance/rankings/split_risk_data.py": 10,
+    "finance/today/data/repo.py": 3,
+    "finance/today/data/store.py": 1,
+    "finance/today/sampling/intraday.py": 6,
+    "finance/today/view/settled.py": 14,
+}  # 合计 433
+
+
+_RAW_SQL_TABLE_PAT = re.compile(
+    r"(?i)\b(?:FROM|JOIN|INTO|UPDATE)\s+"
+    r"((?:etf|fact|ranking|allweather|strategy)[a-z_]*|indices|index_daily|etfs|trade_calendar|today_snapshot|today_day|app_meta)\b"
+)
 
 def test_upper_layers_only_import_finance_api() -> None:
     """app/api、app/application、app/scheduler 禁止 import finance 内部模块。"""
@@ -215,4 +290,28 @@ def test_tests_internal_imports_within_frozen_baseline() -> None:
     assert not missing, (
         "tests 基线存在已清理条目（好样的！请从 TESTS_INTERNAL_BASELINE 删除）：\n"
         + "\n".join(sorted(missing))
+    )
+
+
+def test_sql_raw_table_names_ratchet() -> None:
+    """SQL 裸表名棘轮：存量文件不得超过登记计数，新文件不得出现裸表名。
+
+    表名唯一出处是各域 `schema.py` 的 `T_*` 常量；拼接 SQL 应引用常量。
+    存量（433 处）按域分批迁移，每迁移一处就把基线调小，禁止任何方向的增长。
+    """
+    counts: dict[str, int] = {}
+    for path in sorted((BACKEND / "app").rglob("*.py")):
+        rel = str(path.relative_to(BACKEND / "app"))
+        if path.name in {"schema.py", "pipeline_schema.py"} or rel == "finance/allweather/data/store.py":
+            continue
+        n = len(_RAW_SQL_TABLE_PAT.findall(path.read_text(encoding="utf-8")))
+        if n:
+            counts[rel] = n
+    grown = {
+        f: f"{counts[f]}>{RAW_SQL_TABLE_COUNTS.get(f, 0)}"
+        for f in counts
+        if counts[f] > RAW_SQL_TABLE_COUNTS.get(f, 0)
+    }
+    assert not grown, "出现新增/回涨的 SQL 裸表名（必须引用 schema 的 T_* 常量）：\n" + "\n".join(
+        f"  {f}: {v}" for f, v in sorted(grown.items())
     )

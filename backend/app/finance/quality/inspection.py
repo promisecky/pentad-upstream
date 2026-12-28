@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from app.finance.allweather.data import theme_flow
-from app.finance.marketdata import changes
+from app.finance.quality import changes
 
 SHARE_JUMP_SCAN_RATIO = 1.3
 THEME_MISMATCH_TOLERANCE = 0.005  # 主题20日份额增长相差 0.5 个百分点即报告

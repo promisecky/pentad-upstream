@@ -21,7 +21,7 @@ if str(BACKEND) not in sys.path:
 
 def main() -> None:
     from app.core.config import DB_PATH
-    from app.finance.marketdata.quality import run_self_check, suggest_repair_plan
+    from app.finance.quality.inspection import run_self_check, suggest_repair_plan
 
     parser = argparse.ArgumentParser(description="ETF 原始数据与派生口径自检")
     parser.add_argument("--db", type=Path, default=DB_PATH)

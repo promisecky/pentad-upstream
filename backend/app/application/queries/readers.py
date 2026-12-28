@@ -17,8 +17,10 @@ from dataclasses import dataclass
 
 from app.finance.allweather_api import AllWeatherReader
 from app.finance.calendar_api import CalendarReader
+from app.finance.classification_api import ClassificationReader
 from app.finance.macro_api import MacroReader
-from app.finance.marketdata_api import EtfCatalogReader, EtfFlowsReader, MarketDataReader
+from app.finance.marketdata_api import EtfFlowsReader, MarketDataReader
+from app.finance.quality_api import QualityReader
 from app.finance.rankings_api import RankingReader
 from app.finance.today_api import TodayReader
 
@@ -33,5 +35,6 @@ class Readers:
     rankings: RankingReader
     allweather: AllWeatherReader
     today: TodayReader
-    catalog: EtfCatalogReader
+    classification: ClassificationReader
+    quality: QualityReader
     flows: EtfFlowsReader

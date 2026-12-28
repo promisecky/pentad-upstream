@@ -12,6 +12,7 @@ from app.application.seed import SeedStore
 from app.core.db import get_conn
 from app.finance.allweather_api import AllWeatherWriter
 from app.finance.calendar_api import CalendarReader, CalendarWriter
+from app.finance.classification_api import ClassificationWriter
 from app.finance.macro_api import MacroWriter
 from app.finance.marketdata_api import MarketDataWriter
 from app.finance.rankings_api import CORE_ANCHOR, RankingWriter
@@ -54,6 +55,7 @@ class RebuildAllData:
         calendar: CalendarReader,
         calendar_writer: CalendarWriter,
         market: MarketDataWriter,
+        classification: ClassificationWriter,
         macro: MacroWriter,
         rankings: RankingWriter,
         allweather: AllWeatherWriter,
@@ -63,6 +65,7 @@ class RebuildAllData:
         self.calendar = calendar
         self.calendar_writer = calendar_writer
         self.market = market
+        self.classification = classification
         self.macro = macro
         self.rankings = rankings
         self.allweather = allweather
@@ -91,7 +94,7 @@ class RebuildAllData:
             )
             if not restored.get("skipped"):
                 seed_result = restored
-                step("ETF 静态分类", self.market.sync_static_etf_categories)
+                step("ETF 静态分类", self.classification.sync_static_etf_categories)
                 step("宏观10日均值补齐", self.macro.backfill_up_ratio_ma10)
         seed_cutoff = (
             str(seed_result.get("cutoff"))[:10]
@@ -198,7 +201,7 @@ class RebuildAllData:
             )
             step("ETF 清单", self.market.refresh_universe)
             # 分类实体必须先于宏观事实/主题份额因子初始化。
-            step("ETF 静态分类", self.market.sync_static_etf_categories)
+            step("ETF 静态分类", self.classification.sync_static_etf_categories)
             if request.marketdata:
                 step("ETF 全历史日线", self.market.backfill_daily_full)
                 step("指数全历史", self.market.backfill_index)

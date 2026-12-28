@@ -17,11 +17,11 @@ from app.application.agent.models import (
 from app.application.agent.service import CategoryAgentService
 from app.application.queries.etf_category_config import category_config
 from app.composition import build_readers, ensure_schemas
-from app.finance.marketdata.repositories import categories as category_repo
-from app.finance.marketdata.repositories import classification_admin as admin
-from app.finance.marketdata.repositories import exposures as exposure_repo
-from app.finance.marketdata.repositories import metadata as metadata_repo
-from app.finance.marketdata_api import get_market_writer
+from app.finance.classification.repositories import categories as category_repo
+from app.finance.classification.repositories import classification_admin as admin
+from app.finance.classification.repositories import exposures as exposure_repo
+from app.finance.classification.repositories import metadata as metadata_repo
+from app.finance.classification_api import get_classification_writer
 
 
 def _conn() -> sqlite3.Connection:
@@ -222,7 +222,10 @@ def test_agent_chat_parses_and_applies_controlled_changes() -> None:
     ) + "\n```"
     provider = _FakeProvider(output)
     service = CategoryAgentService(
-        build_readers(), get_market_writer(), provider_resolver=lambda _name: provider, conn_factory=lambda: conn
+        build_readers(),
+        get_classification_writer(),
+        provider_resolver=lambda _name: provider,
+        conn_factory=lambda: conn,
     )
     result = service.chat(
         AgentChatRequest(

@@ -12,14 +12,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.db import get_conn
-from app.finance.marketdata.categories import (
+from app.finance.classification.categories import (
     BOARD_AFFILIATION_CATEGORIES,
     BOARD_LINKED_INDUSTRIES,
     BOARDS,
     CATEGORIES,
     INDUSTRIES,
 )
-from app.finance.marketdata.changes import bump_category_revision
+from app.finance.quality.changes import bump_category_revision
 
 METADATA_SEED_KEY = "etf_classification_metadata_seeded"
 OPTION_KINDS = ("category", "industry", "board")

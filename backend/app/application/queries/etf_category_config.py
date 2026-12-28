@@ -41,20 +41,20 @@ from app.finance.rankings_api import (
 def category_config(readers: Readers, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     """返回分类/暴露静态清单覆盖、拆分风险规则参数与版本信息。
 
-    数据覆盖统计经 `EtfCatalogReader` 只读聚合，规则常量全部来自 `rankings.api` /
+    数据覆盖统计经 `ClassificationReader` 只读聚合，规则常量全部来自 `rankings_api` /
     `allweather.api` re-export；不写表、不触发计算。
     """
     conn = conn or get_conn()
-    catalog = readers.catalog
+    catalog = readers.classification
     category_summary = catalog.classification_summary(conn)
     exposure_summary = catalog.exposure_summary(conn)
     static_categories = catalog.static_category_rows()
     board_broad_counts, large_broad_count = catalog.broad_board_counts(conn)
-    pending_changes = catalog.pending_change_count(conn)
+    pending_changes = readers.quality.pending_change_count(conn)
     return {
         "static": {
-            "category_file": "backend/app/finance/marketdata/etf_categories_static.csv",
-            "exposure_file": "backend/app/finance/marketdata/etf_industry_exposures_static.csv",
+            "category_file": "backend/app/finance/classification/etf_categories_static.csv",
+            "exposure_file": "backend/app/finance/classification/etf_industry_exposures_static.csv",
             "category_rows": len(static_categories),
             "industry_theme_codes": category_summary["category_counts"].get(
                 "industry_theme", 0

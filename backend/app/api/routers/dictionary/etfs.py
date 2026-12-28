@@ -84,13 +84,13 @@ def _all_bars(code: str) -> list[dict[str, Any]]:
     （份额先跳到新口径、未复权价次日才除权）把 AUM 放大整数倍。
     etf_share_scale 的折算/申赎结论随行返回，页面据此给份额跳变打标。
     """
-    catalog = get_application().readers.catalog
-    rows = catalog.daily_history(code, MAX_DAILY_ROWS)
+    market = get_application().readers.market
+    rows = market.daily_history(code, MAX_DAILY_ROWS)
     if not rows:
         raise HTTPException(status_code=404, detail=f"{code} 无K线数据")
-    share_rows = catalog.shares_history(code, MAX_DAILY_ROWS)
+    share_rows = market.shares_history(code, MAX_DAILY_ROWS)
     shares = {str(row["date"])[:10]: row["shares_yi"] for row in share_rows}
-    events = {str(e["date"])[:10]: e for e in catalog.share_scale_events(code)}
+    events = {str(e["date"])[:10]: e for e in market.share_scale_events(code)}
     pointer = 0
     t1_shares: float | None = None
     for row in rows:
@@ -120,7 +120,7 @@ def _period_bars(rows: list[dict[str, Any]], period: str) -> list[dict[str, Any]
 @router.get("")
 def list_etfs() -> list[dict]:
     """全量清单 + 每只标的 K线/份额覆盖状态。"""
-    return get_application().readers.catalog.list_with_coverage()
+    return get_application().readers.market.list_with_coverage()
 
 
 @router.get("/coverage")
@@ -134,7 +134,7 @@ def etf_coverage(
 ) -> dict[str, Any]:
     """ETF 原始数据分页读模型：后端完成搜索/状态筛选/排序/分页并返回全局统计。"""
     try:
-        return get_application().readers.catalog.list_coverage_page(
+        return get_application().readers.market.list_coverage_page(
             status=status,
             q=q,
             page=page,
@@ -161,7 +161,7 @@ def etf_categories(
     `unclassified=true` 只返回在册且尚无有效分类的标的（与自动分类任务目标一致）。
     """
     try:
-        result = get_application().readers.catalog.list_categories(
+        result = get_application().readers.classification.list_categories(
             category=category,
             industry=industry,
             board=board,
@@ -189,7 +189,7 @@ def etf_category_exposures(
     只读展示静态行业暴露（权重合计 100%），不写库、不触发重算；`industry` 命中任一暴露行业即可。
     """
     try:
-        return get_application().readers.catalog.list_industry_exposures(
+        return get_application().readers.classification.list_industry_exposures(
             q=q,
             industry=industry,
             multi_only=multi_only,
@@ -356,7 +356,7 @@ def etf_quotes(codes: str = Query(default="")) -> dict[str, Any]:
 
 @router.get("/{code}/history")
 def etf_history(code: str, limit: int = Query(default=800, ge=1, le=6000)) -> dict:
-    rows = get_application().readers.catalog.daily_history(code, limit)
+    rows = get_application().readers.market.daily_history(code, limit)
     if not rows:
         raise HTTPException(status_code=404, detail=f"{code} 无K线数据")
     return {"code": code, "rows": rows}
@@ -434,11 +434,11 @@ def etf_macd_states(code: str) -> dict:
 
 @router.get("/{code}/shares")
 def etf_shares(code: str, limit: int = Query(default=2000, ge=1, le=5000)) -> dict:
-    catalog = get_application().readers.catalog
-    rows = catalog.shares_history(code, limit)
+    market = get_application().readers.market
+    rows = market.shares_history(code, limit)
     if not rows:
         raise HTTPException(status_code=404, detail=f"{code} 无份额数据")
-    events = {str(e["date"])[:10]: e for e in catalog.share_scale_events(code)}
+    events = {str(e["date"])[:10]: e for e in market.share_scale_events(code)}
     for row in rows:
         event = events.get(str(row["date"])[:10])
         row["event"] = event["method"] if event else None

@@ -18,7 +18,7 @@ from app.core.db import get_conn
 from app.finance.allweather_api import AllWeatherWriter
 from app.finance.calendar_api import CalendarReader
 from app.finance.macro_api import MacroWriter
-from app.finance.marketdata_api import MarketDataReader, MarketDataWriter
+from app.finance.quality_api import QualityReader, QualityWriter
 from app.finance.rankings_api import RankingWriter
 
 Report = Optional[Callable[[str], None]]
@@ -47,15 +47,15 @@ class RepairDerivedData:
     def __init__(
         self,
         calendar: CalendarReader,
-        market_reader: MarketDataReader,
-        market_writer: MarketDataWriter,
+        quality_reader: QualityReader,
+        quality_writer: QualityWriter,
         macro: MacroWriter,
         rankings: RankingWriter,
         allweather: AllWeatherWriter,
     ) -> None:
         self.calendar = calendar
-        self.market_reader = market_reader
-        self.market_writer = market_writer
+        self.quality_reader = quality_reader
+        self.quality_writer = quality_writer
         self.macro = macro
         self.rankings = rankings
         self.allweather = allweather
@@ -108,7 +108,7 @@ class RepairDerivedData:
         if request.rebuild_allweather:
             step("全天候重建", lambda: self.allweather.run(start_day, end_day, reset=True))
         watermarks = refresh_watermarks(get_conn())
-        self.market_writer.sync_derived_revisions(end_day)
+        self.quality_writer.sync_derived_revisions(end_day)
         return {
             "skipped": False,
             "start": start_day,
@@ -135,11 +135,11 @@ class RepairDerivedData:
         不触碰任何表。若已有派生数据晚于 end，会自动把修复终点延伸到最新派生日期，
         避免截断已有全天候历史。
         """
-        changes = self.market_reader.pending_data_changes()
+        changes = self.quality_reader.pending_data_changes()
         if not changes:
             if not check_quality:
                 return {"skipped": True, "reason": "没有待修复的 ETF 历史变化", "pending": 0}
-            plan = self.market_reader.data_repair_plan()
+            plan = self.quality_reader.data_repair_plan()
             if not plan.get("required") or not plan.get("start"):
                 return {
                     "skipped": True,
@@ -196,7 +196,7 @@ class RepairDerivedData:
         except Exception:  # noqa: BLE001 - 测试或极简库可能尚无派生表
             pass
         if start > target_end:
-            marked = self.market_writer.mark_data_changes_repaired(
+            marked = self.quality_writer.mark_data_changes_repaired(
                 [int(item["id"]) for item in valid if str(item["repair_from"])[:10] <= target_end],
                 target_end,
             )
@@ -220,7 +220,7 @@ class RepairDerivedData:
                 for item in valid
                 if str(item["repair_from"])[:10] <= str(repair["end"])[:10]
             ]
-            marked = self.market_writer.mark_data_changes_repaired(ids, str(repair["end"]))
+            marked = self.quality_writer.mark_data_changes_repaired(ids, str(repair["end"]))
             repair["pending"] = {
                 "total": len(changes),
                 "repaired": marked,
@@ -231,12 +231,12 @@ class RepairDerivedData:
 
     def acknowledge(self, *, rebuilt_from: str, rebuilt_until: str) -> dict[str, Any]:
         """重建流程完整覆盖派生区间后，标记该区间内的待修复变化并同步版本标记。"""
-        changes = self.market_reader.pending_data_changes()
+        changes = self.quality_reader.pending_data_changes()
         ids = [
             int(item["id"])
             for item in changes
             if rebuilt_from <= str(item["repair_from"])[:10] <= rebuilt_until
         ]
-        marked = self.market_writer.mark_data_changes_repaired(ids, rebuilt_until) if ids else 0
-        self.market_writer.sync_derived_revisions(rebuilt_until)
+        marked = self.quality_writer.mark_data_changes_repaired(ids, rebuilt_until) if ids else 0
+        self.quality_writer.sync_derived_revisions(rebuilt_until)
         return {"repaired": marked, "from": rebuilt_from, "to": rebuilt_until}

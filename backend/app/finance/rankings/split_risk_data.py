@@ -11,8 +11,8 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from app.finance.marketdata.categories import BROAD, INDUSTRY_THEME
-from app.finance.marketdata.repositories import metadata as metadata_repo
+from app.finance.classification.categories import BROAD, INDUSTRY_THEME
+from app.finance.classification.repositories import metadata as metadata_repo
 from app.finance.rankings.split_risk import (
     SPLIT_ACTIVE_DAYS,
     SPLIT_BATCH_WINDOW,

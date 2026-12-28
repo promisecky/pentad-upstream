@@ -13,9 +13,9 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from app.core.db import get_conn
-from app.finance.marketdata.categories import INDUSTRY_THEME
-from app.finance.marketdata.changes import bump_category_revision
-from app.finance.marketdata.repositories import metadata as metadata_repo
+from app.finance.classification.categories import INDUSTRY_THEME
+from app.finance.classification.repositories import metadata as metadata_repo
+from app.finance.quality.changes import bump_category_revision
 
 
 def _require_etf(conn: sqlite3.Connection, code: str) -> dict[str, Any]:

@@ -511,7 +511,7 @@ cd backend
 
 ## 15. 模块 Protocol 边界：读写拆分总表
 
-finance 对外只有六个顶层门面文件 `app/finance/<pkg>_api.py`（`marketdata_api / macro_api / rankings_api / allweather_api / calendar_api / today_api`；子包内部不再有 api.py），
+finance 对外只有八个顶层门面文件 `app/finance/<pkg>_api.py`（`marketdata_api / classification_api / quality_api / macro_api / rankings_api / allweather_api / calendar_api / today_api`；子包内部不再有 api.py），
 内部拆成 **Reader（只读查询，含不落库的实时计算）** 与 **Writer（写库/联网刷新/重建）** 两个 Protocol；
 **不提供读写合并别名**（`MarketDataAPI`/`MacroAPI`/`RankingAPI`/`CalendarAPI`/`AllWeatherAPI`/`TodayAPI` 与
 `get_*_api()/get_api()` 已删除，`app/finance/api.py` 兼容层文件亦删除），上层只能按用途声明 Reader 或 Writer。
@@ -533,6 +533,10 @@ A 股权益股票池共享谓词（`is_equity_etf`/`load_etf_meta`）实体在 `
 | `AllWeatherReader` | 只读 | 今日页 strategy/rebalance/records 读模型（`preview` 复用 `step_day` 但不写官方表） | 只读 `allweather_* / strategy_*` |
 | `AllWeatherWriter` | 写 | `SettleTradingDay.run_day_if_stale / RebuildAllData / RepairDerivedData` | 写 `allweather_*` 四表 + `strategy_*` 四表（含伴生策略） |
 | `TodayReader` | 只读 | 今日页各 section（快照读取、settled 兜底视图、盘中只读快照） | 只读 `today_snapshot / fact_macro_* / ranking_* / etf_daily`；绝不读盘中值混入 settled 视图 |
+| `ClassificationReader`(classification) | 只读 | ETF 分类清单/暴露分页、元数据快照、Agent 范围快照、自动分类筛选、股票池谓词 `is_equity_etf` | 只读 `etf_category* / etf_industry_exposure / etf_*_option / etf_board_industry_link` |
+| `ClassificationWriter`(classification) | 写 | `ManageEtfClassification` 与 Agent `apply_changes` 共用 | 写 `etf_category*` 元数据/板块联动 + 递增分类版本 + `etf_data_change` |
+| `QualityReader`(quality) | 只读 | 派生修复链路、Ops 质量页 | 只读 `etf_data_change` + 自检 |
+| `QualityWriter`(quality) | 写 | `RepairDerivedData`（标记 repaired/版本同步） | 写 `etf_data_change`（唯一读写域） |
 | `TodayWriter` | 写 | 仅 `CaptureIntradaySnapshot`（60s 定时任务，经 TaskRunner） | 写 `fact_macro_intraday / today_snapshot`（快照唯一入口，无官方表写入） |
 
 页面级聚合与补充边界（同轮新增，禁止再绕内部路径）：
@@ -565,4 +569,7 @@ A 股权益股票池共享谓词（`is_equity_etf`/`load_etf_meta`）实体在 `
 - 上层（`application/`、`api/routers/`、页面读模型）不再 import `finance/today/view|data|sampling` 内部路径，
   today 的对外能力全部收敛到 `today_api.py`（含 `PREVIEW_KIND` 等快照 kind 常量与伴生策略 preview kind）。
 - 伴生策略常量 `PURE_ATTACK / PURE_DEFENSE / ATTACK_CASH / PEER_STRATEGIES` 由 `allweather_api.py` re-export。
+- 每域 `schema.py` 维护表名字典（`T_*` 常量）与本域 DDL：`marketdata/classification/quality/macro/rankings/calendar/today/allweather` 各自成表；
+  业务 SQL 应引用 `T_*` 常量。存量裸表名由 `test_sql_raw_table_names_ratchet` 棘轮锁定
+  （基线 433 处、按域分批迁移、只减不增），迁移完成后 app/ 内除 schema 外不允许出现裸表名。
 - 读接口严格只读（SOP §5）：查询路径只持有 Reader；写只发生在结算/重建/盘中快照三条 TaskRunner 链路。

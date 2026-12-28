@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from app.core.db import get_conn
-from app.finance.marketdata.categories import INDUSTRY_THEME, INDUSTRY_VALUES
-from app.finance.marketdata.repositories import metadata as metadata_repo
+from app.finance.classification.categories import INDUSTRY_THEME, INDUSTRY_VALUES
+from app.finance.classification.repositories import metadata as metadata_repo
 
 STATIC_EXPOSURES_PATH = Path(__file__).resolve().parents[1] / "etf_industry_exposures_static.csv"
 

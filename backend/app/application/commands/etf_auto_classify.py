@@ -24,7 +24,7 @@ from app.application.agent.models import (
 from app.application.agent.service import CategoryAgentService
 from app.application.runtime.tasks import Report
 from app.core.db import get_conn
-from app.finance.marketdata_api import INDUSTRY_THEME, EtfCatalogReader
+from app.finance.classification_api import INDUSTRY_THEME, ClassificationReader
 
 AUTO_CLASSIFY_BATCH_SIZE = 20
 AUTO_CLASSIFY_MAX_ETFS = 40
@@ -146,7 +146,7 @@ class AutoClassifyNewEtfs:
     def __init__(
         self,
         agent: CategoryAgentService,
-        catalog: EtfCatalogReader,
+        catalog: ClassificationReader,
         conn_factory: Callable[[], Any] = get_conn,
         *,
         batch_size: int = AUTO_CLASSIFY_BATCH_SIZE,

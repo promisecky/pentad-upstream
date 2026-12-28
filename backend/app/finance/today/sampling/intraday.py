@@ -15,7 +15,7 @@ from app.core import clock as data_clock
 from app.core.config import SNAPSHOT_INTERVAL_SEC
 from app.core.contracts import BREADTH_THRESHOLD
 from app.finance.allweather.engine.factors.volatility import compute_vol20_series
-from app.finance.data import store as analytics_repo
+from app.finance.macro.data import store as analytics_repo
 from app.finance.macro.indicator import (
     point_up_ratio,
     projected_up_ratio_ma10,

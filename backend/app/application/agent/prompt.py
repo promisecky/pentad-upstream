@@ -24,8 +24,8 @@ PROMPT_VERSION = "etf-classification-agent-v2"
 
 
 def _metadata_snapshot(readers: Readers, conn: Any) -> dict[str, Any]:
-    """元数据快照经注入的 `EtfCatalogReader` 读取（categories/industries/boards，含 to_dict 形状）。"""
-    return readers.catalog.metadata_snapshot(conn)
+    """元数据快照经注入的 `ClassificationReader` 读取（categories/industries/boards，含 to_dict 形状）。"""
+    return readers.classification.metadata_snapshot(conn)
 
 
 def build_task_prompts() -> dict[str, str]:

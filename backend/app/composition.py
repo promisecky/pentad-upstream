@@ -34,15 +34,23 @@ from app.finance.allweather import schema as allweather_schema
 from app.finance.allweather_api import get_allweather_reader, get_allweather_writer
 from app.finance.calendar import schema as calendar_schema
 from app.finance.calendar_api import get_calendar_reader, get_calendar_writer
-from app.finance.data import schema as finance_schema
+from app.finance.classification import schema as classification_schema
+from app.finance.classification_api import (
+    get_classification_reader,
+    get_classification_writer,
+)
+from app.finance.macro import schema as macro_schema
 from app.finance.macro_api import get_macro_reader, get_macro_writer
+from app.finance.marketdata import schema as marketdata_schema
 from app.finance.marketdata_api import (
-    get_etf_catalog_reader,
     get_etf_flows_reader,
     get_etf_flows_writer,
     get_market_reader,
     get_market_writer,
 )
+from app.finance.quality import schema as quality_schema
+from app.finance.quality_api import get_quality_reader, get_quality_writer
+from app.finance.rankings import schema as rankings_schema
 from app.finance.rankings_api import get_ranking_reader, get_ranking_writer
 from app.finance.today import schema as today_schema
 from app.finance.today_api import get_today_reader, get_today_writer
@@ -57,7 +65,8 @@ def build_readers() -> Readers:
         rankings=get_ranking_reader(),
         allweather=get_allweather_reader(),
         today=get_today_reader(),
-        catalog=get_etf_catalog_reader(),
+        classification=get_classification_reader(),
+        quality=get_quality_reader(),
         flows=get_etf_flows_reader(),
     )
 
@@ -99,19 +108,19 @@ def build_application() -> Application:
     market_writer = get_market_writer()
     repair = RepairDerivedData(
         readers.calendar,
-        readers.market,
-        market_writer,
+        get_quality_reader(),
+        get_quality_writer(),
         get_macro_writer(),
         get_ranking_writer(),
         get_allweather_writer(),
     )
-    etf_agent = CategoryAgentService(readers, market_writer)
+    etf_agent = CategoryAgentService(readers, get_classification_writer())
     application = Application(
         readers=readers,
         calendar=RefreshCalendar(readers.calendar, get_calendar_writer()),
         etf_list=RefreshEtfList(market_writer),
-        etf_auto_classify=AutoClassifyNewEtfs(etf_agent, readers.catalog),
-        etf_classification=ManageEtfClassification(market_writer),
+        etf_auto_classify=AutoClassifyNewEtfs(etf_agent, readers.classification),
+        etf_classification=ManageEtfClassification(get_classification_writer()),
         etf_agent=etf_agent,
         shares=BackfillShares(readers.calendar, market_writer, repair=repair),
         flows=RefreshEtfFlows(get_etf_flows_writer()),
@@ -119,6 +128,7 @@ def build_application() -> Application:
             readers.calendar,
             get_calendar_writer(),
             market_writer,
+            get_classification_writer(),
             get_macro_writer(),
             get_ranking_writer(),
             get_allweather_writer(),
@@ -164,7 +174,11 @@ def ensure_schemas(conn: Any = None) -> None:
     conn = conn or get_conn()
     core_schema.ensure_schema(conn)
     calendar_schema.ensure_schema(conn)
-    finance_schema.ensure_schema(conn)
+    marketdata_schema.ensure_schema(conn)
+    classification_schema.ensure_schema(conn)
+    macro_schema.ensure_schema(conn)
+    rankings_schema.ensure_schema(conn)
+    quality_schema.ensure_schema(conn)
     allweather_schema.ensure_schema(conn)
     today_schema.ensure_schema(conn)
     pipeline_schema.ensure_schema(conn)

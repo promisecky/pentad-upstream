@@ -12,15 +12,12 @@
   写入口集合；
 - 不提供读写合并别名：上层必须按用途声明 Reader 或 Writer，边界即文档。
 
-页面级只读聚合（新增边界，全部只读、不落库）：
-- `EtfCatalogReader`：清单/覆盖分页、日线与份额明细、分类清单与暴露列表、元数据快照、
-  自动分类目标筛选——数据字典 ETF 页 / 分类页 / Agent 的唯一读取入口，实现
-  `catalog.py::EtfCatalogService`（薄委托 repositories）；
-- `EtfFlowsReader` / `EtfFlowsWriter`：`etf_flow_daily` 份额流量页读模型与唯一写入口，
-  实现 `flows.py::EtfFlowsService`。
+页面级明细读取（清单覆盖分页、日线/份额明细）属于 `MarketDataReader`；
+ETF 分类与暴露读写见 `classification_api`，变化审计与自检见 `quality_api`。
+`EtfFlowsReader` / `EtfFlowsWriter`：`etf_flow_daily` 份额流量页读模型与唯一写入口。
 
-纯函数与常量 re-export（上层与测试不得再 import `marketdata.kline` / `categories` 内部）：
-`KLINE_PERIODS` / `resample_bars` / `attach_macd` / `latest_macd_state` / `INDUSTRY_THEME`。
+纯函数 re-export（上层与测试不得再 import `marketdata.kline` 内部）：
+`KLINE_PERIODS` / `resample_bars` / `attach_macd` / `latest_macd_state`。
 """
 
 from __future__ import annotations
@@ -29,20 +26,17 @@ import sqlite3
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
-from app.finance.marketdata.categories import BOARD_LINKED_INDUSTRIES, INDUSTRY_THEME
-from app.finance.marketdata.kline import aggregate as _kline_aggregate
-from app.finance.marketdata.kline import macd as _kline_macd
-from app.finance.marketdata.kline import states as _kline_states
-from app.finance.marketdata.universe import (  # noqa: F401 — 共享股票池谓词的对外 re-export
+from app.finance.classification.universe import (  # noqa: F401 — 共享股票池谓词的对外 re-export
     EQUITY_FUND_TYPE,
     NON_EQUITY_CATEGORIES,
     is_equity_etf,
     load_etf_meta,
 )
+from app.finance.marketdata.kline import aggregate as _kline_aggregate
+from app.finance.marketdata.kline import macd as _kline_macd
+from app.finance.marketdata.kline import states as _kline_states
 
 KLINE_PERIODS: tuple[str, ...] = tuple(_kline_aggregate.PERIODS)
-INDUSTRY_THEME = INDUSTRY_THEME
-BOARD_LINKED_INDUSTRIES = BOARD_LINKED_INDUSTRIES
 
 
 def resample_bars(rows: Sequence[dict[str, Any]], period: str) -> list[dict[str, Any]]:
@@ -101,25 +95,37 @@ class MarketDataReader(Protocol):
         """份额折算甄别版本标记；只读 `etf_share_scale`/水位。"""
         ...
 
-    def data_self_check(self, limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
-        """只读运行 ETF 原始数据与派生口径自检，返回结构化报告 dict。"""
+    def list_with_coverage(self) -> list[dict[str, Any]]:
+        """全量 ETF 清单 + 每只 K线/份额覆盖状态；只读 `etfs/etf_daily/etf_shares`。"""
         ...
 
-    def pending_data_changes(self) -> list[dict[str, Any]]:
-        """尚未被派生修复消费的 `etf_data_change` 待修复记录列表；只读。"""
+    def list_coverage_page(
+        self,
+        status: str = "all",
+        q: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+        sort_by: str = "code",
+        sort_order: str = "asc",
+    ) -> dict[str, Any]:
+        """ETF 原始数据分页读模型（搜索/筛选/排序/分页 + 全局统计）；非法值抛 ValueError。"""
         ...
 
-    def data_repair_plan(self) -> dict[str, Any]:
-        """运行自检并给出派生修复建议 `{required, start, reasons, report...}`；只读。"""
+    def daily_history(self, code: str, limit: int = 800) -> list[dict[str, Any]]:
+        """某 ETF 最近 `limit` 条日线（qfq close + raw_close）；只读 `etf_daily`。"""
         ...
 
-    def data_quality_report(self, limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
-        """自检报告 + 建议修复计划的运维形状 `{**report, repair_plan}`；只读，供 Ops 页。"""
+    def shares_history(self, code: str, limit: int = 2000) -> list[dict[str, Any]]:
+        """某 ETF 最近 `limit` 条份额；只读 `etf_shares`。"""
+        ...
+
+    def share_scale_events(self, code: str) -> list[dict[str, Any]]:
+        """某 ETF 份额折算/拆分甄别事件（date/method/ratio）；只读 `etf_share_scale`。"""
         ...
 
 
 class MarketDataWriter(Protocol):
-    """L1 写入接口：写原始表/分类表/修复标记，全部伴随联网抓取或本地重算。"""
+    """L1 写入接口：写原始表（清单/日线/份额/指数/复权/折算），全部伴随联网抓取或本地重算。"""
 
     def refresh_universe(self) -> dict[str, Any]:
         """刷新在册 ETF 清单并标记长期缺席标的退市；写 `etfs`，返回新增/更新统计。"""
@@ -166,53 +172,6 @@ class MarketDataWriter(Protocol):
         """复权审计：比对现价 prev_close 与库存前收，补记除权/拆分事件；写复权事件表。"""
         ...
 
-    def sync_static_etf_categories(self) -> dict[str, Any]:
-        """为缺失分类/暴露的 ETF 播种代码库默认值；不覆盖已有编辑；有补入时递增分类版本。"""
-        ...
-
-    def save_category_association(
-        self, payload: dict[str, Any], conn: sqlite3.Connection | None = None
-    ) -> dict[str, Any]:
-        """新增/修改单只 ETF 的分类、主行业、板块与暴露；变更有派生修复日志；非法输入抛 ValueError。
-
-        `conn` 缺省用全局连接；Agent 编排注入专用连接时透传给同一 repository 写入口，
-        不产生第二条写入路径。
-        """
-        ...
-
-    def delete_category_association(self, code: str) -> dict[str, Any]:
-        """移除单只 ETF 的分类与暴露关联；成功递增分类版本并写修复日志；不存在抛 ValueError。"""
-        ...
-
-    def save_industry_exposures(
-        self, code: str, items: list[dict[str, Any]], conn: sqlite3.Connection | None = None
-    ) -> dict[str, Any]:
-        """整体替换行业主题 ETF 的多行业暴露（合计 100%，主行业最大）；违反约束抛 ValueError。
-
-        `conn` 语义同 `save_category_association`：仅透传到同一写入口。
-        """
-        ...
-
-    def create_category_option(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """新增分类/行业/板块下拉元数据选项（只写元数据表）；非法或重复抛 ValueError。"""
-        ...
-
-    def update_category_option(
-        self, kind: str, value: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """修改下拉选项标签/描述/排序/分类开关；value 不可改名；不存在抛 ValueError。"""
-        ...
-
-    def delete_category_option(self, kind: str, value: str) -> dict[str, Any]:
-        """删除未被引用的下拉选项；仍被引用时抛 ValueError。"""
-        ...
-
-    def set_board_industries(
-        self, board: str, industries: list[str], conn: sqlite3.Connection | None = None
-    ) -> dict[str, Any]:
-        """替换板块关联行业；有变化时递增分类版本并写派生修复日志；`conn` 同上仅透传。"""
-        ...
-
     def mark_data_changes_repaired(self, ids: list[int], repaired_until: str) -> int:
         """把已重算完成的待修复历史变化标记为 repaired；返回标记条数。"""
         ...
@@ -247,132 +206,6 @@ def get_market_reader() -> MarketDataReader:
 def get_market_writer() -> MarketDataWriter:
     """返回 L1 写入接口（与 Reader 同一单例）；仅写入用例（经 TaskRunner）使用。"""
     return _service()
-
-
-class EtfCatalogReader(Protocol):
-    """ETF 页面级只读聚合接口：清单/覆盖、日线与份额明细、分类清单、元数据快照。
-
-    实现落点 `catalog.py::EtfCatalogService`（薄委托 repositories，严格只读）。
-    数据字典 ETF 页 / 分类页 / Agent 编排 / 自动分类任务只依赖本接口；
-    分类与暴露的写入一律走 `MarketDataWriter`。
-    """
-
-    def list_with_coverage(self) -> list[dict[str, Any]]:
-        """全量 ETF 清单 + 每只 K线/份额覆盖状态；只读 `etfs/etf_daily/etf_shares`。"""
-        ...
-
-    def list_coverage_page(
-        self,
-        status: str = "all",
-        q: str | None = None,
-        page: int = 1,
-        page_size: int = 50,
-        sort_by: str = "code",
-        sort_order: str = "asc",
-    ) -> dict[str, Any]:
-        """ETF 原始数据分页读模型（搜索/筛选/排序/分页 + 全局统计）。
-
-        非法筛选值抛 ValueError（由 router 折算 400）；只读。
-        """
-        ...
-
-    def daily_history(self, code: str, limit: int = 800) -> list[dict[str, Any]]:
-        """某 ETF 最近 `limit` 条日线（qfq close + raw_close）；只读 `etf_daily`。"""
-        ...
-
-    def shares_history(self, code: str, limit: int = 2000) -> list[dict[str, Any]]:
-        """某 ETF 最近 `limit` 条份额；只读 `etf_shares`。"""
-        ...
-
-    def share_scale_events(self, code: str) -> list[dict[str, Any]]:
-        """某 ETF 份额折算/拆分甄别事件（date/method/ratio）；只读 `etf_share_scale`。"""
-        ...
-
-    def list_categories(
-        self,
-        category: str | None = None,
-        industry: str | None = None,
-        board: str | None = None,
-        q: str | None = None,
-        unclassified: bool = False,
-        page: int = 1,
-        page_size: int = 50,
-    ) -> dict[str, Any]:
-        """ETF 分类清单分页读模型（汇总+元数据+当前页）；非法参数抛 ValueError；只读。"""
-        ...
-
-    def list_industry_exposures(
-        self,
-        q: str | None = None,
-        industry: str | None = None,
-        multi_only: bool = False,
-        page: int = 1,
-        page_size: int = 50,
-    ) -> dict[str, Any]:
-        """行业主题 ETF 多行业暴露分页读模型；只读。"""
-        ...
-
-    def classification_summary(self, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-        """分类分布汇总（category/industry/board 计数）；只读，`conn` 缺省用全局连接。"""
-        ...
-
-    def exposure_summary(self, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-        """暴露覆盖汇总（total/exposure_rows/multi/single）；只读。"""
-        ...
-
-    def static_category_rows(self) -> list[Any]:
-        """代码库静态分类种子行（仅数量核对；不读库、不覆盖 DB）。"""
-        ...
-
-    def category_revision(self, conn: sqlite3.Connection | None = None) -> str:
-        """当前分类版本标记；只读。"""
-        ...
-
-    def pending_change_count(self, conn: sqlite3.Connection | None = None) -> int:
-        """待派生修复的 `etf_data_change` 条数；只读。"""
-        ...
-
-    def broad_board_counts(
-        self, conn: sqlite3.Connection | None = None
-    ) -> tuple[dict[str, int], int]:
-        """宽基板块归属统计 `({board: 只数}, 大宽基只数)`；只读 `etf_category`。"""
-        ...
-
-    def unclassified_active_rows(
-        self, conn: sqlite3.Connection | None = None
-    ) -> list[dict[str, Any]]:
-        """在册且尚无有效分类的 ETF 行（自动分类任务目标集）；只读。"""
-        ...
-
-    def is_unclassified_active(self, code: str, conn: sqlite3.Connection | None = None) -> bool:
-        """该代码是否仍为“在册且未分类”（自动分类应用前置校验）；只读。"""
-        ...
-
-    def category_of(self, code: str, conn: sqlite3.Connection | None = None) -> str | None:
-        """某 ETF 当前分类（未分类返回 None）；只读。"""
-        ...
-
-    def industry_theme_category(self) -> str:
-        """行业主题分类常量；等价于模块级 `INDUSTRY_THEME` re-export。"""
-        ...
-
-    def metadata_snapshot(self, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-        """分类/行业/板块元数据快照（含 allow 开关与板块关联行业）；只读、幂等建表。"""
-        ...
-
-    def metadata_labels(self, conn: sqlite3.Connection | None = None) -> dict[str, dict[str, str]]:
-        """三类元数据 value→label 映射 `{category|industry|board: {...}}`；只读。"""
-        ...
-
-    def classification_rows(self, conn: sqlite3.Connection | None = None) -> list[dict[str, Any]]:
-        """全部 ETF × 分类关联扁平行（code 升序，含 status）；供 Agent 范围快照过滤；只读。"""
-        ...
-
-    def industry_exposure_map(
-        self, conn: sqlite3.Connection | None = None
-    ) -> dict[str, dict[str, float]]:
-        """code -> {industry: weight} 全量暴露映射；只读。"""
-        ...
 
 
 class EtfFlowsReader(Protocol):
@@ -437,18 +270,7 @@ class EtfFlowsWriter(Protocol):
         ...
 
 
-_CATALOG: EtfCatalogReader | None = None
 _FLOWS: EtfFlowsReader | None = None
-
-
-def get_etf_catalog_reader() -> EtfCatalogReader:
-    """返回 ETF 页面级只读接口（进程内单例）；分类写路径见 `MarketDataWriter`。"""
-    global _CATALOG
-    if _CATALOG is None:
-        from app.finance.marketdata.catalog import EtfCatalogService
-
-        _CATALOG = EtfCatalogService()
-    return _CATALOG
 
 
 def get_etf_flows_reader() -> EtfFlowsReader:

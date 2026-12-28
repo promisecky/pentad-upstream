@@ -20,7 +20,7 @@ from app.application.agent.prompt import build_prompt_bundle, build_system_promp
 from app.application.agent.providers import DEFAULT_PROVIDER, get_provider
 from app.application.queries.readers import Readers
 from app.core.db import get_conn
-from app.finance.marketdata_api import MarketDataWriter
+from app.finance.classification_api import ClassificationWriter
 
 
 def _strip_fences(text: str) -> str:
@@ -188,7 +188,7 @@ def _scope_snapshot(readers: Readers, conn: Any, context: AgentContext, limit: i
     数据经 `EtfCatalogReader` 读取（元数据 label、分类扁平行、暴露映射），
     过滤在应用层完成，口径与既有 SQL WHERE 一致。
     """
-    catalog = readers.catalog
+    catalog = readers.classification
     labels = catalog.metadata_labels(conn)
     industry_labels = labels["industry"]
     category_labels = labels["category"]
@@ -294,19 +294,19 @@ class CategoryAgentService:
 
     模型调用只读数据库并返回建议，不直接写库；页面手动变更由用户确认后、定时自动分类
     只对未分类目标新代码筛选后，统一经 `apply_changes` 走与网页相同的后端校验入口
-    （`MarketDataWriter`，与 `ManageEtfClassification` 同一写路径，SOP §5）。
+    （`ClassificationWriter`，与 `ManageEtfClassification` 同一写路径，SOP §5）。
     provider、连接工厂、market writer 与 catalog reader 均可注入用于测试。
     """
 
     def __init__(
         self,
         readers: Readers,
-        market_writer: MarketDataWriter,
+        classification_writer: ClassificationWriter,
         provider_resolver=get_provider,
         conn_factory=get_conn,
     ) -> None:
         self._readers = readers
-        self._market = market_writer
+        self._classification = classification_writer
         self._provider_resolver = provider_resolver
         self._conn_factory = conn_factory
 
@@ -377,15 +377,15 @@ class CategoryAgentService:
         for index, change in enumerate(changes, 1):
             try:
                 if change.action == "set_classification":
-                    result = self._market.save_category_association(change.payload, conn)
+                    result = self._classification.save_category_association(change.payload, conn)
                 elif change.action == "set_exposures":
-                    result = self._market.save_industry_exposures(
+                    result = self._classification.save_industry_exposures(
                         str(change.payload["code"]),
                         change.payload["exposures"],
                         conn,
                     )
                 else:
-                    result = self._market.set_board_industries(
+                    result = self._classification.set_board_industries(
                         str(change.payload["board"]),
                         [str(x) for x in change.payload["industries"]],
                         conn,

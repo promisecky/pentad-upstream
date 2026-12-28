@@ -14,7 +14,7 @@ import pandas as pd
 
 from app.core.config import RAW_PRICE_FALLBACK
 from app.core.contracts import BREADTH_THRESHOLD
-from app.finance.data import store as analytics_repo
+from app.finance.macro.data import store as analytics_repo
 from app.finance.marketdata_api import is_equity_etf, load_etf_meta
 from app.finance.rankings import themes
 

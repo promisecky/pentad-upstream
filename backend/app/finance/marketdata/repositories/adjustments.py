@@ -260,7 +260,7 @@ def apply_event(
     )
     mark_event_applied(conn, code, ex_date, factor, offset, version)
     set_rebuild_since(conn, ex_date)
-    from app.finance.marketdata.changes import record_change
+    from app.finance.quality.changes import record_change
 
     record_change(
         conn,

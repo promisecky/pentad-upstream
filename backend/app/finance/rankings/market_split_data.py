@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from app.finance.data import store as macro_store
+from app.finance.macro.data import store as macro_store
 from app.finance.rankings.market_split_factor import (
     SPLIT_MARKET_WINDOW_DAYS,
     MarketSplitFactor,

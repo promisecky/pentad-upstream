@@ -27,7 +27,7 @@ from app.finance.allweather.engine.factors.theme import (
     THEME_MIN_CONSTITUENTS,
 )
 from app.finance.allweather.engine.sizing import theme_risk_multipliers_from_growth
-from app.finance.marketdata.repositories.categories import (
+from app.finance.classification.repositories.categories import (
     category_revision,
     industry_theme_codes,
 )

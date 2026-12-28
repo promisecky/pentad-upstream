@@ -55,8 +55,8 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "python_impl": [
             "app.application.agent.service.CategoryAgentService.chat",
             "app.application.agent.service.CategoryAgentService.apply_changes",
-            "app.finance.marketdata.repositories.classification_admin.save_category_association",
-            "app.finance.marketdata.repositories.classification_admin.save_industry_exposures",
+            "app.finance.classification.repositories.classification_admin.save_category_association",
+            "app.finance.classification.repositories.classification_admin.save_industry_exposures",
         ],
         "prefixes": ("etf_auto_classify:",),
     },
