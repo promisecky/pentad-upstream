@@ -14,6 +14,7 @@ from app.application.commands.calendar import RefreshCalendar
 from app.application.commands.classification import ManageEtfClassification
 from app.application.commands.etf_auto_classify import AutoClassifyNewEtfs
 from app.application.commands.etf_list import RefreshEtfList
+from app.application.commands.flows import RefreshEtfFlows
 from app.application.commands.rebuild import RebuildAllData
 from app.application.commands.repair import RepairDerivedData
 from app.application.commands.settlement import SettleTradingDay
@@ -73,6 +74,7 @@ class Application:
     etf_auto_classify: AutoClassifyNewEtfs
     etf_classification: ManageEtfClassification
     shares: BackfillShares
+    flows: RefreshEtfFlows
     rebuild: RebuildAllData
     settlement: SettleTradingDay
     snapshot: CaptureIntradaySnapshot
@@ -101,6 +103,7 @@ def build_application() -> Application:
         etf_auto_classify=AutoClassifyNewEtfs(get_category_agent_service()),
         etf_classification=ManageEtfClassification(services.market),
         shares=BackfillShares(services.calendar, services.market, repair=repair),
+        flows=RefreshEtfFlows(),
         rebuild=RebuildAllData(
             services.calendar,
             services.market,

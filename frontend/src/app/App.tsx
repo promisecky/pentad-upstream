@@ -10,6 +10,7 @@ import {
   DATA_LIBRARY_PATH,
   DEFAULT_DICTIONARY_PATH,
   DOCS_PATH,
+  FLOWS_PATH,
   HOME_PATH,
   LEGACY_DATA_TABS,
   OPS_PATH,
@@ -27,6 +28,7 @@ const TodayPage = lazy(() => import('@/features/today/TodayPage'));
 const RecordsPage = lazy(() => import('@/features/records/RecordsPage'));
 const EtfDetail = lazy(() => import('@/features/etfs/EtfDetailPage'));
 const PipelinePage = lazy(() => import('@/features/ops/PipelinePage'));
+const SharesFlowPage = lazy(() => import('@/features/flows/SharesFlowPage'));
 
 const { Header, Content } = Layout;
 const { Text } = Typography;
@@ -83,6 +85,7 @@ export default function App() {
             <Route path="/dictionary/data/:dataset" element={<DataLibraryRoute />} />
             <Route path="/dictionary/:tab" element={<DataDictionaryRoute />} />
             <Route path="/etf/:code" element={<EtfDetail />} />
+            <Route path={FLOWS_PATH} element={<SharesFlowPage />} />
             <Route path={OPS_PATH} element={<PipelinePage />} />
             <Route path={DOCS_PATH} element={<DocsPage />} />
             <Route path={`${DOCS_PATH}/:slug`} element={<DocsPage />} />

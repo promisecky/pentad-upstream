@@ -17,6 +17,7 @@ export const SCHEDULE_PATH = '/dictionary/schedule';
 export const DEFAULT_DICTIONARY_PATH = CALENDAR_PATH;
 export const TODAY_PATH = '/dictionary/today';
 export const RECORDS_PATH = '/records';
+export const FLOWS_PATH = '/flows';
 export const DATA_LIBRARY_PATH = '/dictionary/data';
 export const OPS_PATH = '/ops/pipeline';
 
