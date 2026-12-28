@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { TodayOverview, TodayContext, TodayAllweatherPreview, TodayOfficial } from '@/api/types/today';
+import type {
+  TodayOverview,
+  TodayContext,
+  TodayAllweatherPreview,
+  TodayOfficial,
+  TodayPreviewPosition,
+  TodaySegment,
+} from '@/api/types/today';
 
 type TodayAllweatherPreviewLike = TodayAllweatherPreview & TodayOfficial;
 import type { RebalanceEvent } from '@/api/types/allweather';
@@ -45,6 +52,63 @@ const spct = (v: number | null | undefined, d = 2) => (v == null || !isFinite(v)
 const pp = (v: number | null | undefined) => (v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(2)}pp`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'down');
 const stateLabel = (s?: string | null) => (s ? (STATE_META[s] || STATE_META.cash).label : '—');
+
+/** 单只持仓本段涨跌：按当前价与区间起点收盘重算，避免盘中沿用已落库的静态区间收益。 */
+function currentSegmentReturn(
+  segment: TodaySegment | undefined,
+  code: string,
+  price: number | null | undefined,
+  hasLive: boolean,
+): number | null {
+  if (!segment?.start_date || price == null || price === 0) return null;
+  if (segment.mode === 'closed' && !hasLive) return null;
+  const point = segment.by_code[code];
+  const base =
+    segment.mode === 'closed'
+      ? point?.close_end
+      : segment.mode === 'current'
+        ? point?.close_start
+        : null;
+  if (base == null || base === 0) return null;
+  return price / base - 1;
+}
+
+/**
+ * 盘中当前实际持仓：换仓日 preview.positions 是模拟目标，当前真实持仓取
+ * held_positions（旧快照兼容：用换仓前 pnl 行按当日收益漂移拼出）。
+ */
+function heldPositionsFromPreview(
+  preview: TodayAllweatherPreview,
+  official: TodayOfficial,
+): TodayPreviewPosition[] | undefined {
+  if (Array.isArray(preview.held_positions)) return preview.held_positions;
+  if (!preview.is_rebalance) return preview.positions;
+  const pnl = preview.pnl ?? [];
+  if (!pnl.length) return undefined;
+  const officialByCode = new Map(
+    (official.positions ?? []).map((position) => [position.code, position]),
+  );
+  const dayReturn = pnl.reduce((sum, row) => sum + (row.contribution ?? 0), 0);
+  const denominator = 1 + dayReturn;
+  return pnl.map((row) => {
+    const base = officialByCode.get(row.code);
+    const returnValue = row.day_return ?? 0;
+    return {
+      code: row.code,
+      name: row.name ?? base?.name,
+      sleeve: row.sleeve ?? preview.state_before ?? null,
+      weight:
+        denominator > 0
+          ? (row.weight_start * (1 + returnValue)) / denominator
+          : row.weight_start,
+      close: row.close_end ?? null,
+      price_date: row.stale ? null : (preview.date ?? null),
+      entry_date: base?.entry_date,
+      day_return: returnValue,
+      stale: Boolean(row.stale),
+    };
+  });
+}
 
 function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split('-').map(Number);
@@ -188,8 +252,15 @@ export default function MobileToday() {
     const cal = d.calendar || ({} as TodayOverview['calendar']);
     const strat = d.strategy;
     const official = (d.official?.data ?? {}) as NonNullable<TodayOverview['official']['data']>;
-    const src = (strat.mode === 'preview' && strat.preview ? strat.preview : official) as NonNullable<TodayAllweatherPreviewLike>;
-    const state = official.state || 'cash';
+    const preview = strat.mode === 'preview' && strat.preview ? strat.preview : null;
+    const src = (preview ?? official) as NonNullable<TodayAllweatherPreviewLike>;
+    const heldPositions = preview ? heldPositionsFromPreview(preview, official) : undefined;
+    const live = preview && preview.nav != null && heldPositions !== undefined ? preview : null;
+    const portfolio = live ?? official;
+    const cashWeight = live
+      ? (live.held_cash_weight ?? (live.is_rebalance ? live.cash_weight_start : live.cash_weight))
+      : official.cash_weight;
+    const state = src.state || official.state || 'cash';
     const sm = STATE_META[state] || STATE_META.cash;
 
     const risk = src.macro_risk_condition != null ? src.macro_risk_condition : macro.risk_condition;
@@ -235,29 +306,54 @@ export default function MobileToday() {
 
     const seg = c?.segment;
     let segmentLine: { label: string; text: string; tone: string } | null = null;
-    if (seg && seg.start_date && seg.portfolio_return != null) {
-      const notStarted = seg.mode === 'current' && (seg.trading_days ?? 0) <= 1 && official.is_rebalance;
-      segmentLine = notStarted
-        ? { label: '本段', text: '本段尚未开始：最新正式日为换仓日', tone: '' }
-        : {
-            label: seg.mode === 'closed' ? '上一段' : '本段',
-            text: `${seg.start_date} → ${seg.end_date} · ${seg.trading_days} 个交易日 · 收益 ${spct(seg.portfolio_return)} · 净值 ${(seg.portfolio_nav_start ?? 0).toFixed(2)} → ${(seg.portfolio_nav_end ?? 0).toFixed(2)}`,
-            tone: tone(seg.portfolio_return),
-          };
+    if (seg && seg.start_date) {
+      const liveStartNav =
+        live && seg.mode === 'closed'
+          ? seg.portfolio_nav_end
+          : live && seg.mode === 'current'
+            ? seg.portfolio_nav_start
+            : null;
+      const liveSegReturn =
+        live && live.nav != null && liveStartNav ? live.nav / liveStartNav - 1 : null;
+      const segReturn = liveSegReturn ?? seg.portfolio_return;
+      if (segReturn != null) {
+        const notStarted = (
+          !live &&
+          seg.mode === 'current' &&
+          (seg.trading_days ?? 0) <= 1 &&
+          official.is_rebalance
+        );
+        const segStart = seg.mode === 'closed' && live ? seg.end_date : seg.start_date;
+        const segEnd = live?.date ?? seg.end_date;
+        const segStartNav = seg.mode === 'closed' && live ? seg.portfolio_nav_end : seg.portfolio_nav_start;
+        const segEndNav = liveSegReturn != null ? live?.nav : seg.portfolio_nav_end;
+        segmentLine = notStarted
+          ? { label: '本段', text: '本段尚未开始：最新正式日为换仓日', tone: '' }
+          : {
+              label: seg.mode === 'closed' && !live ? '上一段' : '本段',
+              text: `${segStart} → ${segEnd} · ${seg.trading_days} 个交易日 · 收益 ${spct(segReturn)} · 净值 ${(segStartNav ?? 0).toFixed(2)} → ${(segEndNav ?? 0).toFixed(2)}`,
+              tone: tone(segReturn),
+            };
+      }
     }
 
-    const byCode = seg?.by_code ?? {};
-    const pnlMap: Record<string, { contribution?: number | null; stale?: boolean | null }> = {};
-    (official.pnl ?? []).forEach((r) => { pnlMap[r.code] = r; });
-    const segLabel = seg?.mode === 'closed' ? '上段' : '本段';
-    const positions = (official.positions ?? []).map((p) => {
+    const pnlMap: Record<string, { name?: string | null; contribution?: number | null; day_return?: number | null; stale?: boolean | null }> = {};
+    (portfolio.pnl ?? []).forEach((r) => { pnlMap[r.code] = r; });
+    const segLabel = seg?.mode === 'closed' && !live ? '上段' : '本段';
+    const heldList = live ? (heldPositions ?? []) : (official.positions ?? []);
+    const positions = [...heldList]
+      .sort((a, b) => b.weight - a.weight || a.code.localeCompare(b.code))
+      .map((p) => {
       const r = pnlMap[p.code] || {};
-      const stale = !!p.stale || !!r.stale;
-      const segRet = byCode[p.code]?.return;
+      const stale = Boolean(p.stale || r.stale);
+      const dayReturn = r.day_return ?? p.day_return ?? null;
+      const segRet = seg?.start_date
+        ? currentSegmentReturn(seg, p.code, p.close, Boolean(live))
+        : null;
       return {
-        code: p.code, name: p.name || p.code,
+        code: p.code, name: p.name || r.name || p.code,
         weight: pct(p.weight, 1),
-        ret: stale ? '—' : spct(p.day_return), t1: stale ? '' : tone(p.day_return),
+        ret: stale ? '—' : spct(dayReturn), t1: stale ? '' : tone(dayReturn),
         segRet: segRet == null ? '—' : spct(segRet), t2: segRet == null ? '' : tone(segRet),
         contrib: stale ? '—' : pp(r.contribution), t3: stale ? '' : tone(r.contribution),
         stale,
@@ -307,14 +403,30 @@ export default function MobileToday() {
       const ps = d[key];
       const po = ps?.official?.data ?? null;
       if (!po) return null;
+      const peerPreview = ps?.strategy?.mode === 'preview' && ps.strategy.preview ? ps.strategy.preview : null;
+      const peerHeld = peerPreview ? heldPositionsFromPreview(peerPreview, po) : undefined;
+      const peerLive = peerPreview && peerPreview.nav != null && peerHeld !== undefined ? peerPreview : null;
+      const payload = peerLive ?? po;
+      const peerPnl = new Map((payload.pnl ?? []).map((row) => [row.code, row]));
+      const peerPositions = peerLive ? (peerHeld ?? []) : (po.positions ?? []);
       return {
-        stateLabel: stateLabel(po.state),
-        regimeText: po.regime === 'bear' ? '实际宏观 熊' : '实际宏观 牛',
-        regimeCls: po.regime === 'bear' ? 'green' : 'red',
-        nav: po.nav != null ? po.nav.toFixed(4) : '—',
-        dayReturn: spct(po.day_return), dayTone: tone(po.day_return),
-        action: po.reason_text || '—',
-        top: (po.positions ?? []).map((x) => ({ code: x.code, name: x.name || x.code, weight: pct(x.weight, 1), ret: spct(x.day_return), t: tone(x.day_return) })),
+        stateLabel: stateLabel(payload.state || po.state),
+        regimeText: payload.regime === 'bear' ? '实际宏观 熊' : '实际宏观 牛',
+        regimeCls: payload.regime === 'bear' ? 'green' : 'red',
+        nav: payload.nav != null ? payload.nav.toFixed(4) : '—',
+        dayReturn: spct(payload.day_return), dayTone: tone(payload.day_return),
+        action: payload.reason_text || po.reason_text || '—',
+        top: peerPositions.map((x) => {
+          const row = peerPnl.get(x.code);
+          const dayRet = row?.day_return ?? x.day_return ?? null;
+          return {
+            code: x.code,
+            name: x.name || row?.name || x.code,
+            weight: pct(x.weight, 1),
+            ret: spct(dayRet),
+            t: tone(dayRet),
+          };
+        }),
       };
     };
     const peers = [
@@ -328,6 +440,12 @@ export default function MobileToday() {
       sessionLabel: SESSION_LABEL[st.session] || '',
       dataDate: st.data_date || st.official_date || '',
       isTrading: st.is_trading_day,
+      officialDate: official.date || '',
+      liveDate: live?.date || '',
+      quoteAt: live?.quote_as_of || live?.generated_at || '',
+      generatedAt: official.created_at || '',
+      isLive: Boolean(live),
+      isRebalanceLive: Boolean(live?.is_rebalance),
       hs300: macro.hs300 ? { price: macro.hs300.price != null ? macro.hs300.price.toFixed(2) : '—', pctText: spct(macro.hs300.pct), t: tone(macro.hs300.pct) } : null,
       breadth60: pct(macro.breadth60, 1),
       breadthDanger: macro.breadth60 != null && macro.threshold != null && macro.breadth60 < macro.threshold,
@@ -340,9 +458,9 @@ export default function MobileToday() {
       entryNote: v_entryNote,
       calendarNote,
       action: src.reason_text || official.reason_text || reason || '—',
-      nav: official.nav != null ? official.nav.toFixed(4) : '—',
-      dayReturn: spct(official.day_return), dayTone: tone(official.day_return),
-      cash: pct(official.cash_weight, 1),
+      nav: portfolio.nav != null ? portfolio.nav.toFixed(4) : '—',
+      dayReturn: spct(portfolio.day_return), dayTone: tone(portfolio.day_return),
+      cash: pct(cashWeight, 1),
       positions, rebalance, picks, flip,
       peers,
     };
@@ -360,7 +478,7 @@ export default function MobileToday() {
         <div className="m-hero-top">
           <div>
             <div className="m-hero-title">Pentad · 全天候</div>
-            <div className="m-note">{MODE_LABEL[v.modeLabel] ?? v.modeLabel} · {v.isTrading ? '交易日' : '非交易日'} · 数据日 {v.dataDate || '—'}</div>
+            <div className="m-note">{MODE_LABEL[v.modeLabel] ?? v.modeLabel} · {v.isTrading ? '交易日' : '非交易日'} · 数据日 {v.dataDate || '—'}{v.isLive ? ` · 行情 ${v.quoteAt || '—'}` : ''}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
             <span className={`m-chip ${v.stateCls}`}>持仓 {v.stateLabel}</span>
@@ -405,6 +523,14 @@ export default function MobileToday() {
       {v.positions.length ? (
         <div className="m-card">
           <div className="m-card-title">当前持仓<span className="m-sub">净值 {v.nav} · 今日 <span className={v.dayTone}>{v.dayReturn}</span> · 现金 {v.cash}</span></div>
+          <div className="m-note" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            <span className="m-chip">持仓截至 {v.officialDate || '—'}</span>
+            {v.isLive
+              ? <span className="m-chip blue">盘中实时 · {v.liveDate || '今日'}</span>
+              : <span className="m-chip green">已落库</span>}
+            {v.isLive && v.isRebalanceLive ? <span className="m-chip amber">换仓前实际持仓</span> : null}
+            <span>{v.isLive ? `行情 ${v.quoteAt || '—'}` : `生成于 ${v.generatedAt || '—'}`}</span>
+          </div>
           <div className="m-pos-head"><span>标的</span><span>权重</span><span>当日</span><span>{v.segLabel}涨跌</span><span>贡献</span></div>
           {v.positions.map((p) => (
             <div key={p.code} className={`m-pos-row ${p.stale ? 'stale' : ''}`} onClick={() => goEtf(p.code, p.name)}>
@@ -415,6 +541,13 @@ export default function MobileToday() {
               <span className={p.t3}>{p.contrib}</span>
             </div>
           ))}
+          <div className="m-note" style={{ marginTop: 8 }}>
+            {v.isLive
+              ? (v.isRebalanceLive
+                  ? `当前实际持仓仍为 ${v.officialDate || '—'} 收盘持仓；现价、当日涨跌、本段涨跌与贡献按 ${v.liveDate || '今日'} 盘中快照实时更新，不落库。`
+                  : `持仓来自 ${v.officialDate || '—'} 收盘正式记录；现价、当日涨跌、本段涨跌与贡献按 ${v.liveDate || '今日'} 盘中快照实时更新，不落库。`)
+              : `当前持仓对标已落库的最新交易日（${v.officialDate || '—'}）收盘。`}
+          </div>
         </div>
       ) : null}
 
