@@ -8,7 +8,8 @@ from app.composition import ensure_schemas
 from app.finance.allweather.data.facts import FactsRepository
 from app.finance.allweather.engine.models import ATTACK, BEAR, BULL, DEFENSE, MacroDay
 from app.finance.allweather.engine.regime import hysteresis_regime, raw_danger_regime
-from app.finance.allweather.runtime.preview import PreviewMarketInput, _macro_for_snapshot
+from app.finance.allweather.runtime.preview import PreviewMarketInput
+from app.finance.allweather.runtime.preview.facts import _macro_for_snapshot
 
 
 def _macro(*, risk: bool, up10: float | None) -> MacroDay:

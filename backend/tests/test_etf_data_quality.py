@@ -246,7 +246,7 @@ def test_repair_derived_data_consumes_pending_changes() -> None:
     changes = [{"id": 1, "source": "price_adjust", "repair_from": "2026-12-01", "status": "pending"}]
     market = _Market(calls, changes)
     calendar = _Calendar(["2026-12-01", "2026-12-02", "2026-12-03"])
-    repair = RepairDerivedData(calendar, market, _Macro(calls), _Rankings(calls), _AllWeather(calls))
+    repair = RepairDerivedData(calendar, market, market, _Macro(calls), _Rankings(calls), _AllWeather(calls))
     result = repair.refresh_pending(end="2026-12-03")
     assert result["skipped"] is False
     assert result["start"] == "2026-12-01" and result["end"] == "2026-12-03"
@@ -311,6 +311,7 @@ def test_settlement_uses_repair_instead_of_day_only_when_history_changed() -> No
     macro, rankings, allweather = Macro(), Rankings(), AllWeather()
     use_case = SettleTradingDay(
         Calendar(),
+        Market(),
         Market(),
         macro,
         rankings,

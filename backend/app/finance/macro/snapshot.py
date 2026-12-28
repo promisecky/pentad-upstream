@@ -15,8 +15,8 @@ import pandas as pd
 from app.core.config import RAW_PRICE_FALLBACK
 from app.core.contracts import BREADTH_THRESHOLD
 from app.finance.data import store as analytics_repo
+from app.finance.marketdata_api import is_equity_etf, load_etf_meta
 from app.finance.rankings import themes
-from app.finance.universe import is_equity_etf, load_etf_meta
 
 # 主题归一: themes.theme_of 对认不出的名字会退回 ETF 前缀, 用于表格足够细;
 # 热力图只保留可比较的粗分组, 其余并入“其他”。

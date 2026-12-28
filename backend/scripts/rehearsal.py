@@ -255,8 +255,8 @@ def ranking_payloads(conn: sqlite3.Connection) -> tuple[dict, dict]:
 def apply_scenario(sid: str, save_snapshot: bool, want_payload: bool = False) -> dict:
     os.environ["PENTAD_HOME"] = str(HOME)
     sys.path.insert(0, str(REPO))
-    from app.finance.allweather.api import get_api
     from app.finance.allweather.runtime.preview.models import PreviewRequest
+    from app.finance.allweather_api import get_allweather_reader
     from app.finance.today.data import repo as today_repo
     from app.finance.today.data.store import save_snapshot as save_snap
 
@@ -284,7 +284,7 @@ def apply_scenario(sid: str, save_snapshot: bool, want_payload: bool = False) ->
         defense_payload=defense,
         quotes=synthetic_quotes(conn, codes),
     )
-    result = get_api().preview(request)
+    result = get_allweather_reader().preview(request)
     conn.close()
     payload = result.to_dict()
     ok = payload.get("reason") == spec["expect"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from app.finance.allweather.engine.factors.volatility import compute_vol20_series
 from app.finance.allweather.engine.models import (
     ATTACK,
     AttackDay,
@@ -15,10 +16,9 @@ from app.finance.allweather.engine.models import (
     Quote,
     initial_state,
 )
-from app.finance.allweather.engine.overlay import (
+from app.finance.allweather.engine.sizing import (
     OVERLAY_FLOOR,
     build_exposure_series,
-    compute_vol20_series,
     step_exposure,
     target_exposure,
 )

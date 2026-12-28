@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from app.finance.calendar.api import CalendarCoverage
 from app.finance.calendar.internal import fetch, repository
+from app.finance.calendar_api import CalendarCoverage
 
 
 class CalendarService:

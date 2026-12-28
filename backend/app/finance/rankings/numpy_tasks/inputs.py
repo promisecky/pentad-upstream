@@ -19,6 +19,7 @@ import numpy as np
 from app.core.contracts import TREASURY_CODE
 from app.finance.marketdata.kline import macd as macd_mod
 from app.finance.marketdata.repositories import adjustments as adjust_repo
+from app.finance.marketdata_api import is_equity_etf, load_etf_meta
 from app.finance.rankings.market_split_data import (
     align_market_split_factors,
     load_market_split_series,
@@ -32,7 +33,6 @@ from app.finance.rankings.numpy_tasks.models import (
 from app.finance.rankings.scoring import features
 from app.finance.rankings.scoring.descriptors import slices
 from app.finance.rankings.split_risk_data import load_split_risk_series
-from app.finance.universe import is_equity_etf, load_etf_meta
 
 
 def _date_key(day: str) -> int:

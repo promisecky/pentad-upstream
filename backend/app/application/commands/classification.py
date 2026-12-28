@@ -8,17 +8,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.finance.api import MarketDataAPI
+from app.finance.marketdata_api import MarketDataWriter
 
 
 class ManageEtfClassification:
     """ETF 分类管理写用例集合：网页编辑与 Agent 建议应用共用同一入口。
 
-    所有方法都直接委托 `MarketDataAPI` 的受控写入；不提供读模型、不重新计算派生数据，
+    所有方法都直接委托 `MarketDataWriter` 的受控写入；不提供读模型、不重新计算派生数据，
     影响策略的改动只记录分类版本与 etf_data_change，由重建链路消费。
     """
 
-    def __init__(self, market: MarketDataAPI) -> None:
+    def __init__(self, market: MarketDataWriter) -> None:
         self.market = market
 
     def save_association(self, payload: dict[str, Any]) -> dict[str, Any]:

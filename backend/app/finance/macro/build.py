@@ -13,7 +13,7 @@ import pandas as pd
 from app.core.contracts import BREADTH_THRESHOLD, UP_RATIO_MA_WINDOW
 from app.finance.allweather.data.theme_flow import build_theme_share_growth_series
 from app.finance.allweather.engine.factors.volatility import compute_vol20_series
-from app.finance.calendar.api import get_api as get_calendar_api
+from app.finance.calendar_api import get_calendar_reader
 from app.finance.data import store as analytics_repo
 from app.finance.macro import split_facts
 from app.finance.macro.indicator import build_up_ratio_ma10_map
@@ -28,7 +28,7 @@ def rebuild_macro(conn: sqlite3.Connection, start: str = "2015-01-01", end: str 
     end = end or latest
     codes = _equity_codes(conn)
     # 只取 start 前约 320 个交易日做滚动窗口；这样增量刷新不会每次 pivot 2013 年至今。
-    calendar = get_calendar_api().trading_days(None, start)
+    calendar = get_calendar_reader().trading_days(None, start)
     data_start = (
         "2013-01-01"
         if start <= "2015-01-01"

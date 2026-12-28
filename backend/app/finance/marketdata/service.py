@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.db import get_conn
-from app.finance.calendar.api import get_api as get_calendar_api
+from app.finance.calendar_api import get_calendar_reader
 from app.finance.marketdata import jobs
 from app.finance.marketdata.repositories import adjustments as adjust_repo
 from app.finance.marketdata.repositories import daily as daily_repo
@@ -65,7 +66,7 @@ class MarketDataService:
         selected = list(codes) if codes is not None else self.missing_codes(day)
         if not selected:
             return {"etfs": 0, "rows": 0, "blocked": False}
-        if _can_use_quote_close(day, datetime.now(), get_calendar_api()):
+        if _can_use_quote_close(day, datetime.now(), get_calendar_reader()):
             return jobs.backfill_daily_close(day, codes=selected)
         return jobs.backfill_daily(codes=selected)
 
@@ -77,7 +78,7 @@ class MarketDataService:
 
         种子已覆盖最近交易日时直接跳过，避免部署当天仍对全市场发请求。
         """
-        latest_trading = get_calendar_api().last_trading_day(
+        latest_trading = get_calendar_reader().last_trading_day(
             datetime.now().date().isoformat()
         )
         if not latest_trading or latest_trading <= cutoff:
@@ -141,16 +142,19 @@ class MarketDataService:
 
         return category_repo.sync_static_categories(get_conn())
 
-    def save_category_association(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def save_category_association(
+        self, payload: dict[str, Any], conn: sqlite3.Connection | None = None
+    ) -> dict[str, Any]:
         """新增/修改单只 ETF 的分类、主行业、板块与多行业暴露关联。
 
         校验分类/行业/板块元数据允许项及暴露权重约束；有变化时在一个事务内写
         etf_category/etf_industry_exposure、递增分类版本并记录待修复日志；
-        返回规范化结果与 changed，输入非法抛 ValueError。
+        返回规范化结果与 changed，输入非法抛 ValueError。`conn` 仅透传给同一
+        repository 写入口（Agent 编排注入专用连接），不产生第二条写入路径。
         """
         from app.finance.marketdata.repositories import classification_admin as admin
 
-        return admin.save_category_association(payload)
+        return admin.save_category_association(payload, conn)
 
     def delete_category_association(self, code: str) -> dict[str, Any]:
         """移除 ETF 分类与行业暴露关联并使其回到未分类。
@@ -162,15 +166,18 @@ class MarketDataService:
 
         return admin.delete_category_association(code)
 
-    def save_industry_exposures(self, code: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+    def save_industry_exposures(
+        self, code: str, items: list[dict[str, Any]], conn: sqlite3.Connection | None = None
+    ) -> dict[str, Any]:
         """整体替换行业主题 ETF 的多行业暴露权重（合计 100%，主行业最大）。
 
         非行业主题、权重越界/重复/合计不为 100% 或主行业非最大时抛 ValueError；
         有变化时在事务内替换暴露、递增分类版本并记录待修复日志，返回规范化结果与 changed。
+        `conn` 仅透传给同一写入口。
         """
         from app.finance.marketdata.repositories import classification_admin as admin
 
-        return admin.save_industry_exposures(code, items)
+        return admin.save_industry_exposures(code, items, conn)
 
     def create_category_option(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         """新增分类/行业/板块下拉元数据选项（只写元数据表，不触碰派生版本）。
@@ -204,15 +211,18 @@ class MarketDataService:
 
         return metadata_repo.delete_option(kind, value)
 
-    def set_board_industries(self, board: str, industries: list[str]) -> dict[str, Any]:
+    def set_board_industries(
+        self, board: str, industries: list[str], conn: sqlite3.Connection | None = None
+    ) -> dict[str, Any]:
         """整体替换板块关联行业；变化时触发分类版本递增与派生修复日志。
 
         industries 去重并校验合法；无变化返回 changed=False 不写库；
         有变化时在同一事务内替换、递增分类版本并写 etf_data_change，需要重建后生效。
+        `conn` 仅透传给同一写入口。
         """
         from app.finance.marketdata.repositories import metadata as metadata_repo
 
-        return metadata_repo.set_board_industries(board, industries)
+        return metadata_repo.set_board_industries(board, industries, conn)
 
     def data_self_check(self, limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
         """只读运行 ETF 原始数据与派生口径自检，返回结构化报告。"""
@@ -252,3 +262,16 @@ class MarketDataService:
         report = quality.run_self_check(get_conn())
         plan = quality.suggest_repair_plan(report)
         return {**plan, "report": report.to_dict()}
+
+    def data_quality_report(self, limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
+        """自检报告 + 修复计划的运维形状（只读）：委托 `quality.run_self_check`。
+
+        返回 `{**report.to_dict(), "repair_plan": suggest_repair_plan(report)}`，
+        与 Ops 页 `/api/ops/quality` 既有 wire 字段完全一致。
+        """
+        from app.finance.marketdata import quality
+
+        report = quality.run_self_check(
+            limit=limit, include_theme_growth=include_theme_growth
+        )
+        return {**report.to_dict(), "repair_plan": quality.suggest_repair_plan(report)}

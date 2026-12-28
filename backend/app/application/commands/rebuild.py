@@ -10,10 +10,11 @@ from typing import Any, Callable, Optional
 from app.application.runtime.watermarks import refresh_watermarks
 from app.application.seed import SeedStore
 from app.core.db import get_conn
-from app.finance.allweather.api import AllWeatherAPI
-from app.finance.api import MacroAPI, MarketDataAPI, RankingAPI
-from app.finance.calendar.api import CalendarAPI
-from app.finance.rankings.constants import CORE_ANCHOR
+from app.finance.allweather_api import AllWeatherWriter
+from app.finance.calendar_api import CalendarReader, CalendarWriter
+from app.finance.macro_api import MacroWriter
+from app.finance.marketdata_api import MarketDataWriter
+from app.finance.rankings_api import CORE_ANCHOR, RankingWriter
 
 Report = Optional[Callable[[str], None]]
 _DERIVED_REQUIRED_TABLES = ("fact_macro_daily", "ranking_run", "allweather_state_daily")
@@ -46,17 +47,21 @@ class RebuildRequest:
 
 
 class RebuildAllData:
+    """全量重建用例：日历查询只读 + 日历刷新走 Writer，其余全部走各模块 Writer。"""
+
     def __init__(
         self,
-        calendar: CalendarAPI,
-        market: MarketDataAPI,
-        macro: MacroAPI,
-        rankings: RankingAPI,
-        allweather: AllWeatherAPI,
+        calendar: CalendarReader,
+        calendar_writer: CalendarWriter,
+        market: MarketDataWriter,
+        macro: MacroWriter,
+        rankings: RankingWriter,
+        allweather: AllWeatherWriter,
         seed: SeedStore | None = None,
         repair: Any = None,
     ) -> None:
         self.calendar = calendar
+        self.calendar_writer = calendar_writer
         self.market = market
         self.macro = macro
         self.rankings = rankings
@@ -94,7 +99,7 @@ class RebuildAllData:
             else None
         )
 
-        step("交易日历", lambda: self.calendar.refresh(force=True))
+        step("交易日历", lambda: self.calendar_writer.refresh(force=True))
         end = request.end or self.calendar.last_trading_day(datetime.now().date().isoformat())
         if end is None:
             raise RuntimeError("没有可用交易日")

@@ -16,11 +16,12 @@ from app.application.agent.models import (
 )
 from app.application.agent.service import CategoryAgentService
 from app.application.queries.etf_category_config import category_config
-from app.composition import ensure_schemas
+from app.composition import build_readers, ensure_schemas
 from app.finance.marketdata.repositories import categories as category_repo
 from app.finance.marketdata.repositories import classification_admin as admin
 from app.finance.marketdata.repositories import exposures as exposure_repo
 from app.finance.marketdata.repositories import metadata as metadata_repo
+from app.finance.marketdata_api import get_market_writer
 
 
 def _conn() -> sqlite3.Connection:
@@ -150,12 +151,12 @@ def test_board_links_crud_and_config_prompt() -> None:
     with pytest.raises(ValueError, match="未知行业"):
         metadata_repo.set_board_industries("star", ["unknown"], conn)
 
-    config = category_config(conn)
+    config = category_config(build_readers(), conn)
     assert config["rules"]["attack_rule_version"] == "core8-t1-v13"
     assert config["rules"]["split_exposure_threshold"] == 0.30
     from app.application.agent.prompt import build_prompt_bundle
 
-    bundle = build_prompt_bundle(conn)
+    bundle = build_prompt_bundle(build_readers(), conn)
     assert bundle["provider"] == "deepseek"
     assert "set_exposures" in bundle["system_prompt"]
     assert bundle["task_prompts"]["optimize_exposure"]
@@ -220,7 +221,9 @@ def test_agent_chat_parses_and_applies_controlled_changes() -> None:
         ensure_ascii=False,
     ) + "\n```"
     provider = _FakeProvider(output)
-    service = CategoryAgentService(provider_resolver=lambda _name: provider, conn_factory=lambda: conn)
+    service = CategoryAgentService(
+        build_readers(), get_market_writer(), provider_resolver=lambda _name: provider, conn_factory=lambda: conn
+    )
     result = service.chat(
         AgentChatRequest(
             message="优化科创新材料暴露",
@@ -286,8 +289,8 @@ def test_prompt_cache_layout_and_usage_parser() -> None:
     assert fallback.total_tokens == 105
 
     conn = _conn()
-    first = build_system_prompt(conn)
-    second = build_system_prompt(conn)
+    first = build_system_prompt(build_readers(), conn)
+    second = build_system_prompt(build_readers(), conn)
     assert first == second
     assert "绝不触发宽基联动扣分" in first
     assert "scope_data.truncated=true" in first

@@ -164,7 +164,7 @@ engine/
 
 `step.py` 的主方法 `step_day` 只依次调用子方法：`_mark_day`（盯市）→ `_update_signals`（仓位缩放信号）→ `_classify_market`（判牛熊）→ `_decide_today`（节点与状态机决策）→ `_plan_target`（构建目标）→ `_execute_rebalance` / `_drift_holdings`（调仓或漂移）→ `_build_state_after` / `_build_day_result`（状态与结果）；打开主方法即可看到全天流程，点进对应子方法即可看该阶段细节。
 
-旧模块路径 `overlay.py`、`theme_overlay.py`、`ledger.py`、`attack.py`、`defense.py` 保留为兼容导出层，规则实现均在上述新模块中。
+旧模块路径 `overlay.py`、`theme_overlay.py`、`ledger.py`、`attack.py`、`defense.py` 兼容导出层已删除（2026-12-29），规则实现唯一落点为上述新模块（`factors/`、`sizing.py`、`execution/`、`targets/`），引用一律直连真实模块。
 
 ---
 

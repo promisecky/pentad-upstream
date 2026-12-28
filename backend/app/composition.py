@@ -1,7 +1,8 @@
-"""组合根：构造模块服务并注册模块 schema。
+"""组合根：构造模块服务、装配应用用例并注册模块 schema。
 
-这是唯一允许同时 import 多个业务模块的顶层文件；模块之间不得互相 import 实现，
-只能依赖对方 api.py 的 Protocol。
+这是全仓唯一允许调用 finance 工厂（`get_*_reader()/get_*_writer()`）的文件；
+模块之间不得互相 import 实现，只能依赖对方 api.py 的 Protocol。routes 与 scheduler
+只消费这里装配好的 `Application`（命令 + 注入式读模型 + `Readers` 只读集合）。
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from app.application.agent import get_category_agent_service
+from app.application.agent import CategoryAgentService
 from app.application.commands.calendar import RefreshCalendar
 from app.application.commands.classification import ManageEtfClassification
 from app.application.commands.etf_auto_classify import AutoClassifyNewEtfs
@@ -20,65 +21,65 @@ from app.application.commands.repair import RepairDerivedData
 from app.application.commands.settlement import SettleTradingDay
 from app.application.commands.shares import BackfillShares
 from app.application.commands.snapshot import CaptureIntradaySnapshot
+from app.application.queries.readers import Readers
+from app.application.queries.records import RecordsQueries
+from app.application.queries.today_overview import TodayOverviewQueries
 from app.application.runtime.status import StatusService
 from app.application.runtime.tasks import TaskRunner
 from app.application.seed import SeedStore
 from app.core import pipeline_schema
 from app.core import schema as core_schema
 from app.core.db import get_conn
-from app.finance import schema as finance_schema
 from app.finance.allweather import schema as allweather_schema
-from app.finance.allweather.api import AllWeatherAPI
-from app.finance.allweather.api import get_api as get_allweather_api
-from app.finance.api import (
-    MacroAPI,
-    MarketDataAPI,
-    RankingAPI,
-    get_macro_api,
-    get_market_api,
-    get_ranking_api,
-)
+from app.finance.allweather_api import get_allweather_reader, get_allweather_writer
 from app.finance.calendar import schema as calendar_schema
-from app.finance.calendar.api import CalendarAPI
-from app.finance.calendar.api import get_api as get_calendar_api
+from app.finance.calendar_api import get_calendar_reader, get_calendar_writer
+from app.finance.data import schema as finance_schema
+from app.finance.macro_api import get_macro_reader, get_macro_writer
+from app.finance.marketdata_api import (
+    get_etf_catalog_reader,
+    get_etf_flows_reader,
+    get_etf_flows_writer,
+    get_market_reader,
+    get_market_writer,
+)
+from app.finance.rankings_api import get_ranking_reader, get_ranking_writer
 from app.finance.today import schema as today_schema
+from app.finance.today_api import get_today_reader, get_today_writer
 
 
-@dataclass(frozen=True)
-class Services:
-    """进程内模块服务集合；后续 Phase 逐个加入 allweather/today/trades。"""
-
-    calendar: CalendarAPI
-    market: MarketDataAPI
-    macro: MacroAPI
-    rankings: RankingAPI
-    allweather: AllWeatherAPI
-
-
-def build_services() -> Services:
-    return Services(
-        calendar=get_calendar_api(),
-        market=get_market_api(),
-        macro=get_macro_api(),
-        rankings=get_ranking_api(),
-        allweather=get_allweather_api(),
+def build_readers() -> Readers:
+    """装配应用层唯一只读依赖集合；工厂调用只发生在这里（模块边界守则）。"""
+    return Readers(
+        calendar=get_calendar_reader(),
+        market=get_market_reader(),
+        macro=get_macro_reader(),
+        rankings=get_ranking_reader(),
+        allweather=get_allweather_reader(),
+        today=get_today_reader(),
+        catalog=get_etf_catalog_reader(),
+        flows=get_etf_flows_reader(),
     )
 
 
 @dataclass(frozen=True)
 class Application:
-    """应用层用例集合；调度器、Ops API 都从这里取动作。"""
+    """应用层用例与读模型集合；调度器与 API router 都只从这里取。"""
 
+    readers: Readers
     calendar: RefreshCalendar
     etf_list: RefreshEtfList
     etf_auto_classify: AutoClassifyNewEtfs
     etf_classification: ManageEtfClassification
+    etf_agent: CategoryAgentService
     shares: BackfillShares
     flows: RefreshEtfFlows
     rebuild: RebuildAllData
     settlement: SettleTradingDay
     snapshot: CaptureIntradaySnapshot
     repair: RepairDerivedData
+    today: TodayOverviewQueries
+    records: RecordsQueries
     status: StatusService
     tasks: TaskRunner
 
@@ -87,46 +88,63 @@ _APPLICATION: Application | None = None
 
 
 def build_application() -> Application:
+    """装配应用用例与读模型：每个对象只注入其所需的最窄 Protocol。
+
+    所有工厂返回进程内单例，同一模块的 Reader/Writer 是同一实现对象；
+    写入路径保持唯一（SOP §5）：官方表只经结算/重建用例，快照只经盘中用例。
+    """
     global _APPLICATION
-    services = build_services()
+    readers = build_readers()
     tasks = TaskRunner()
+    market_writer = get_market_writer()
     repair = RepairDerivedData(
-        services.calendar,
-        services.market,
-        services.macro,
-        services.rankings,
-        services.allweather,
+        readers.calendar,
+        readers.market,
+        market_writer,
+        get_macro_writer(),
+        get_ranking_writer(),
+        get_allweather_writer(),
     )
+    etf_agent = CategoryAgentService(readers, market_writer)
     application = Application(
-        calendar=RefreshCalendar(services.calendar),
-        etf_list=RefreshEtfList(services.market),
-        etf_auto_classify=AutoClassifyNewEtfs(get_category_agent_service()),
-        etf_classification=ManageEtfClassification(services.market),
-        shares=BackfillShares(services.calendar, services.market, repair=repair),
-        flows=RefreshEtfFlows(),
+        readers=readers,
+        calendar=RefreshCalendar(readers.calendar, get_calendar_writer()),
+        etf_list=RefreshEtfList(market_writer),
+        etf_auto_classify=AutoClassifyNewEtfs(etf_agent, readers.catalog),
+        etf_classification=ManageEtfClassification(market_writer),
+        etf_agent=etf_agent,
+        shares=BackfillShares(readers.calendar, market_writer, repair=repair),
+        flows=RefreshEtfFlows(get_etf_flows_writer()),
         rebuild=RebuildAllData(
-            services.calendar,
-            services.market,
-            services.macro,
-            services.rankings,
-            services.allweather,
+            readers.calendar,
+            get_calendar_writer(),
+            market_writer,
+            get_macro_writer(),
+            get_ranking_writer(),
+            get_allweather_writer(),
             seed=SeedStore(),
             repair=repair,
         ),
         settlement=SettleTradingDay(
-            services.calendar,
-            services.market,
-            services.macro,
-            services.rankings,
-            services.allweather,
+            readers.calendar,
+            readers.market,
+            market_writer,
+            get_macro_writer(),
+            get_ranking_writer(),
+            get_allweather_writer(),
             repair=repair,
         ),
         snapshot=CaptureIntradaySnapshot(
-            services.calendar,
-            services.market,
-            services.allweather,
+            readers.calendar,
+            readers.market,
+            readers.allweather,
+            rankings=get_ranking_reader(),
+            today_reader=readers.today,
+            today_writer=get_today_writer(),
         ),
         repair=repair,
+        today=TodayOverviewQueries(readers),
+        records=RecordsQueries(readers),
         status=StatusService(tasks),
         tasks=tasks,
     )

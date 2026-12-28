@@ -38,7 +38,7 @@ from app.finance.allweather.runtime.preview.models import (
     PreviewRankingPayload,
     PreviewRequest,
 )
-from app.finance.api import get_market_api
+from app.finance.marketdata_api import get_market_reader
 from app.finance.rankings.constants import CORE_ANCHOR, TREASURY_CODE
 from app.finance.rankings.split_consensus import SplitConsensusFlags
 
@@ -350,7 +350,7 @@ def _quotes(
     if not fetch_live:
         return quotes
     try:
-        live = get_market_api().quotes(sorted(codes), timeout=5.0)
+        live = get_market_reader().quotes(sorted(codes), timeout=5.0)
     except Exception:  # noqa: BLE001 - 实时行情失败时退回最近收盘
         live = {}
     for code, item in (live or {}).items():

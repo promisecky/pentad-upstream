@@ -8,8 +8,8 @@ from datetime import date, timedelta
 
 from app.composition import ensure_schemas
 from app.finance.allweather.data.facts import FactsRepository
-from app.finance.allweather.engine.overlay import compute_vol20_series
-from app.finance.allweather.engine.theme_overlay import theme_risk_multipliers_from_growth
+from app.finance.allweather.engine.factors.volatility import compute_vol20_series
+from app.finance.allweather.engine.sizing import theme_risk_multipliers_from_growth
 from app.finance.data import store as macro_store
 from app.finance.macro import build as macro_build
 

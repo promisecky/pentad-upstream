@@ -8,9 +8,9 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from app.composition import get_application
 from app.core.db import get_conn
-from app.finance.allweather.engine.calendar import is_entry_node, is_rebalance_node
-from app.finance.calendar.api import get_api as get_calendar_api
+from app.finance.allweather_api import is_entry_node, is_rebalance_node
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 
@@ -22,7 +22,7 @@ def _today() -> date:
 @router.get("/meta")
 def calendar_meta() -> dict[str, Any]:
     """日历范围与最新交易日。"""
-    coverage = get_calendar_api().coverage()
+    coverage = get_application().readers.calendar.coverage()
     return {
         "today": coverage.today,
         "first": coverage.first,

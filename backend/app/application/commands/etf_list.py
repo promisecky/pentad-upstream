@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from app.application.runtime.tasks import Report
-from app.finance.api import MarketDataAPI
+from app.finance.marketdata_api import MarketDataWriter
 
 
 class RefreshEtfList:
-    def __init__(self, market: MarketDataAPI) -> None:
+    """ETF 清单刷新用例：唯一写入口是 `MarketDataWriter.refresh_universe`。"""
+
+    def __init__(self, market: MarketDataWriter) -> None:
         self.market = market
 
     def run(self, report: Report = None) -> dict[str, Any]:

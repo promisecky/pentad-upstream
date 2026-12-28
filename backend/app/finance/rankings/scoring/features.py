@@ -15,8 +15,8 @@ import statistics
 from typing import Any
 
 from app.finance.marketdata.prices import raw_last_price
+from app.finance.marketdata_api import is_equity_etf, load_etf_meta
 from app.finance.rankings.scoring.descriptors import factors, profile, scale
-from app.finance.universe import is_equity_etf, load_etf_meta
 
 MIN_BARS = 62
 DEFAULT_MIN_AUM_YI = 2.0

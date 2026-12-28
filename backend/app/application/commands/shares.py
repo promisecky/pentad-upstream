@@ -7,8 +7,8 @@ from typing import Any, Callable, Optional
 
 from app.application.runtime.watermarks import set_watermark
 from app.core.db import get_conn
-from app.finance.api import MarketDataAPI
-from app.finance.calendar.api import CalendarAPI
+from app.finance.calendar_api import CalendarReader
+from app.finance.marketdata_api import MarketDataWriter
 
 Report = Optional[Callable[[str], None]]
 
@@ -19,7 +19,11 @@ def _latest_share_date(day: str) -> str | None:
 
 
 class BackfillShares:
-    def __init__(self, calendar: CalendarAPI, market: MarketDataAPI, repair: Any = None) -> None:
+    """份额补全用例：日历查询只读，份额/折算甄别写入只经 MarketDataWriter。"""
+
+    def __init__(
+        self, calendar: CalendarReader, market: MarketDataWriter, repair: Any = None
+    ) -> None:
         self.calendar = calendar
         self.market = market
         self.repair = repair

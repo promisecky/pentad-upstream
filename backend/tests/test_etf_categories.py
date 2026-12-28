@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from app.application.queries.etf_category_config import category_config
-from app.composition import ensure_schemas
+from app.composition import build_readers, ensure_schemas
 from app.finance.marketdata.repositories import categories as repo
 
 
@@ -303,7 +303,7 @@ def test_exposure_read_model_and_category_config() -> None:
     multi = exposure_repo.list_industry_exposures(multi_only=True, conn=conn)
     assert [row["code"] for row in multi["rows"]] == ["588010"]
 
-    config = category_config(conn)
+    config = category_config(build_readers(), conn)
     assert config["static"]["category_rows"] == 1915
     assert config["static"]["industry_theme_codes"] == 2
     assert config["static"]["exposure_codes"] == 2

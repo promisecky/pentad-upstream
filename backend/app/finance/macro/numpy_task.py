@@ -29,7 +29,7 @@ from app.finance.allweather.engine.factors.volatility import compute_vol20_serie
 from app.finance.data import store as analytics_repo
 from app.finance.macro import split_facts
 from app.finance.macro.indicator import build_up_ratio_ma10_map
-from app.finance.universe import is_equity_etf, load_etf_meta
+from app.finance.marketdata_api import is_equity_etf, load_etf_meta
 
 _LOOKBACK_DAYS = 321
 _MA_WINDOW = 60

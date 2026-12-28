@@ -506,3 +506,63 @@ cd backend
   数据字典·每日排名页面据此展示当日因子面板、每行「拆分」状态列与展开明细，不改变评分。
 - 等价性由 `tests/test_numpy_tasks.py`、`tests/test_split_risk.py` 与真实库场景脚本覆盖：宏观与旧 pandas 实现逐字段一致，
   排名分数/名次/状态/防御明细逐行一致（进攻明细仅浮点末位存在 1e-16 级差异）；行业拆分降权的单日与 NumPy 路径逐行一致。
+
+---
+
+## 15. 模块 Protocol 边界：读写拆分总表
+
+finance 对外只有六个顶层门面文件 `app/finance/<pkg>_api.py`（`marketdata_api / macro_api / rankings_api / allweather_api / calendar_api / today_api`；子包内部不再有 api.py），
+内部拆成 **Reader（只读查询，含不落库的实时计算）** 与 **Writer（写库/联网刷新/重建）** 两个 Protocol；
+**不提供读写合并别名**（`MarketDataAPI`/`MacroAPI`/`RankingAPI`/`CalendarAPI`/`AllWeatherAPI`/`TodayAPI` 与
+`get_*_api()/get_api()` 已删除，`app/finance/api.py` 兼容层文件亦删除），上层只能按用途声明 Reader 或 Writer。
+建表 schema 归 `finance/data/schema.py`（与事实读取同属 data 层，不裸露在 finance 顶层）；
+A 股权益股票池共享谓词（`is_equity_etf`/`load_etf_meta`）实体在 `finance/marketdata/universe.py`，经 `marketdata_api` re-export。
+工厂统一为 `get_xxx_reader()` / `get_xxx_writer()`，同一模块的 Reader/Writer 是同一个进程内单例，
+保证写入路径唯一（SOP §5）。`app/composition.py` 按“最窄 Protocol”装配各用例与本表。
+
+| Protocol | 读/写 | 主要调用方 | 落库（或只读/联网不落库） |
+|---|---|---|---|
+| `CalendarReader` | 只读 | 今日页 calendar/status、settlement、rebuild、shares、字典日历路由、引擎区间编排 | 只读 `trade_calendar` |
+| `CalendarWriter` | 写 | `RefreshCalendar`、`RebuildAllData` | 写 `trade_calendar`（00:10 定时 / 重建，唯一入口） |
+| `MarketDataReader` | 只读 | 盘中快照用例（active_codes/quotes）、settlement/repair 的只读判定、today 采样（is_trading_time/quotes，联网但不落库） | 只读 `etfs / etf_daily / etf_data_change` 等；`quotes` 不落库 |
+| `MarketDataWriter` | 写 | `RefreshEtfList / BackfillShares / ManageEtfClassification / SettleTradingDay / RebuildAllData / RepairDerivedData` | 写 L1 原始表、分类/元数据表、复权事件、`etf_data_change` 修复标记与派生版本 |
+| `MacroReader` | 只读 | 宏观页读模型 | 只读 `fact_macro_daily` |
+| `MacroWriter` | 写 | `SettleTradingDay / RebuildAllData / RepairDerivedData` | 写 `fact_macro_daily / breadth / split_daily / split_event`（NumPy 任务唯一入口） |
+| `RankingReader` | 只读 | `today/view/settled`（因子明细）、今日排名 section（`annotate_rows`）、盘中快照（`build_intraday` 计算不落库） | 只读 `ranking_run / daily / detail_daily` |
+| `RankingWriter` | 写 | `SettleTradingDay / RebuildAllData / RepairDerivedData` | 写 `ranking_run / ranking_daily / ranking_detail_daily` |
+| `AllWeatherReader` | 只读 | 今日页 strategy/rebalance/records 读模型（`preview` 复用 `step_day` 但不写官方表） | 只读 `allweather_* / strategy_*` |
+| `AllWeatherWriter` | 写 | `SettleTradingDay.run_day_if_stale / RebuildAllData / RepairDerivedData` | 写 `allweather_*` 四表 + `strategy_*` 四表（含伴生策略） |
+| `TodayReader` | 只读 | 今日页各 section（快照读取、settled 兜底视图、盘中只读快照） | 只读 `today_snapshot / fact_macro_* / ranking_* / etf_daily`；绝不读盘中值混入 settled 视图 |
+| `TodayWriter` | 写 | 仅 `CaptureIntradaySnapshot`（60s 定时任务，经 TaskRunner） | 写 `fact_macro_intraday / today_snapshot`（快照唯一入口，无官方表写入） |
+
+页面级聚合与补充边界（同轮新增，禁止再绕内部路径）：
+
+| Protocol | 读/写 | 主要调用方 | 落库（或只读） |
+|---|---|---|---|
+| `EtfCatalogReader`(marketdata) | 只读 | ETF 详情页/清单覆盖分页/分类清单/暴露列表、Agent 范围快照与元数据、自动分类目标筛选 | 只读 `etfs/etf_daily/etf_shares/etf_share_scale/etf_category*/etf_industry_exposure/etf_data_change`；K 线纯函数（resample/MACD/state）由 `marketdata_api` re-export |
+| `EtfFlowsReader`(marketdata) | 只读 | /flows 页全部只读接口（序列/日明细/区间统计/成本筹码/指数堆/水位） | 只读 `etf_flow_daily` |
+| `EtfFlowsWriter`(marketdata) | 写 | 仅 `RefreshEtfFlows`（手动 TaskRunner） | 写 `etf_flow_daily` 唯一入口 |
+| `MacroReader` 扩展 | 只读 | 宏观页（breadth 快照、区间序列、拆分日度/事件行、象限判定） | 只读 `fact_macro_* / index_daily` |
+| `AllWeatherReader` 扩展 | 只读 | 字典 allweather 页（事实水位日）、records meta（历史修订号） | 只读 `allweather_* / fact_*` |
+| `MarketDataReader` 扩展 | 只读 | Ops 质量页（`data_quality_report`） | 只读自检 |
+| `MarketDataWriter` 扩展 | 写 | Agent 应用变更（`conn` 透传同一 repository 写入口） | 写 `etf_category*/etf_data_change` |
+
+### 调用规范（唯一风格，`tests/test_module_boundaries.py` 机械守卫）
+
+1. `app/api`、`app/application`、`app/scheduler` 只允许 import `app.finance.api` 与
+   `app.finance.<pkg>_api`；纯函数/常量/DTO 一律经门面文件 re-export 后再被上层引用。
+2. finance 工厂 `get_*_reader()/get_*_writer()` 只在 `app/composition.py` 调用：
+   composition 装配 `Readers`（只读依赖集合，`app/application/queries/readers.py`）注入所有读模型
+   （`TodaySections/TodayOverviewQueries/RecordsQueries/CategoryAgentService…`），并注入各 command 的 Writer。
+   routes/scheduler 只调 `get_application()` 装配好的对象，不再现场取任何依赖。
+3. `tests/` 对内部模块的白盒 import 采用冻结基线（只减不增）：被测模块自身的引擎/任务白盒测试保留，
+   新代码不允许再引入新的内部路径。
+4. 分类写路径唯一：网页 `ManageEtfClassification` 与 Agent `apply_changes` 共用
+   `MarketDataWriter` 同一组 repository 写入口；读侧 Agent 范围快照经 `EtfCatalogReader`。
+
+约束：
+
+- 上层（`application/`、`api/routers/`、页面读模型）不再 import `finance/today/view|data|sampling` 内部路径，
+  today 的对外能力全部收敛到 `today_api.py`（含 `PREVIEW_KIND` 等快照 kind 常量与伴生策略 preview kind）。
+- 伴生策略常量 `PURE_ATTACK / PURE_DEFENSE / ATTACK_CASH / PEER_STRATEGIES` 由 `allweather_api.py` re-export。
+- 读接口严格只读（SOP §5）：查询路径只持有 Reader；写只发生在结算/重建/盘中快照三条 TaskRunner 链路。

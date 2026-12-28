@@ -41,24 +41,6 @@ def is_equity_etf(
     return not DEFENSIVE_EXCLUDE.search(name or "")
 
 
-def is_defensive_equity(
-    fund_type: str | None,
-    category: str | None = None,
-    name: str | None = None,
-) -> bool:
-    """兼容旧名：宏观广度/防御篮子统一使用 `is_equity_etf`。"""
-    return is_equity_etf(fund_type, category, name)
-
-
-def is_a_share_equity(
-    fund_type: str | None,
-    category: str | None = None,
-    name: str | None = None,
-) -> bool:
-    """兼容旧名：进攻评分统一使用 `is_equity_etf`。"""
-    return is_equity_etf(fund_type, category, name)
-
-
 def load_etf_meta(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """读取 ETF 基础元数据并附带分类（按 code 排序，供各标的池共用）。
 
@@ -83,8 +65,6 @@ __all__ = [
     "EQUITY_FUND_TYPE",
     "HK_NAME_HINTS",
     "NON_EQUITY_CATEGORIES",
-    "is_a_share_equity",
-    "is_defensive_equity",
     "is_equity_etf",
     "load_etf_meta",
 ]
