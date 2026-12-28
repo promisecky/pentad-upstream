@@ -72,7 +72,7 @@ function buildColumns(
     {
       title: priceLabel,
       dataIndex: 'close',
-      width: sizing ? 68 : 80,
+      width: sizing ? 74 : 80,
       align: 'right',
       render: (value: number | null | undefined, row) => (
         <Typography.Text type={row.stale ? 'secondary' : undefined}>{fmtNum(value, 3)}</Typography.Text>
@@ -108,7 +108,7 @@ function buildColumns(
           <span>整手 / 金额</span>
         </Tooltip>
       ),
-      width: 126,
+      width: 120,
       align: 'right',
       render: (_, row) => {
         const sized = sizingByCode.get(row.code);
@@ -398,8 +398,14 @@ export default function HoldingsCard({
       </Space>
       <SizingSummary
         amount={positionAmount}
-        rows={rows.map((row) => ({ weight: row.weight, price: row.close, stale: row.stale }))}
+        rows={rows.map((row) => ({
+          weight: row.weight,
+          price: row.close,
+          stale: row.stale,
+          dayReturn: unavailable ? null : row.dayReturn,
+        }))}
         cashWeight={cashWeight}
+        showTodayPnl
       />
       <Table<HoldingRow>
         rowKey="code"

@@ -14,7 +14,7 @@ import type { RebalanceEvent } from '@/api/types/allweather';
 import { useTodayOverview, useTodayContext } from '@/features/today/useToday';
 import { usePositionAmount } from '@/features/today/usePositionAmount';
 import { LOT_SHARES, sizePosition, summarizeSizing, type SizingSummary } from '@/features/today/positionSizing';
-import { fmtMoney } from '@/shared/money';
+import { fmtMoney, fmtSignedMoney } from '@/shared/money';
 import { useCalendarMonth } from '@/features/calendar/useCalendar';
 import { useRebalanceEvents, useAllWeatherDay } from '@/features/allweather/useAllWeather';
 
@@ -345,12 +345,15 @@ export default function MobileToday() {
     (portfolio.pnl ?? []).forEach((r) => { pnlMap[r.code] = r; });
     const segLabel = seg?.mode === 'closed' && !live ? '上段' : '本段';
     const heldList = live ? (heldPositions ?? []) : (official.positions ?? []);
-    const positions = [...heldList]
-      .sort((a, b) => b.weight - a.weight || a.code.localeCompare(b.code))
-      .map((p) => {
+    const rawPositions = heldList.map((p) => {
       const r = pnlMap[p.code] || {};
       const stale = Boolean(p.stale || r.stale);
       const dayReturn = r.day_return ?? p.day_return ?? null;
+      return { p, r, stale, dayReturn };
+    });
+    const positions = [...rawPositions]
+      .sort((a, b) => b.p.weight - a.p.weight || a.p.code.localeCompare(b.p.code))
+      .map(({ p, r, stale, dayReturn }) => {
       const segRet = seg?.start_date
         ? currentSegmentReturn(seg, p.code, p.close, Boolean(live))
         : null;
@@ -372,9 +375,15 @@ export default function MobileToday() {
     });
     const holdingsSummary: SizingSummary | null = positionAmount
       ? summarizeSizing(
-          heldList.map((p) => ({ weight: p.weight, price: p.close, stale: p.stale })),
+          rawPositions.map(({ p, stale, dayReturn }) => ({
+            weight: p.weight,
+            price: p.close,
+            stale,
+            dayReturn,
+          })),
           positionAmount,
           cashWeight,
+          true,
         )
       : null;
 
@@ -631,6 +640,25 @@ export default function MobileToday() {
                 {' · '}持仓实际{' '}
                 <b style={{ color: 'var(--m-blue)' }}>{fmtMoney(v.holdingsSummary.investedAmount)}</b>
               </div>
+              {v.holdingsSummary.todayPnl != null ? (
+                <div>
+                  今日盈亏{' '}
+                  <b
+                    className={
+                      v.holdingsSummary.todayPnl > 0
+                        ? 'm-up'
+                        : v.holdingsSummary.todayPnl < 0
+                          ? 'm-down'
+                          : undefined
+                    }
+                  >
+                    {fmtSignedMoney(v.holdingsSummary.todayPnl)}
+                  </b>
+                  {v.holdingsSummary.todayPnlWeight != null
+                    ? `（${spct(v.holdingsSummary.todayPnlWeight)}）`
+                    : ''}
+                </div>
+              ) : null}
               <div>
                 余留现金 <b style={{ color: 'var(--m-text)' }}>{fmtMoney(v.holdingsSummary.remainingCash)}</b>
                 {v.holdingsSummary.remainingCashWeight != null
@@ -644,7 +672,14 @@ export default function MobileToday() {
                   {v.holdingsSummary.missingPriceCount} 只标的缺少价格，整手与余留现金无法完整汇总。
                 </div>
               ) : null}
-              {v.holdingsSummary.stalePriceCount > 0 && v.holdingsSummary.missingPriceCount === 0 ? (
+              {v.holdingsSummary.missingReturnCount > 0 ? (
+                <div style={{ color: 'var(--m-amber)' }}>
+                  {v.holdingsSummary.missingReturnCount} 只标的缺少当日涨跌或行情陈旧，今日金额盈亏无法完整汇总。
+                </div>
+              ) : null}
+              {v.holdingsSummary.stalePriceCount > 0 &&
+              v.holdingsSummary.missingPriceCount === 0 &&
+              v.holdingsSummary.missingReturnCount === 0 ? (
                 <div>含 {v.holdingsSummary.stalePriceCount} 只陈旧价，按最新可得价测算。</div>
               ) : null}
             </div>

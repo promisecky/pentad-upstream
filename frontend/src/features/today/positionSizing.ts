@@ -7,6 +7,8 @@ export interface SizingInput {
   weight?: number | null;
   price?: number | null;
   stale?: boolean | null;
+  /** 当日涨跌（小数，如 0.01 表示 +1%）；仅当前持仓传入，历史换仓不传。 */
+  dayReturn?: number | null;
 }
 
 export interface PositionSizing {
@@ -36,6 +38,11 @@ export interface SizingSummary {
   roundingCash: number | null;
   missingPriceCount: number;
   stalePriceCount: number;
+  /** 当日金额盈亏；仅在传入 dayReturn 且全部有价标的可计算时非空。 */
+  todayPnl: number | null;
+  /** 当日金额盈亏 / 仓位总金额（余留现金按 0 收益）。 */
+  todayPnlWeight: number | null;
+  missingReturnCount: number;
 }
 
 function zeroSizing(): PositionSizing {
@@ -89,11 +96,16 @@ export function summarizeSizing(
   rows: SizingInput[],
   totalAmount: number,
   cashWeight?: number | null,
+  includeTodayPnl?: boolean,
 ): SizingSummary {
   let invested = 0;
   let missingPriceCount = 0;
   let stalePriceCount = 0;
   let complete = true;
+  const returnsProvided = includeTodayPnl ?? rows.some((row) => 'dayReturn' in row);
+  let pnl = 0;
+  let missingReturnCount = 0;
+  let returnsComplete = true;
 
   for (const row of rows) {
     const weight = row.weight ?? 0;
@@ -102,10 +114,28 @@ export function summarizeSizing(
     if (weight > 0 && sized.actualAmount == null) {
       missingPriceCount += 1;
       complete = false;
+      returnsComplete = false;
       continue;
     }
     if (weight > 0 && row.stale) stalePriceCount += 1;
-    if (sized.actualAmount != null) invested += sized.actualAmount;
+    if (sized.actualAmount != null) {
+      invested += sized.actualAmount;
+      if (returnsProvided && weight > 0) {
+        const dayReturn = row.dayReturn;
+        if (
+          row.stale ||
+          dayReturn == null ||
+          !Number.isFinite(dayReturn) ||
+          1 + dayReturn <= 0
+        ) {
+          missingReturnCount += 1;
+          returnsComplete = false;
+        } else {
+          // day_return = 现价 / 昨收 - 1，实际金额按现价计，故当日盈亏 = 实际金额 × r / (1 + r)。
+          pnl += (sized.actualAmount * dayReturn) / (1 + dayReturn);
+        }
+      }
+    }
   }
 
   const investedAmount = complete ? invested : null;
@@ -120,6 +150,9 @@ export function summarizeSizing(
     remainingCash != null && targetCashAmount != null
       ? Math.max(0, remainingCash - targetCashAmount)
       : null;
+  const todayPnl = returnsProvided && complete && returnsComplete ? pnl : null;
+  const todayPnlWeight =
+    todayPnl != null && totalAmount > 0 ? todayPnl / totalAmount : null;
 
   return {
     totalAmount,
@@ -130,5 +163,8 @@ export function summarizeSizing(
     roundingCash,
     missingPriceCount,
     stalePriceCount,
+    todayPnl,
+    todayPnlWeight,
+    missingReturnCount,
   };
 }
