@@ -90,13 +90,17 @@ class DataRevisions:
         }
 
 
+from app.core.schema import T_APP_META  # noqa: E402
+from app.finance.data.quality_schema import T_ETF_DATA_CHANGE  # noqa: E402
+
+
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str | None:
     try:
-        row = conn.execute("SELECT value FROM app_meta WHERE key=?", (key,)).fetchone()
+        row = conn.execute(f"SELECT value FROM {T_APP_META} WHERE key=?", (key,)).fetchone()
     except sqlite3.Error:
         return None
     return str(row[0]) if row and row[0] is not None else None
@@ -105,7 +109,7 @@ def _meta_get(conn: sqlite3.Connection, key: str) -> str | None:
 def _meta_set(conn: sqlite3.Connection, key: str, value: str) -> None:
     try:
         conn.execute(
-            "INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?) "
+            f"INSERT INTO {T_APP_META} (key, value, updated_at) VALUES (?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (key, value, _now()),
         )
@@ -113,6 +117,8 @@ def _meta_set(conn: sqlite3.Connection, key: str, value: str) -> None:
         # 最小测试库可能没有 app_meta；不阻断主数据写入。
         pass
 
+
+# ============================ 增（审计写入） ============================
 
 def record_change(
     conn: sqlite3.Connection,
@@ -131,7 +137,7 @@ def record_change(
     normalized_from = max(str(repair_from)[:10], REPAIR_MIN_DATE)
     try:
         cur = conn.execute(
-            "INSERT INTO etf_data_change "
+            f"INSERT INTO {T_ETF_DATA_CHANGE} "
             "(source, code, change_date, repair_from, detail, detected_at, status) "
             "VALUES (?, ?, ?, ?, ?, ?, 'pending')",
             (
@@ -184,12 +190,14 @@ def _row_to_change(row: sqlite3.Row | tuple[Any, ...]) -> DataChange:
     )
 
 
+# ============================ 查（只读） ============================
+
 def pending_changes(conn: sqlite3.Connection) -> list[DataChange]:
     """按最早修复起点排序返回所有待修复历史变化。"""
     try:
         rows = conn.execute(
-            "SELECT id, source, code, change_date, repair_from, detail, detected_at, "
-            "status, repaired_at, repaired_until FROM etf_data_change "
+            f"SELECT id, source, code, change_date, repair_from, detail, detected_at, "
+            f"status, repaired_at, repaired_until FROM {T_ETF_DATA_CHANGE} "
             "WHERE status='pending' ORDER BY repair_from, id"
         ).fetchall()
     except sqlite3.Error:
@@ -202,6 +210,8 @@ def earliest_pending_repair_from(conn: sqlite3.Connection) -> str | None:
     return min((item.repair_from for item in changes), default=None)
 
 
+# ============================ 改（修复消费标记） ============================
+
 def mark_repaired(conn: sqlite3.Connection, ids: list[int], repaired_until: str) -> int:
     """把已重算完成的待处理变化标记为 repaired。"""
     if not ids:
@@ -209,7 +219,7 @@ def mark_repaired(conn: sqlite3.Connection, ids: list[int], repaired_until: str)
     placeholders = ",".join("?" for _ in ids)
     with conn:
         cur = conn.execute(
-            f"UPDATE etf_data_change SET status='repaired', repaired_at=?, repaired_until=? "
+            f"UPDATE {T_ETF_DATA_CHANGE} SET status='repaired', repaired_at=?, repaired_until=? "
             f"WHERE status='pending' AND id IN ({placeholders})",
             [_now(), str(repaired_until)[:10], *[int(item) for item in ids]],
         )

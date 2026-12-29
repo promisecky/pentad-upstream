@@ -569,7 +569,10 @@ A 股权益股票池共享谓词（`is_equity_etf`/`load_etf_meta`）实体在 `
 - 上层（`application/`、`api/routers/`、页面读模型）不再 import `finance/today/view|data|sampling` 内部路径，
   today 的对外能力全部收敛到 `today_api.py`（含 `PREVIEW_KIND` 等快照 kind 常量与伴生策略 preview kind）。
 - 伴生策略常量 `PURE_ATTACK / PURE_DEFENSE / ATTACK_CASH / PEER_STRATEGIES` 由 `allweather_api.py` re-export。
-- 每域 `schema.py` 维护表名字典（`T_*` 常量）与本域 DDL：`marketdata/classification/quality/macro/rankings/calendar/today/allweather` 各自成表；
-  业务 SQL 应引用 `T_*` 常量。存量裸表名由 `test_sql_raw_table_names_ratchet` 棘轮锁定
-  （基线 433 处、按域分批迁移、只减不增），迁移完成后 app/ 内除 schema 外不允许出现裸表名。
+- **schema 集中于 `app/finance/data/<domain>_schema.py`（八个文件，域内不放 schema.py）**，统一模板：
+  docstring → 表名字典 `T_*` → SCHEMA（f-string，仅引用本域 `T_*`）→ 旧库列迁移 → `ensure_schema()` → `__all__`；
+  `app/finance/data/__init__.py` 写明模板规范。store/仓储拼 SQL 必须 import 这些 `T_*` 常量，
+  函数按 增/删/改/查 分区注释组织（macro store、allweather store、calendar repository、
+  today store/repo、quality changes 已迁移）；
+  存量裸表名由 `test_sql_raw_table_names_ratchet` 棘轮锁定（基线只减不增，按域分批迁移）。
 - 读接口严格只读（SOP §5）：查询路径只持有 Reader；写只发生在结算/重建/盘中快照三条 TaskRunner 链路。

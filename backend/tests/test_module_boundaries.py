@@ -198,7 +198,6 @@ RAW_SQL_TABLE_COUNTS = {
     "finance/allweather/runtime/official.py": 2,
     "finance/allweather/runtime/preview/facts.py": 2,
     "finance/allweather/runtime/preview/payload.py": 2,
-    "finance/calendar/internal/repository.py": 5,
     "finance/classification/repositories/categories.py": 27,
     "finance/classification/repositories/classification_admin.py": 11,
     "finance/classification/repositories/exposures.py": 6,
@@ -206,7 +205,6 @@ RAW_SQL_TABLE_COUNTS = {
     "finance/classification/service.py": 7,
     "finance/classification/universe.py": 3,
     "finance/macro/build.py": 8,
-    "finance/macro/data/store.py": 15,
     "finance/macro/history.py": 3,
     "finance/macro/indicator.py": 2,
     "finance/macro/numpy_task.py": 7,
@@ -221,7 +219,6 @@ RAW_SQL_TABLE_COUNTS = {
     "finance/marketdata/repositories/indices.py": 6,
     "finance/marketdata/repositories/shares.py": 13,
     "finance/marketdata/service.py": 2,
-    "finance/quality/changes.py": 5,
     "finance/quality/inspection.py": 20,
     "finance/quality/service.py": 1,
     "finance/rankings/build.py": 9,
@@ -232,10 +229,8 @@ RAW_SQL_TABLE_COUNTS = {
     "finance/rankings/scoring/features.py": 5,
     "finance/rankings/split_consensus_data.py": 6,
     "finance/rankings/split_risk_data.py": 10,
-    "finance/today/data/repo.py": 3,
-    "finance/today/data/store.py": 1,
     "finance/today/sampling/intraday.py": 6,
-    "finance/today/view/settled.py": 14,}  # 合计 438
+    "finance/today/view/settled.py": 14,}  # 合计 409
 
 
 _RAW_SQL_TABLE_PAT = re.compile(
@@ -297,7 +292,7 @@ def test_sql_raw_table_names_ratchet() -> None:
     """SQL 裸表名棘轮：存量文件不得超过登记计数，新文件不得出现裸表名。
 
     表名唯一出处是各域 `schema.py` 的 `T_*` 常量；拼接 SQL 应引用常量。
-    存量（433 处）按域分批迁移，每迁移一处就把基线调小，禁止任何方向的增长。
+    存量基线计数见 RAW_SQL_TABLE_COUNTS（只减不增），每迁移一处就把基线调小，禁止任何方向的增长。
     """
     counts: dict[str, int] = {}
     for path in sorted((BACKEND / "app").rglob("*.py")):

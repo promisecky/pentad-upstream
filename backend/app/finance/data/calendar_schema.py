@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS trade_calendar (
+# ---- 表名字典 ----
+T_TRADE_CALENDAR = "trade_calendar"
+
+# ---- 建表 DDL ----
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS {T_TRADE_CALENDAR} (
     date TEXT PRIMARY KEY
 );
 """

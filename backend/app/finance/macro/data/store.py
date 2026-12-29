@@ -1,12 +1,25 @@
-"""L2 宏观事实表：日度状态、广度明细、盘中采样。"""
+"""L2 宏观事实表：日度状态、广度明细、拆分事实、盘中采样。
+
+数据访问层：表名一律引用 `app.finance.data.macro_schema` 的 T_* 字典；
+函数按 增（写/替换）/ 查（读取）分区；删除均发生在替换事务内，无独立删接口。
+"""
+
 from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
 from typing import Any
 
-from app.finance.data.macro_schema import ensure_schema  # noqa: F401 — 建表入口随事实读取一起在 store 暴露
+from app.finance.data.macro_schema import (  # noqa: F401 — 建表入口/表名字典随 store 暴露
+    T_FACT_MACRO_BREADTH,
+    T_FACT_MACRO_DAILY,
+    T_FACT_MACRO_INTRADAY,
+    T_FACT_MACRO_SPLIT_DAILY,
+    T_FACT_MACRO_SPLIT_EVENT,
+    ensure_schema,
+)
 
+# ============================ 增（写 / 替换） ============================
 
 def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
     if not rows:
@@ -14,7 +27,7 @@ def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with conn:
         conn.executemany(
-            """INSERT OR REPLACE INTO fact_macro_daily
+            f"""INSERT OR REPLACE INTO {T_FACT_MACRO_DAILY}
             (signal_date, hs300_close, hs300_ma250, hs300_below_ma250, breadth60,
              breadth_threshold, risk_condition, ret1_valid, ret1_up, ret1_down, ret1_flat,
              ret1_up_ratio, ret1_down_ratio, ret1_flat_ratio, median_ret1,
@@ -48,16 +61,11 @@ def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
     return len(rows)
 
 
-def get_macro(conn: sqlite3.Connection, signal_date: str) -> dict[str, Any] | None:
-    row = conn.execute("SELECT * FROM fact_macro_daily WHERE signal_date = ?", (signal_date,)).fetchone()
-    return dict(row) if row else None
-
-
 def replace_macro_breadth(conn: sqlite3.Connection, signal_date: str, rows: list[dict[str, Any]]) -> int:
     with conn:
-        conn.execute("DELETE FROM fact_macro_breadth WHERE signal_date = ?", (signal_date,))
+        conn.execute(f"DELETE FROM {T_FACT_MACRO_BREADTH} WHERE signal_date = ?", (signal_date,))
         conn.executemany(
-            """INSERT OR REPLACE INTO fact_macro_breadth
+            f"""INSERT OR REPLACE INTO {T_FACT_MACRO_BREADTH}
             (signal_date, code, name, theme, group_name, close, ma60, ma59, deviation,
              above, ret1, ret5, ret20, amount_yi, aum_yi)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -96,16 +104,16 @@ def replace_macro_split_facts(
     start_day, end_day = str(start)[:10], str(end)[:10]
     with conn:
         conn.execute(
-            "DELETE FROM fact_macro_split_daily WHERE trade_date BETWEEN ? AND ?",
+            f"DELETE FROM {T_FACT_MACRO_SPLIT_DAILY} WHERE trade_date BETWEEN ? AND ?",
             (start_day, end_day),
         )
         conn.execute(
-            "DELETE FROM fact_macro_split_event WHERE trade_date BETWEEN ? AND ?",
+            f"DELETE FROM {T_FACT_MACRO_SPLIT_EVENT} WHERE trade_date BETWEEN ? AND ?",
             (start_day, end_day),
         )
         if daily_rows:
             conn.executemany(
-                """INSERT INTO fact_macro_split_daily
+                f"""INSERT INTO {T_FACT_MACRO_SPLIT_DAILY}
                 (trade_date, split_event_count, split_etf_count, split_ratio_sum, split_ratio_max,
                  split_event_count_20d, split_etf_count_20d, split_ratio_sum_20d,
                  split_ratio_max_20d, generated_at)
@@ -128,7 +136,7 @@ def replace_macro_split_facts(
             )
         if event_rows:
             conn.executemany(
-                """INSERT INTO fact_macro_split_event
+                f"""INSERT INTO {T_FACT_MACRO_SPLIT_EVENT}
                 (trade_date, code, name, ratio, detected_at) VALUES (?, ?, ?, ?, ?)""",
                 [
                     (
@@ -144,13 +152,47 @@ def replace_macro_split_facts(
     return {"rows": len(daily_rows), "events": len(event_rows)}
 
 
-def get_macro_split_fact(
-    conn: sqlite3.Connection, trade_date: str
-) -> dict[str, Any] | None:
+def insert_macro_intraday(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
+    with conn:
+        conn.execute(
+            f"""INSERT OR REPLACE INTO {T_FACT_MACRO_INTRADAY}
+            (trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct,
+             hs300_price, hs300_pct, up_ratio_ma10, hs300_vol20, theme_share_growth20)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                row["trade_date"],
+                row["ts"],
+                int(row["above"]),
+                int(row["below"]),
+                int(row["valid"]),
+                row.get("breadth60"),
+                row.get("up"),
+                row.get("down"),
+                row.get("flat"),
+                row.get("median_pct"),
+                row.get("hs300_price"),
+                row.get("hs300_pct"),
+                row.get("up_ratio_ma10"),
+                row.get("hs300_vol20"),
+                row.get("theme_share_growth20"),
+            ),
+        )
+
+
+# ============================ 查（只读） ============================
+
+def get_macro(conn: sqlite3.Connection, signal_date: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        f"SELECT * FROM {T_FACT_MACRO_DAILY} WHERE signal_date = ?", (signal_date,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_macro_split_fact(conn: sqlite3.Connection, trade_date: str) -> dict[str, Any] | None:
     """按交易日读取单日拆分事实；缺表/无行返回 None。"""
     try:
         row = conn.execute(
-            "SELECT * FROM fact_macro_split_daily WHERE trade_date = ?",
+            f"SELECT * FROM {T_FACT_MACRO_SPLIT_DAILY} WHERE trade_date = ?",
             (str(trade_date)[:10],),
         ).fetchone()
     except sqlite3.Error:
@@ -164,7 +206,7 @@ def latest_macro_split_fact_before(
     """读取严格早于 signal_date 的最近一条拆分事实（T-1 可用口径）。"""
     try:
         row = conn.execute(
-            "SELECT * FROM fact_macro_split_daily WHERE trade_date < ? "
+            f"SELECT * FROM {T_FACT_MACRO_SPLIT_DAILY} WHERE trade_date < ? "
             "ORDER BY trade_date DESC LIMIT 1",
             (str(signal_date)[:10],),
         ).fetchone()
@@ -190,7 +232,7 @@ def list_macro_split_facts(
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     try:
         rows = conn.execute(
-            f"SELECT * FROM fact_macro_split_daily {where} ORDER BY trade_date", params
+            f"SELECT * FROM {T_FACT_MACRO_SPLIT_DAILY} {where} ORDER BY trade_date", params
         ).fetchall()
     except sqlite3.Error:
         return []
@@ -215,7 +257,7 @@ def list_macro_split_events(
     try:
         rows = conn.execute(
             f"SELECT trade_date, code, name, ratio, detected_at "
-            f"FROM fact_macro_split_event {where} ORDER BY trade_date, code",
+            f"FROM {T_FACT_MACRO_SPLIT_EVENT} {where} ORDER BY trade_date, code",
             params,
         ).fetchall()
     except sqlite3.Error:
@@ -225,41 +267,14 @@ def list_macro_split_events(
 
 def list_macro_breadth(conn: sqlite3.Connection, signal_date: str) -> list[dict[str, Any]]:
     rows = conn.execute(
-        "SELECT * FROM fact_macro_breadth WHERE signal_date = ? ORDER BY deviation DESC, code",
+        f"SELECT * FROM {T_FACT_MACRO_BREADTH} WHERE signal_date = ? ORDER BY deviation DESC, code",
         (signal_date,),
     )
     return [dict(r) for r in rows]
 
 
-def insert_macro_intraday(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
-    with conn:
-        conn.execute(
-            """INSERT OR REPLACE INTO fact_macro_intraday
-            (trade_date, ts, above, below, valid, breadth60, up, down, flat, median_pct,
-             hs300_price, hs300_pct, up_ratio_ma10, hs300_vol20, theme_share_growth20)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                row["trade_date"],
-                row["ts"],
-                int(row["above"]),
-                int(row["below"]),
-                int(row["valid"]),
-                row.get("breadth60"),
-                row.get("up"),
-                row.get("down"),
-                row.get("flat"),
-                row.get("median_pct"),
-                row.get("hs300_price"),
-                row.get("hs300_pct"),
-                row.get("up_ratio_ma10"),
-                row.get("hs300_vol20"),
-                row.get("theme_share_growth20"),
-            ),
-        )
-
-
 def list_macro_intraday(conn: sqlite3.Connection, trade_date: str) -> list[dict[str, Any]]:
     rows = conn.execute(
-        "SELECT * FROM fact_macro_intraday WHERE trade_date = ? ORDER BY ts", (trade_date,)
+        f"SELECT * FROM {T_FACT_MACRO_INTRADAY} WHERE trade_date = ? ORDER BY ts", (trade_date,)
     )
     return [dict(r) for r in rows]
