@@ -310,3 +310,37 @@ def test_sql_raw_table_names_ratchet() -> None:
     assert not grown, "出现新增/回涨的 SQL 裸表名（必须引用 schema 的 T_* 常量）：\n" + "\n".join(
         f"  {f}: {v}" for f, v in sorted(grown.items())
     )
+
+
+def test_table_dictionary_matches_created_tables() -> None:
+    """表名字典 = 唯一事实源：空库 ensure_schemas 建出的表集合必须与
+    `data/*_schema.py` + core 两个 schema 的 `T_*` 字典完全一致。
+
+    字典外的表、字典里没建的表，任何一侧都算漂移，直接失败。
+    """
+    import sqlite3
+
+    from app.composition import ensure_schemas
+
+    # 声明侧：抓取所有 schema 模块的 T_* 常量值
+    declared: set[str] = set()
+    schema_files = sorted((BACKEND / "app" / "finance" / "data").glob("*_schema.py"))
+    schema_files += [BACKEND / "app" / "core" / "schema.py", BACKEND / "app" / "core" / "pipeline_schema.py"]
+    for f in schema_files:
+        src = f.read_text(encoding="utf-8")
+        for m in re.finditer(r'^T_[A-Z0-9_]+ = "([a-z0-9_]+)"', src, re.M):
+            declared.add(m.group(1))
+    # allweather 域字典定义在 allweather_schema（data/ 下已覆盖）；store 的 T_* 同源不重复登记
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    ensure_schemas(conn)
+    actual = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    } - {"sqlite_sequence"}
+
+    missing_in_dict = sorted(actual - declared)
+    missing_in_db = sorted(declared - actual)
+    assert not missing_in_dict, f"库里建出了字典外的表: {missing_in_dict}"
+    assert not missing_in_db, f"字典声明但未建的表: {missing_in_db}"
