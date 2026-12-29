@@ -1,4 +1,4 @@
-"""交易日历 schema：trade_calendar。"""
+"""calendar 域 schema：trade_calendar（统一模板：表名字典 + DDL + ensure）。"""
 
 from __future__ import annotations
 

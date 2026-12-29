@@ -1,4 +1,8 @@
-"""全天候引擎的日度事实表：建表、单日写入、断点读取与区间清理。"""
+"""全天候引擎的日度事实表：增删改查与断点连续性。
+
+建表与表名字典见 `app/finance/data/allweather_schema.py`；本模块 SQL 一律引用 T_* 常量。
+函数分区：增（save_*）、删（delete_*）、改（revision/审计标记）、查（load/latest/summary）。
+"""
 
 from __future__ import annotations
 
@@ -7,288 +11,25 @@ import time
 from datetime import datetime
 from typing import Any
 
+from app.core.schema import T_APP_META
 from app.finance.allweather.engine.models import DayResult, EngineState, Holding
-
-# 历史全天候结果被重写时递增，供记录页等只读缓存判断是否需要整体失效。
-HISTORY_REVISION_KEY = "allweather_history_revision"
-
-# 与全天候并行的伴生策略：纯进攻 / 纯防守 / 牛攻熊空；共用 strategy_* 四张表，以 strategy 列区分。
-PURE_ATTACK = "pure_attack"
-PURE_DEFENSE = "pure_defense"
-ATTACK_CASH = "attack_cash"
-PEER_STRATEGIES: tuple[str, ...] = (PURE_ATTACK, PURE_DEFENSE, ATTACK_CASH)
-
-_STATE_HISTORY_COLUMNS: tuple[str, ...] = (
-    "date",
-    "state_before",
-    "state",
-    "regime",
-    "is_due",
-    "is_rebalance",
-    "reason",
-    "last_rebalance_date",
-    "days_since_rebalance",
-    "nav_start",
-    "nav",
-    "day_return",
-    "contribution_sum",
-    "cash_weight_start",
-    "cash_weight",
-    "overlay_exposure_start",
-    "overlay_exposure",
-    "overlay_vol20",
-    "theme_risk_multiplier",
-    "split_consensus_active",
-    "split_consensus_industries",
-    "split_consensus_market_factor",
-    "split_consensus_industry_factor",
-    "positions_count",
-    "turnover",
-    "segment_start_date",
-    "segment_start_nav",
-    "segment_return",
-    "closed_segment_return",
-    "macro_date",
-    "breadth60",
-    "breadth_threshold",
-    "up_ratio_ma10",
-    "hs300_close",
-    "hs300_ma250",
-    "hs300_below_ma250",
-    "risk_condition",
-    "data_status",
-    "data_note",
-    "rule_version",
-    "qfq_revision",
+from app.finance.data.allweather_schema import (  # noqa: F401 — 建表入口/常量对外继续从 store 引用
+    ATTACK_CASH,
+    HISTORY_REVISION_KEY,
+    PEER_STRATEGIES,
+    PURE_ATTACK,
+    PURE_DEFENSE,
+    STATE_HISTORY_COLUMNS,
+    T_ALLWEATHER_PNL_DAILY,
+    T_ALLWEATHER_POSITION_DAILY,
+    T_ALLWEATHER_STATE_DAILY,
+    T_ALLWEATHER_TRADE_LEDGER,
+    T_STRATEGY_PNL_DAILY,
+    T_STRATEGY_POSITION_DAILY,
+    T_STRATEGY_STATE_DAILY,
+    T_STRATEGY_TRADE_LEDGER,
+    ensure_schema,
 )
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS allweather_state_daily (
-    date TEXT PRIMARY KEY,
-    state_before TEXT NOT NULL,
-    state TEXT NOT NULL,
-    regime TEXT,
-    is_due INTEGER NOT NULL DEFAULT 0,
-    is_rebalance INTEGER NOT NULL DEFAULT 0,
-    reason TEXT NOT NULL,
-    last_rebalance_date TEXT,
-    days_since_rebalance INTEGER,
-    nav_start REAL,
-    nav REAL NOT NULL,
-    day_return REAL,
-    contribution_sum REAL,
-    cash_weight_start REAL,
-    cash_weight REAL,
-    overlay_exposure_start REAL,
-    overlay_exposure REAL,
-    overlay_vol20 REAL,
-    theme_risk_multiplier REAL,
-    split_consensus_active INTEGER,
-    split_consensus_industries TEXT,
-    split_consensus_market_factor REAL,
-    split_consensus_industry_factor REAL,
-    positions_count INTEGER,
-    turnover REAL,
-    segment_start_date TEXT,
-    segment_start_nav REAL,
-    segment_return REAL,
-    closed_segment_return REAL,
-    macro_date TEXT,
-    breadth60 REAL,
-    breadth_threshold REAL,
-    up_ratio_ma10 REAL,
-    hs300_close REAL,
-    hs300_ma250 REAL,
-    hs300_below_ma250 INTEGER,
-    risk_condition INTEGER,
-    data_status TEXT,
-    data_note TEXT,
-    rule_version TEXT NOT NULL,
-    qfq_revision TEXT,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS allweather_position_daily (
-    date TEXT NOT NULL,
-    code TEXT NOT NULL,
-    name TEXT,
-    sleeve TEXT NOT NULL,
-    weight REAL NOT NULL,
-    close REAL,
-    price_date TEXT,
-    stale INTEGER NOT NULL DEFAULT 0,
-    entry_date TEXT,
-    PRIMARY KEY (date, code)
-);
-CREATE INDEX IF NOT EXISTS idx_allweather_position_code_date
-    ON allweather_position_daily(code, date);
-
-CREATE TABLE IF NOT EXISTS allweather_pnl_daily (
-    date TEXT NOT NULL,
-    code TEXT NOT NULL,
-    name TEXT,
-    sleeve TEXT NOT NULL,
-    weight_start REAL NOT NULL,
-    close_start REAL,
-    close_end REAL,
-    day_return REAL,
-    contribution REAL NOT NULL,
-    stale INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (date, code)
-);
-CREATE INDEX IF NOT EXISTS idx_allweather_pnl_code_date
-    ON allweather_pnl_daily(code, date);
-
-CREATE TABLE IF NOT EXISTS allweather_trade_ledger (
-    date TEXT NOT NULL,
-    seq INTEGER NOT NULL,
-    code TEXT NOT NULL,
-    name TEXT,
-    action TEXT NOT NULL,
-    prev_weight REAL NOT NULL,
-    target_weight REAL NOT NULL,
-    delta_weight REAL NOT NULL,
-    price REAL,
-    price_date TEXT,
-    stale INTEGER NOT NULL DEFAULT 0,
-    reason TEXT NOT NULL,
-    PRIMARY KEY (date, seq)
-);
-CREATE INDEX IF NOT EXISTS idx_allweather_trade_code_date
-    ON allweather_trade_ledger(code, date);
-"""
-
-
-PEER_SCHEMA = """
-CREATE TABLE IF NOT EXISTS strategy_state_daily (
-    strategy TEXT NOT NULL,
-    date TEXT NOT NULL,
-    state_before TEXT NOT NULL,
-    state TEXT NOT NULL,
-    regime TEXT,
-    is_due INTEGER NOT NULL DEFAULT 0,
-    is_rebalance INTEGER NOT NULL DEFAULT 0,
-    reason TEXT NOT NULL,
-    last_rebalance_date TEXT,
-    days_since_rebalance INTEGER,
-    nav_start REAL,
-    nav REAL NOT NULL,
-    day_return REAL,
-    contribution_sum REAL,
-    cash_weight_start REAL,
-    cash_weight REAL,
-    overlay_exposure_start REAL,
-    overlay_exposure REAL,
-    overlay_vol20 REAL,
-    theme_risk_multiplier REAL,
-    split_consensus_active INTEGER,
-    split_consensus_industries TEXT,
-    split_consensus_market_factor REAL,
-    split_consensus_industry_factor REAL,
-    positions_count INTEGER,
-    turnover REAL,
-    segment_start_date TEXT,
-    segment_start_nav REAL,
-    segment_return REAL,
-    closed_segment_return REAL,
-    macro_date TEXT,
-    breadth60 REAL,
-    breadth_threshold REAL,
-    up_ratio_ma10 REAL,
-    hs300_close REAL,
-    hs300_ma250 REAL,
-    hs300_below_ma250 INTEGER,
-    risk_condition INTEGER,
-    data_status TEXT,
-    data_note TEXT,
-    rule_version TEXT NOT NULL,
-    qfq_revision TEXT,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (strategy, date)
-);
-
-CREATE TABLE IF NOT EXISTS strategy_position_daily (
-    strategy TEXT NOT NULL,
-    date TEXT NOT NULL,
-    code TEXT NOT NULL,
-    name TEXT,
-    sleeve TEXT NOT NULL,
-    weight REAL NOT NULL,
-    close REAL,
-    price_date TEXT,
-    stale INTEGER NOT NULL DEFAULT 0,
-    entry_date TEXT,
-    PRIMARY KEY (strategy, date, code)
-);
-CREATE INDEX IF NOT EXISTS idx_strategy_position_code_date
-    ON strategy_position_daily(strategy, code, date);
-
-CREATE TABLE IF NOT EXISTS strategy_pnl_daily (
-    strategy TEXT NOT NULL,
-    date TEXT NOT NULL,
-    code TEXT NOT NULL,
-    name TEXT,
-    sleeve TEXT NOT NULL,
-    weight_start REAL NOT NULL,
-    close_start REAL,
-    close_end REAL,
-    day_return REAL,
-    contribution REAL NOT NULL,
-    stale INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (strategy, date, code)
-);
-CREATE INDEX IF NOT EXISTS idx_strategy_pnl_code_date
-    ON strategy_pnl_daily(strategy, code, date);
-
-CREATE TABLE IF NOT EXISTS strategy_trade_ledger (
-    strategy TEXT NOT NULL,
-    date TEXT NOT NULL,
-    seq INTEGER NOT NULL,
-    code TEXT NOT NULL,
-    name TEXT,
-    action TEXT NOT NULL,
-    prev_weight REAL NOT NULL,
-    target_weight REAL NOT NULL,
-    delta_weight REAL NOT NULL,
-    price REAL,
-    price_date TEXT,
-    stale INTEGER NOT NULL DEFAULT 0,
-    reason TEXT NOT NULL,
-    PRIMARY KEY (strategy, date, seq)
-);
-CREATE INDEX IF NOT EXISTS idx_strategy_trade_code_date
-    ON strategy_trade_ledger(strategy, code, date);
-"""
-
-_STATE_MIGRATIONS = {
-    "up_ratio_ma10": "REAL",
-    "overlay_exposure_start": "REAL",
-    "overlay_exposure": "REAL",
-    "overlay_vol20": "REAL",
-    "theme_risk_multiplier": "REAL",
-    "split_consensus_active": "INTEGER",
-    "split_consensus_industries": "TEXT",
-    "split_consensus_market_factor": "REAL",
-    "split_consensus_industry_factor": "REAL",
-}
-
-
-def _ensure_state_columns(conn: sqlite3.Connection, table: str) -> None:
-    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
-    with conn:
-        for name, ddl in _STATE_MIGRATIONS.items():
-            if name not in existing:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
-
-
-def ensure_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    conn.executescript(PEER_SCHEMA)
-    _ensure_state_columns(conn, "allweather_state_daily")
-    _ensure_state_columns(conn, "strategy_state_daily")
-    if history_revision(conn) is None:
-        with conn:
-            _bump_history_revision(conn)
 
 
 def _stamp() -> str:
@@ -299,7 +40,7 @@ def history_revision(conn: sqlite3.Connection) -> str | None:
     """读取全天候历史结果版本；历史行被重写后递增，正常追加新交易日不变。"""
     try:
         row = conn.execute(
-            "SELECT value FROM app_meta WHERE key=?", (HISTORY_REVISION_KEY,)
+            f"SELECT value FROM {T_APP_META} WHERE key=?", (HISTORY_REVISION_KEY,)
         ).fetchone()
     except sqlite3.Error:
         return None
@@ -310,7 +51,7 @@ def _bump_history_revision(conn: sqlite3.Connection) -> str | None:
     value = str(time.time_ns())
     try:
         conn.execute(
-            "INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?) "
+            f"INSERT INTO {T_APP_META} (key, value, updated_at) VALUES (?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (HISTORY_REVISION_KEY, value, _stamp()),
         )
@@ -330,7 +71,7 @@ def _historical_change(
     最新交易日内的修订由记录页增量窗口刷新覆盖，不触发全量缓存失效；
     只有历史日期被改写、删除或在历史区间补入新行时才需要递增历史版本。
     """
-    latest_row = conn.execute("SELECT MAX(date) FROM allweather_state_daily").fetchone()
+    latest_row = conn.execute(f"SELECT MAX(date) FROM {T_ALLWEATHER_STATE_DAILY}").fetchone()
     latest = str(latest_row[0])[:10] if latest_row and latest_row[0] else None
     if latest is None:
         return False
@@ -338,7 +79,7 @@ def _historical_change(
     if start_day > end_day:
         return False
     old_rows = conn.execute(
-        f"SELECT {', '.join(_STATE_HISTORY_COLUMNS)} FROM allweather_state_daily "
+        f"SELECT {', '.join(STATE_HISTORY_COLUMNS)} FROM {T_ALLWEATHER_STATE_DAILY} "
         "WHERE date BETWEEN ? AND ? AND date < ? ORDER BY date",
         (start_day, end_day, latest),
     ).fetchall()
@@ -357,7 +98,7 @@ def _historical_change(
         old = old_by_date.get(date)
         if old is None:
             return True
-        if tuple(row[column] for column in _STATE_HISTORY_COLUMNS) != old:
+        if tuple(row[column] for column in STATE_HISTORY_COLUMNS) != old:
             return True
     return False
 
@@ -506,7 +247,7 @@ def save_results(
         ):
             conn.execute(f"DELETE FROM {table} WHERE date BETWEEN ? AND ?", (start, end))
         conn.executemany(
-            "INSERT OR REPLACE INTO allweather_state_daily "
+            f"INSERT OR REPLACE INTO {T_ALLWEATHER_STATE_DAILY} "
             "(date, state_before, state, regime, is_due, is_rebalance, reason, "
             " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
             " contribution_sum, cash_weight_start, cash_weight, overlay_exposure_start, "
@@ -532,20 +273,20 @@ def save_results(
             state_rows,
         )
         conn.executemany(
-            "INSERT INTO allweather_position_daily "
+            f"INSERT INTO {T_ALLWEATHER_POSITION_DAILY} "
             "(date, code, name, sleeve, weight, close, price_date, stale, entry_date) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             position_rows,
         )
         conn.executemany(
-            "INSERT INTO allweather_pnl_daily "
+            f"INSERT INTO {T_ALLWEATHER_PNL_DAILY} "
             "(date, code, name, sleeve, weight_start, close_start, close_end, "
             " day_return, contribution, stale) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             pnl_rows,
         )
         conn.executemany(
-            "INSERT INTO allweather_trade_ledger "
+            f"INSERT INTO {T_ALLWEATHER_TRADE_LEDGER} "
             "(date, seq, code, name, action, prev_weight, target_weight, delta_weight, "
             " price, price_date, stale, reason) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -569,7 +310,7 @@ def _peer_historical_change(
 ) -> bool:
     """伴生策略历史行是否被改写；与全天候共用历史版本号。"""
     latest_row = conn.execute(
-        "SELECT MAX(date) FROM strategy_state_daily WHERE strategy=?", (strategy,)
+        f"SELECT MAX(date) FROM {T_STRATEGY_STATE_DAILY} WHERE strategy=?", (strategy,)
     ).fetchone()
     latest = str(latest_row[0])[:10] if latest_row and latest_row[0] else None
     if latest is None:
@@ -578,7 +319,7 @@ def _peer_historical_change(
     if start_day > end_day:
         return False
     old_rows = conn.execute(
-        f"SELECT {', '.join(_STATE_HISTORY_COLUMNS)} FROM strategy_state_daily "
+        f"SELECT {', '.join(STATE_HISTORY_COLUMNS)} FROM {T_STRATEGY_STATE_DAILY} "
         "WHERE strategy=? AND date BETWEEN ? AND ? AND date < ? ORDER BY date",
         (strategy, start_day, end_day, latest),
     ).fetchall()
@@ -597,7 +338,7 @@ def _peer_historical_change(
         old = old_by_date.get(date)
         if old is None:
             return True
-        if tuple(row[column] for column in _STATE_HISTORY_COLUMNS) != old:
+        if tuple(row[column] for column in STATE_HISTORY_COLUMNS) != old:
             return True
     return False
 
@@ -633,7 +374,7 @@ def save_strategy_results(
                 (strategy, start, end),
             )
         conn.executemany(
-            "INSERT OR REPLACE INTO strategy_state_daily "
+            f"INSERT OR REPLACE INTO {T_STRATEGY_STATE_DAILY} "
             "(strategy, date, state_before, state, regime, is_due, is_rebalance, reason, "
             " last_rebalance_date, days_since_rebalance, nav_start, nav, day_return, "
             " contribution_sum, cash_weight_start, cash_weight, overlay_exposure_start, "
@@ -659,20 +400,20 @@ def save_strategy_results(
             peer_state_rows,
         )
         conn.executemany(
-            "INSERT INTO strategy_position_daily "
+            f"INSERT INTO {T_STRATEGY_POSITION_DAILY} "
             "(strategy, date, code, name, sleeve, weight, close, price_date, stale, entry_date) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(strategy, *row) for row in position_rows],
         )
         conn.executemany(
-            "INSERT INTO strategy_pnl_daily "
+            f"INSERT INTO {T_STRATEGY_PNL_DAILY} "
             "(strategy, date, code, name, sleeve, weight_start, close_start, close_end, "
             " day_return, contribution, stale) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(strategy, *row) for row in pnl_rows],
         )
         conn.executemany(
-            "INSERT INTO strategy_trade_ledger "
+            f"INSERT INTO {T_STRATEGY_TRADE_LEDGER} "
             "(strategy, date, seq, code, name, action, prev_weight, target_weight, delta_weight, "
             " price, price_date, stale, reason) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -685,7 +426,7 @@ def save_strategy_results(
 def latest_strategy_date(conn: sqlite3.Connection, strategy: str) -> str | None:
     """伴生策略最后一条日度状态日期。"""
     row = conn.execute(
-        "SELECT MAX(date) FROM strategy_state_daily WHERE strategy=?", (strategy,)
+        f"SELECT MAX(date) FROM {T_STRATEGY_STATE_DAILY} WHERE strategy=?", (strategy,)
     ).fetchone()
     return str(row[0])[:10] if row and row[0] else None
 
@@ -697,7 +438,7 @@ def load_strategy_checkpoint(
     if strategy not in PEER_STRATEGIES:
         raise ValueError(f"unknown peer strategy: {strategy}")
     row = conn.execute(
-        "SELECT * FROM strategy_state_daily WHERE strategy=? AND date < ? "
+        f"SELECT * FROM {T_STRATEGY_STATE_DAILY} WHERE strategy=? AND date < ? "
         "ORDER BY date DESC LIMIT 1",
         (strategy, before_date),
     ).fetchone()
@@ -705,7 +446,7 @@ def load_strategy_checkpoint(
         return None
     positions = conn.execute(
         "SELECT code, name, weight, close, price_date, entry_date "
-        "FROM strategy_position_daily WHERE strategy=? AND date=? ORDER BY code",
+        f"FROM {T_STRATEGY_POSITION_DAILY} WHERE strategy=? AND date=? ORDER BY code",
         (strategy, row["date"]),
     ).fetchall()
     holdings = tuple(
@@ -743,14 +484,14 @@ def delete_strategy_range(
     if strategy not in PEER_STRATEGIES:
         raise ValueError(f"unknown peer strategy: {strategy}")
     latest_row = conn.execute(
-        "SELECT MAX(date) FROM strategy_state_daily WHERE strategy=?", (strategy,)
+        f"SELECT MAX(date) FROM {T_STRATEGY_STATE_DAILY} WHERE strategy=?", (strategy,)
     ).fetchone()
     latest = str(latest_row[0])[:10] if latest_row and latest_row[0] else None
     touches_history = bool(
         latest
         and str(start)[:10] < latest
         and conn.execute(
-            "SELECT 1 FROM strategy_state_daily WHERE strategy=? AND date BETWEEN ? AND ? "
+            f"SELECT 1 FROM {T_STRATEGY_STATE_DAILY} WHERE strategy=? AND date BETWEEN ? AND ? "
             "AND date < ? LIMIT 1",
             (strategy, str(start)[:10], str(end)[:10], latest),
         ).fetchone()
@@ -773,14 +514,14 @@ def delete_strategy_range(
 def load_checkpoint(conn: sqlite3.Connection, before_date: str) -> EngineState | None:
     """读取 before_date 之前最后一个日度状态；用于增量续跑和中途重建。"""
     row = conn.execute(
-        "SELECT * FROM allweather_state_daily WHERE date < ? ORDER BY date DESC LIMIT 1",
+        f"SELECT * FROM {T_ALLWEATHER_STATE_DAILY} WHERE date < ? ORDER BY date DESC LIMIT 1",
         (before_date,),
     ).fetchone()
     if row is None:
         return None
     positions = conn.execute(
         "SELECT code, name, weight, close, price_date, entry_date "
-        "FROM allweather_position_daily WHERE date=? ORDER BY code",
+        f"FROM {T_ALLWEATHER_POSITION_DAILY} WHERE date=? ORDER BY code",
         (row["date"],),
     ).fetchall()
     holdings = tuple(
@@ -812,13 +553,13 @@ def load_checkpoint(conn: sqlite3.Connection, before_date: str) -> EngineState |
 
 
 def delete_range(conn: sqlite3.Connection, start: str, end: str) -> None:
-    latest_row = conn.execute("SELECT MAX(date) FROM allweather_state_daily").fetchone()
+    latest_row = conn.execute(f"SELECT MAX(date) FROM {T_ALLWEATHER_STATE_DAILY}").fetchone()
     latest = str(latest_row[0])[:10] if latest_row and latest_row[0] else None
     touches_history = bool(
         latest
         and str(start)[:10] < latest
         and conn.execute(
-            "SELECT 1 FROM allweather_state_daily WHERE date BETWEEN ? AND ? AND date < ? LIMIT 1",
+            f"SELECT 1 FROM {T_ALLWEATHER_STATE_DAILY} WHERE date BETWEEN ? AND ? AND date < ? LIMIT 1",
             (str(start)[:10], str(end)[:10], latest),
         ).fetchone()
     )
@@ -835,7 +576,7 @@ def delete_range(conn: sqlite3.Connection, start: str, end: str) -> None:
 
 
 def latest_date(conn: sqlite3.Connection) -> str | None:
-    row = conn.execute("SELECT MAX(date) FROM allweather_state_daily").fetchone()
+    row = conn.execute(f"SELECT MAX(date) FROM {T_ALLWEATHER_STATE_DAILY}").fetchone()
     return str(row[0])[:10] if row and row[0] else None
 
 
@@ -864,12 +605,12 @@ def latest_fact_date(conn: sqlite3.Connection) -> str | None:
 
 def summary(conn: sqlite3.Connection) -> dict[str, Any]:
     row = conn.execute(
-        "SELECT COUNT(*), MIN(date), MAX(date), SUM(is_rebalance) FROM allweather_state_daily"
+        f"SELECT COUNT(*), MIN(date), MAX(date), SUM(is_rebalance) FROM {T_ALLWEATHER_STATE_DAILY}"
     ).fetchone()
     states = {
         str(item[0]): int(item[1])
         for item in conn.execute(
-            "SELECT state, COUNT(*) FROM allweather_state_daily GROUP BY state"
+            f"SELECT state, COUNT(*) FROM {T_ALLWEATHER_STATE_DAILY} GROUP BY state"
         )
     }
     return {

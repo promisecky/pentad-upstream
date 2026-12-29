@@ -192,6 +192,7 @@ RAW_SQL_TABLE_COUNTS = {
     "application/runtime/watermarks.py": 7,
     "application/seed/runner.py": 1,
     "finance/allweather/data/facts.py": 13,
+    "finance/allweather/data/store.py": 5,
     "finance/allweather/data/theme_flow.py": 9,
     "finance/allweather/numpy_tasks/facts.py": 6,
     "finance/allweather/runtime/official.py": 2,
@@ -234,8 +235,7 @@ RAW_SQL_TABLE_COUNTS = {
     "finance/today/data/repo.py": 3,
     "finance/today/data/store.py": 1,
     "finance/today/sampling/intraday.py": 6,
-    "finance/today/view/settled.py": 14,
-}  # 合计 433
+    "finance/today/view/settled.py": 14,}  # 合计 438
 
 
 _RAW_SQL_TABLE_PAT = re.compile(

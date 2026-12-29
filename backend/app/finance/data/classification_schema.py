@@ -1,7 +1,7 @@
-"""classification 域 schema：分类/暴露/元数据表（表名字典）。
+"""classification 域 schema：分类/暴露/元数据表（统一模板：表名字典 + ensure 聚合）。
 
-建表 DDL 与旧库列迁移保留在 `classification/repositories/*` 的 `ensure_*_schema`
-（含首次播种逻辑）；本文件定义表名常量并提供 composition 聚合入口。
+建表 DDL 与旧库列迁移实现按仓储就近放在 `classification/repositories/*` 的
+`ensure_*_schema`（含首次播种逻辑）；本文件持有表名字典并提供 composition 聚合入口。
 """
 
 from __future__ import annotations

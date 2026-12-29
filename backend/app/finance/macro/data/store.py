@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from app.finance.macro.schema import ensure_schema  # noqa: F401 — 建表入口随事实读取一起在 store 暴露
+from app.finance.data.macro_schema import ensure_schema  # noqa: F401 — 建表入口随事实读取一起在 store 暴露
 
 
 def replace_macro(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:

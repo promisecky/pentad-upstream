@@ -1,12 +1,17 @@
-"""今日数据 schema：today_snapshot / today_day。"""
+"""today 域 schema：today_snapshot / today_day（统一模板：表名字典 + DDL + ensure）。"""
 
 from __future__ import annotations
 
 import sqlite3
 
-SCHEMA = """
+# ---- 表名字典 ----
+T_TODAY_SNAPSHOT = "today_snapshot"
+T_TODAY_DAY = "today_day"
 
-CREATE TABLE IF NOT EXISTS today_snapshot (
+# ---- 建表 DDL ----
+SCHEMA = f"""
+
+CREATE TABLE IF NOT EXISTS {T_TODAY_SNAPSHOT} (
     trade_date TEXT NOT NULL,
     snapshot_at TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -14,8 +19,8 @@ CREATE TABLE IF NOT EXISTS today_snapshot (
     generated_at TEXT NOT NULL,
     PRIMARY KEY (trade_date, snapshot_at, kind)
 );
-CREATE INDEX IF NOT EXISTS idx_today_snapshot_kind ON today_snapshot (kind, trade_date, snapshot_at);
-CREATE TABLE IF NOT EXISTS today_day (
+CREATE INDEX IF NOT EXISTS idx_today_snapshot_kind ON {T_TODAY_SNAPSHOT} (kind, trade_date, snapshot_at);
+CREATE TABLE IF NOT EXISTS {T_TODAY_DAY} (
     trade_date TEXT PRIMARY KEY,
     phase TEXT NOT NULL,
     status TEXT NOT NULL,
