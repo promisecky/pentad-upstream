@@ -20,10 +20,12 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING, Any, Protocol
 
+from app.finance.data.macro_schema import T_FACT_MACRO_DAILY  # noqa: F401
 from app.finance.macro.split_facts import SPLIT_FACT_WINDOW_DAYS
 
 __all__ = [
     "SPLIT_FACT_WINDOW_DAYS",
+    "T_FACT_MACRO_DAILY",
     "MacroReader",
     "MacroWriter",
     "get_macro_reader",

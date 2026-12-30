@@ -41,9 +41,11 @@ from app.finance.allweather.engine.calendar import (
 )
 from app.finance.allweather.reasons import reason_text
 from app.finance.allweather.runtime.preview import PreviewRequest, PreviewResult
+from app.finance.data.allweather_schema import T_ALLWEATHER_STATE_DAILY  # noqa: F401
 
 __all__ = [
     "ALLWEATHER_RULE_VERSION",
+    "T_ALLWEATHER_STATE_DAILY",
     "ATTACK_CASH",
     "PEER_STRATEGIES",
     "PURE_ATTACK",

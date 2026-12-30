@@ -12,12 +12,67 @@
 
 from __future__ import annotations
 
+import sqlite3
+import threading
 from datetime import datetime
 from typing import Any
 
 from app.application.queries import today_rebalance
 from app.application.queries.readers import Readers
 from app.application.queries.today import TodaySections
+from app.core.db import get_conn
+from app.finance.allweather_api import T_ALLWEATHER_STATE_DAILY
+from app.finance.macro_api import T_FACT_MACRO_DAILY
+from app.finance.rankings_api import T_RANKING_RUN
+from app.finance.today_api import T_TODAY_SNAPSHOT
+
+# 缓存失效指纹：今日页全部数据源 = 盘中快照 + 官方状态 + 排名槽位 + 宏观事实。
+# 四个 MAX 均走主键/索引扫描（亚毫秒），任一写入（60s 快照或盘后结算）立即失效缓存。
+_FINGERPRINT_SQL = f"""
+SELECT (SELECT MAX(snapshot_at) FROM {T_TODAY_SNAPSHOT}),
+       (SELECT MAX(date) FROM {T_ALLWEATHER_STATE_DAILY}),
+       (SELECT MAX(signal_date) FROM {T_RANKING_RUN}),
+       (SELECT MAX(signal_date) FROM {T_FACT_MACRO_DAILY})
+"""
+
+
+class _OverviewCache:
+    """今日页聚合结果的进程内只读缓存：指纹失效 + 单飞（single-flight）。
+
+    背景：`/api/today` 每次请求都要解压多份 zlib 快照并组装数百个盘中采样点，
+    单请求很快但并发下内存/CPU 成倍放大（生产 2 核小机曾被并发打爆）。
+    数据源 60 秒才变一次，N 个并发请求折叠为一次组装、其余直接复用缓存 dict。
+    缓存值按只读契约返回（router 仅序列化，不得原地修改）。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[Any, dict[str, Any]]] = {}
+
+    def fingerprint(self, conn: sqlite3.Connection) -> tuple:
+        """当前数据源版本指纹；表缺失等异常退化为 (None,)（缓存仍按日期键失效）。"""
+        try:
+            row = conn.execute(_FINGERPRINT_SQL).fetchone()
+        except sqlite3.Error:
+            return (None,)
+        return tuple(row)
+
+    def get_or_compute(self, key: str, fp: Any, compute: Any) -> dict[str, Any]:
+        with self._lock:
+            hit = self._entries.get(key)
+            if hit is not None and hit[0] == fp:
+                return hit[1]
+            value = compute()
+            self._entries[key] = (fp, value)
+            return value
+
+    def clear(self) -> None:
+        """测试/运维用：清空全部缓存条目。"""
+        with self._lock:
+            self._entries.clear()
+
+
+_CACHE = _OverviewCache()
 
 
 class TodayOverviewQueries:
@@ -25,6 +80,7 @@ class TodayOverviewQueries:
 
     输入：composition 注入的 `Readers`；输出：wire 形状与既有接口完全一致。
     失败降级：各子 section 保持既有语义（空库占位、缺快照回退 official）。
+    缓存：`now=None`（生产路径）走指纹缓存；显式传 `now`（测试/回放）永远绕过缓存。
     """
 
     def __init__(self, readers: Readers) -> None:
@@ -32,6 +88,20 @@ class TodayOverviewQueries:
         self._sections = TodaySections(readers)
 
     def overview(self, now: datetime | None = None) -> dict[str, Any]:
+        """返回今日页实时总览（带指纹缓存；显式 `now` 绕过缓存）。"""
+        if now is not None:
+            return self._overview(now)
+        fp = (_CACHE.fingerprint(get_conn()), datetime.now().date().isoformat())
+        return _CACHE.get_or_compute("overview", fp, lambda: self._overview(datetime.now()))
+
+    def context(self, now: datetime | None = None) -> dict[str, Any]:
+        """返回策略依据上下文（带指纹缓存；显式 `now` 绕过缓存）。"""
+        if now is not None:
+            return self._context(now)
+        fp = (_CACHE.fingerprint(get_conn()), datetime.now().date().isoformat())
+        return _CACHE.get_or_compute("context", fp, lambda: self._context(datetime.now()))
+
+    def _overview(self, now: datetime) -> dict[str, Any]:
         """返回今日页实时总览 section 聚合（只读）。
 
         聚合内容：`status`（时段与模式）、`calendar`（今日调仓节点与下一节点）、
@@ -85,7 +155,7 @@ class TodayOverviewQueries:
             },
         }
 
-    def context(self, now: datetime | None = None) -> dict[str, Any]:
+    def _context(self, now: datetime) -> dict[str, Any]:
         """返回策略依据上下文（只读）：排名快照，以及全天候/纯进攻各自最近区间统计。
 
         与实时总览同为 60 秒刷新节奏（排名快照按 60 秒同批生成，区间统计随正式数据更新），

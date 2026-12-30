@@ -20,6 +20,7 @@ import sqlite3
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
+from app.finance.data.today_schema import T_TODAY_SNAPSHOT  # noqa: F401 — 表名字典经门面暴露
 from app.finance.today.data.repo import (
     ATTACK_CASH_PREVIEW_KIND,
     PREVIEW_KIND,
@@ -31,6 +32,7 @@ from app.finance.today.data.repo import (
 
 __all__ = [
     "ATTACK_CASH_PREVIEW_KIND",
+    "T_TODAY_SNAPSHOT",
     "PREVIEW_KIND",
     "PURE_ATTACK_PREVIEW_KIND",
     "PURE_DEFENSE_PREVIEW_KIND",

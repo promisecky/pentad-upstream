@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+from app.finance.data.rankings_schema import T_RANKING_RUN  # noqa: F401
 from app.finance.rankings.constants import (
     ATTACK_RULE_VERSION,
     CORE_ANCHOR,
@@ -58,6 +59,7 @@ __all__ = [
     "HOLD_TOP",
     "RankingReader",
     "RankingWriter",
+    "T_RANKING_RUN",
     "REBALANCE_EVERY",
     "REBALANCE_OFFSET",
     "SPLIT_ACTIVE_DAYS",
