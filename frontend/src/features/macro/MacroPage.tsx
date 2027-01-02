@@ -248,7 +248,7 @@ export default function MacroData() {
         )}
       </Card>
 
-      <HpiQuadrantCard />
+      <HpiQuadrantCard minDate={historyRows[0]?.date} />
 
       <Card title="宏观事实明细">
         {data.error && (

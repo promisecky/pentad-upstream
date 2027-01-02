@@ -1,4 +1,5 @@
 import { Empty, Grid } from 'antd';
+import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
 import { useMemo } from 'react';
 import type { MacroHistoryPoint } from '@/api/types';
@@ -41,6 +42,8 @@ function ratio(value: number | null | undefined): string {
 
 /** 宏观事实日线走势：价格/广度/波动率/主题份额增长/20日拆分ETF，多面板共享时间轴。 */
 export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] }) {
+  // 与 HPI 四象限卡同组联动（缩放/十字光标同步）
+  const connect = () => echarts.connect('pentad-macro');
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
 
@@ -72,6 +75,7 @@ export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] 
     const titleStyle = { fontSize: 11, fontWeight: 'normal' as const, color: MUTED };
 
     return {
+      group: 'pentad-macro',
       animation: false,
       legend: {
         top: 0,
@@ -282,5 +286,5 @@ export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] 
   if (!option) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该区间没有可绘制的宏观事实" />;
   }
-  return <ThemedECharts option={option} style={{ height: 660 }} notMerge />;
+  return <ThemedECharts onChartReady={connect} option={option} style={{ height: 660 }} notMerge />;
 }

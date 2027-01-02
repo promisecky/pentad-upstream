@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Card, Empty, Space, Spin, Tag, Tooltip, Typography } from 'antd';
+import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { useHpiQuadrant } from '@/features/macro/useMacroDaily';
@@ -18,9 +19,13 @@ function legTag(name: string, pos: number | null, herd: number | null) {
   );
 }
 
-export default function HpiQuadrantCard() {
-  const q = useHpiQuadrant(1200);
-  const rows = q.data?.rows ?? [];
+export default function HpiQuadrantCard({ minDate }: { minDate?: string }) {
+  const q = useHpiQuadrant(4000);
+  const rows = useMemo(
+    () => (q.data?.rows ?? []).filter((r) => !minDate || r.date >= minDate),
+    [q.data, minDate],
+  );
+  const connect = () => echarts.connect('pentad-macro');
   const last: HpiQuadrantRow | undefined = rows[rows.length - 1];
 
   const option = useMemo<EChartsOption | null>(() => {
@@ -30,6 +35,7 @@ export default function HpiQuadrantCard() {
     const sp = rows.filter((r) => r.split === 1);
     return {
       animation: false,
+      group: 'pentad-macro',
       tooltip: {
         trigger: 'axis',
         formatter: (params: unknown) => {
@@ -49,7 +55,11 @@ export default function HpiQuadrantCard() {
         },
       },
       legend: { top: 2, right: 8, textStyle: { fontSize: 11, color: '#8c8c8c' } },
-      grid: { left: 48, right: 20, top: 30, bottom: 40 },
+      grid: { left: 48, right: 20, top: 30, bottom: 46 },
+      dataZoom: [
+        { type: 'inside', xAxisIndex: 0 },
+        { type: 'slider', xAxisIndex: 0, bottom: 6, height: 16, showDetail: false },
+      ],
       xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { color: '#8c8c8c', hideOverlap: true } },
       yAxis: { max: 1, axisLabel: { formatter: (v: number) => `${v * 100}%`, color: '#8c8c8c' },
         splitLine: { lineStyle: { type: 'dashed', opacity: 0.4 } } },
@@ -107,7 +117,7 @@ export default function HpiQuadrantCard() {
       <Spin spinning={q.isLoading}>
         {option ? (
           <>
-            <ThemedECharts option={option} style={{ height: 240 }} notMerge />
+            <ThemedECharts option={option} style={{ height: 260 }} notMerge onChartReady={connect} />
             <Space size={[6, 6]} wrap style={{ marginTop: 8 }}>
               {signals.map((r) => (
                 <Tag key={r.date} color={r.s1 ? 'red' : r.s2 ? 'green' : 'gold'}>
