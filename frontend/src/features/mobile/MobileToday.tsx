@@ -179,6 +179,9 @@ function CalCard({ dataDate }: { dataDate: string }) {
           <button type="button" className="m-cal-nav" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
           <b>{month}</b>
           <button type="button" className="m-cal-nav" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+          {cal.data?.today && !String(cal.data.today).startsWith(month) && (
+            <span className="m-cal-today-hint">今 {String(cal.data.today).slice(5)}</span>
+          )}
         </span>
         <span className="m-sub">{((evs.data as { count?: number } | undefined)?.count ?? 0)} 个实际换仓</span>
       </div>
@@ -191,12 +194,12 @@ function CalCard({ dataDate }: { dataDate: string }) {
             onClick={() => c.hasEvent && setSheetDate(String(c.k))}
           >
             {c.day}
-            {c.hasEvent ? <i>换</i> : c.rebal ? <i className="dot gold" /> : c.entry ? <i className="dot blue" /> : null}
+            {c.hasEvent ? <i>换</i> : c.isData ? <i>数</i> : c.rebal ? <i className="dot gold" /> : c.entry ? <i className="dot blue" /> : null}
           </span>
         ))}
       </div>
       <div className="m-note" style={{ marginTop: 6 }}>
-        <span className="m-chip gold">换</span>过去·实际换仓（点看） <span className="m-chip">🔁</span>未来·轮动日资格 <span className="m-chip">●</span>未来·偶数准入
+        <span className="m-chip gold">换</span>过去·实际换仓（点看） <span className="m-chip">数</span>数据日·本页所示交易日 <span className="m-chip">🔁</span>未来·轮动日资格 <span className="m-chip">●</span>未来·偶数准入
       </div>
       <div className="m-note">过去只画事实，未来只画资格，不预测宏观；突发转熊/拆分插队会产生网格外换仓。</div>
 
@@ -496,6 +499,7 @@ export default function MobileToday() {
       modeLabel: MODE_LABEL[st.mode] || st.mode || '—',
       sessionLabel: SESSION_LABEL[st.session] || '',
       dataDate: st.data_date || st.official_date || '',
+      today: st.today || '',
       isTrading: st.is_trading_day,
       officialDate: official.date || '',
       liveDate: live?.date || '',
@@ -543,6 +547,9 @@ export default function MobileToday() {
             <span className={`m-chip ${v.regimeCls}`}>宏观 {v.regimeText}</span>
           </div>
         </div>
+        {!v.isTrading && (
+          <div className="m-holiday">今日 {v.today || '—'} 休市 · 本页展示 {v.dataDate || '—'} 收盘数据</div>
+        )}
       </div>
 
       {/* 宏观卡 */}
