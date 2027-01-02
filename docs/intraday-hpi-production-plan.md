@@ -1,7 +1,13 @@
 # 日内分钟档案 × 机构共识簇：生产化收尾方案
 
-> 状态：**阶段 A 已完成**（2027-01-02：表迁移/用例拆分/档案优先取数/路由与前端切换，
-> ruff+pytest 199 全绿，本机面板验证通过）。阶段 B/C（ECS 部署）待用户指令执行。
+> 状态：**A/B/C 三阶段全部完成**（2027-01-02）。
+> A：表迁移/用例拆分/档案优先取数/补 0 口径修正/路由与前端切换，ruff+pytest 201 全绿。
+> B：ECS `pentad-daily-minutes.timer`（Mon..Fri 15:35）已启用，试跑 12-31 采 1381 只/32.9 万行，
+> OSS 通道验证通过；旧 dump 单元已 disable，历史目录挪至 `/root/pentad-minutes-old`（待确认后清理）。
+> C：生产后端已升级（7aa71f0），`PENTAD_MINUTES_DIR=/root/pentad-minutes` 注入 pentad.service；
+> etf_dejavu 126 万行 + fact_macro_hpi_daily 2783 天回填完成；生产重跑 12-31 任务链
+> written=1354=archive 命中、0 联网兜底、象限写入成功；前端已发布（/pentad/ 200）。
+> 下个交易日（01-04 周一）19:10 任务链将首次自动运行。
 > 四个板块按数据流顺序衔接：
 > 采集（pentad-minutes）→ 消费（etf_dejavu）→ 派生（HPI 事实）→ 调度与部署。
 > 原则不变：单一写者、只读边界、破坏式迁移、簇是温度计不是开关。
