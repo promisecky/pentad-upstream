@@ -47,10 +47,12 @@ function buildHpiSeries(dates: string[], hpiRows: HpiQuadrantRow[]): Array<Recor
   // 滚动 10 交易日信号簇密度（缺失日按 0 计，窗口按行序）
   const d1: Array<number | null> = [];
   const d2: Array<number | null> = [];
+  // 窗口不对称（2027-01-02 检验）：派发是慢过程→S1簇用20日；恐慌/吸筹集中窄窗→S2簇用10日抢左侧
   sorted.forEach((_r, i) => {
-    const w = sorted.slice(Math.max(0, i - 9), i + 1);
-    d1.push(w.reduce((acc, x) => acc + x.s1, 0));
-    d2.push(w.reduce((acc, x) => acc + x.s2, 0));
+    const w20 = sorted.slice(Math.max(0, i - 19), i + 1);
+    const w10 = sorted.slice(Math.max(0, i - 9), i + 1);
+    d1.push(w20.reduce((acc, x) => acc + x.s1, 0));
+    d2.push(w10.reduce((acc, x) => acc + x.s2, 0));
   });
   const align = (arr: Array<number | null>) => {
     const m = new Map(sorted.map((r, i) => [r.date, arr[i]]));
@@ -71,8 +73,13 @@ function buildHpiSeries(dates: string[], hpiRows: HpiQuadrantRow[]): Array<Recor
       data: pick((r) => r.idx_herd), lineStyle: { width: 1, color: '#1677ff', opacity: 0.7 }, itemStyle: { color: '#1677ff' },
     },
     {
-      name: 'S1簇(10日)', type: 'line', xAxisIndex: 5, yAxisIndex: 6, symbol: 'none',
+      name: 'S1簇(20日)', type: 'line', xAxisIndex: 5, yAxisIndex: 6, symbol: 'none',
       data: align(d1), lineStyle: { width: 1.6, color: '#d9564c' }, itemStyle: { color: '#d9564c' },
+      markLine: {
+        silent: true, symbol: 'none',
+        label: { formatter: '红簇=3 · 阶段顶阈值', fontSize: 9, position: 'insideEndTop', color: '#d9564c' },
+        data: [{ yAxis: 3, lineStyle: { color: '#d9564c', type: 'dashed', opacity: 0.7 } }],
+      },
     },
     {
       name: 'S2簇(10日)', type: 'line', xAxisIndex: 5, yAxisIndex: 6, symbol: 'none',
@@ -129,13 +136,12 @@ export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroH
       let c1 = 0;
       let c2 = 0;
       if (i >= 0) {
-        const w = hpiSorted.slice(Math.max(0, i - 9), i + 1);
-        c1 = w.reduce((acc, x) => acc + x.s1, 0);
-        c2 = w.reduce((acc, x) => acc + x.s2, 0);
+        c1 = hpiSorted.slice(Math.max(0, i - 19), i + 1).reduce((acc, x) => acc + x.s1, 0);
+        c2 = hpiSorted.slice(Math.max(0, i - 9), i + 1).reduce((acc, x) => acc + x.s2, 0);
       }
       const sig = [r.s1 ? 'S1' : '', r.s2 ? 'S2' : '', r.split ? '分裂' : ''].filter(Boolean).join('·') || '无';
       return `<div style="border-top:1px dashed rgba(128,128,128,.35);margin-top:4px;padding-top:3px">` +
-        `<div><span style="opacity:.65">S1簇(10日)</span> <span style="color:#d9564c">${c1} 次</span>` +
+        `<div><span style="opacity:.65">S1簇(20日)</span> <span style="color:#d9564c">${c1} 次</span>` +
         ` · <span style="opacity:.65">S2簇</span> <span style="color:#52c41a">${c2} 次</span> → 信号 ${sig}</div>` +
         `<div><span style="opacity:.65">全市场共识</span> ${r.mkt_hf == null ? '—' : `${(r.mkt_hf * 100).toFixed(0)}%`}` +
         ` · <span style="opacity:.65">指数共识</span> ${r.idx_herd == null ? '—' : `${(r.idx_herd * 100).toFixed(0)}%`}</div>` +
@@ -188,7 +194,7 @@ export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroH
         { text: 'HS300 Vol20（20% / 35% 参考线）', top: 260, left: isMobile ? 4 : 8, textStyle: titleStyle },
         { text: '主题份额增长20日（原始事实）', top: 358, left: isMobile ? 4 : 8, textStyle: titleStyle },
         { text: '20日拆分ETF（滚动20交易日，只）', top: 474, left: isMobile ? 4 : 8, textStyle: titleStyle },
-        { text: '机构共识簇（红线S1簇=阶段顶预警 · 绿线S2簇≥5=阶段底 · 紫/蓝=共识度 · 黄菱=分裂日）', top: 570, left: isMobile ? 4 : 8, textStyle: titleStyle },
+        { text: '机构共识簇（红线S1簇(20日)≥3=阶段顶预警 · 绿线S2簇(10日)≥5=阶段底 · 紫/蓝=共识度 · 黄菱=分裂日）', top: 570, left: isMobile ? 4 : 8, textStyle: titleStyle },
       ],
       // HPI 面板数据对齐到宏观日期轴
       grid: [
