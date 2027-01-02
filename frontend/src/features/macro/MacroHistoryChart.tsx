@@ -2,7 +2,7 @@ import { Empty, Grid } from 'antd';
 import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
 import { useMemo } from 'react';
-import type { MacroHistoryPoint } from '@/api/types';
+import type { HpiQuadrantRow, MacroHistoryPoint } from '@/api/types';
 import ThemedECharts from '@/shared/charts/ThemedECharts';
 import { MACRO_REGIMES } from '@/features/macro/regime';
 
@@ -41,7 +41,36 @@ function ratio(value: number | null | undefined): string {
 }
 
 /** 宏观事实日线走势：价格/广度/波动率/主题份额增长/20日拆分ETF，多面板共享时间轴。 */
-export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] }) {
+function buildHpiSeries(dates: string[], hpiRows: HpiQuadrantRow[]): Array<Record<string, unknown>> {
+  const byDate = new Map(hpiRows.map((r) => [r.date, r]));
+  const pick = (fn: (r: HpiQuadrantRow) => number | null | undefined) =>
+    dates.map((d) => {
+      const r = byDate.get(d);
+      return r && fn(r) != null ? Number((fn(r) as number).toFixed(3)) : null;
+    });
+  const flag = (key: 's1' | 's2' | 'split', y: number) =>
+    dates
+      .map((d) => (byDate.get(d)?.[key] === 1 ? [d, y] : null))
+      .filter(Boolean) as Array<[string, number]>;
+  return [
+    {
+      name: '全市场共识', type: 'line', xAxisIndex: 5, yAxisIndex: 5, symbol: 'none',
+      data: pick((r) => r.mkt_hf), lineStyle: { width: 1.4, color: '#722ed1' }, itemStyle: { color: '#722ed1' },
+    },
+    {
+      name: '指数共识', type: 'line', xAxisIndex: 5, yAxisIndex: 5, symbol: 'none',
+      data: pick((r) => r.idx_herd), lineStyle: { width: 1, color: '#1677ff', opacity: 0.7 }, itemStyle: { color: '#1677ff' },
+    },
+    { name: 'S1派发', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 7,
+      itemStyle: { color: '#d9564c' }, data: flag('s1', 0.97), silent: true },
+    { name: 'S2耗尽', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 7,
+      itemStyle: { color: '#52c41a' }, data: flag('s2', 0.03), silent: true },
+    { name: '分裂日', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 5, symbol: 'diamond',
+      itemStyle: { color: '#faad14' }, data: flag('split', 0.5), silent: true },
+  ];
+}
+
+export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroHistoryPoint[]; hpiRows?: HpiQuadrantRow[] }) {
   // 与 HPI 四象限卡同组联动（缩放/十字光标同步）
   const connect = () => echarts.connect('pentad-macro');
   const screens = Grid.useBreakpoint();
@@ -115,27 +144,30 @@ export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] 
         { text: 'HS300 Vol20（20% / 35% 参考线）', top: 260, left: isMobile ? 4 : 8, textStyle: titleStyle },
         { text: '主题份额增长20日（原始事实）', top: 358, left: isMobile ? 4 : 8, textStyle: titleStyle },
         { text: '20日拆分ETF（滚动20交易日，只）', top: 474, left: isMobile ? 4 : 8, textStyle: titleStyle },
+        { text: '机构共识四象限（红点S1簇=阶段顶 · 绿点S2簇=阶段底 · 黄菱=分裂日）', top: 570, left: isMobile ? 4 : 8, textStyle: titleStyle },
       ],
+      // HPI 面板数据对齐到宏观日期轴
       grid: [
         { left, right, top: 46, height: 110 },
         { left, right, top: 184, height: 68 },
         { left, right, top: 282, height: 68 },
         { left, right, top: 380, height: 86 },
         { left, right, top: 496, height: 72 },
+        { left, right, top: 592, height: 64 },
       ],
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
-      xAxis: [0, 1, 2, 3, 4].map((gridIndex) => ({
+      xAxis: [0, 1, 2, 3, 4, 5].map((gridIndex) => ({
         type: 'category' as const,
         gridIndex,
         boundaryGap: false,
         data: dates,
         axisLabel: {
-          show: gridIndex === 4,
+          show: gridIndex === 5,
           fontSize: labelSize,
           color: MUTED,
           hideOverlap: true,
         },
-        axisTick: { show: gridIndex === 4 },
+        axisTick: { show: gridIndex === 5 },
         axisLine: { lineStyle: { color: '#d9d9d9' } },
       })),
       yAxis: [
@@ -181,12 +213,22 @@ export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] 
           axisLabel: { fontSize: labelSize, color: SPLIT_COLOR },
           splitLine: { lineStyle: { color: '#f0f0f0' } },
         },
+        {
+          type: 'value',
+          gridIndex: 5,
+          min: 0,
+          max: 1,
+          splitNumber: 2,
+          axisLabel: { formatter: (v: number) => `${v * 100}%`, fontSize: labelSize, color: '#722ed1' },
+          splitLine: { lineStyle: { color: '#f0f0f0' } },
+        },
       ],
       dataZoom: [
-        { type: 'inside', xAxisIndex: [0, 1, 2, 3, 4] },
-        { type: 'slider', xAxisIndex: [0, 1, 2, 3, 4], bottom: 6, height: 16, showDetail: false },
+        { type: 'inside', xAxisIndex: [0, 1, 2, 3, 4, 5] },
+        { type: 'slider', xAxisIndex: [0, 1, 2, 3, 4, 5], bottom: 6, height: 16, showDetail: false },
       ],
       series: [
+        ...buildHpiSeries(dates, hpiRows),
         {
           name: '沪深300',
           type: 'line',
@@ -286,5 +328,5 @@ export default function MacroHistoryChart({ rows }: { rows: MacroHistoryPoint[] 
   if (!option) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该区间没有可绘制的宏观事实" />;
   }
-  return <ThemedECharts onChartReady={connect} option={option} style={{ height: 660 }} notMerge />;
+  return <ThemedECharts onChartReady={connect} option={option} style={{ height: 760 }} notMerge />;
 }

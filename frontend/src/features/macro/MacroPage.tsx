@@ -7,7 +7,7 @@ import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '@/shared/format';
 import { MACRO_REGIMES } from '@/features/macro/regime';
 import MacroHistoryChart from '@/features/macro/MacroHistoryChart';
 import HpiQuadrantCard from '@/features/macro/HpiQuadrantCard';
-import { useMacroDaily, useMacroHistory } from '@/features/macro/useMacroDaily';
+import { useHpiQuadrant, useMacroDaily, useMacroHistory } from '@/features/macro/useMacroDaily';
 
 const { RangePicker } = DatePicker;
 
@@ -180,6 +180,7 @@ export default function MacroData() {
 
   const data = useMacroDaily({ page, pageSize, start, end });
   const history = useMacroHistory({ start, end });
+  const hpi = useHpiQuadrant(4000);
   const coverage = data.data?.coverage;
   const historyRows = history.data?.rows ?? [];
 
@@ -239,7 +240,7 @@ export default function MacroData() {
           <Alert type="error" showIcon message={`宏观走势加载失败：${String(history.error)}`} style={{ marginBottom: 12 }} />
         )}
         {historyRows.length ? (
-          <MacroHistoryChart rows={historyRows} />
+          <MacroHistoryChart rows={historyRows} hpiRows={hpi.data?.rows ?? []} />
         ) : (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
