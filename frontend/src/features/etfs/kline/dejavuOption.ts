@@ -7,9 +7,12 @@ const HERD_AREA = 'rgba(217, 86, 76, 0.10)';
 
 function stateLabel(point: DejavuPoint): string {
   if (point.pct_2y == null) return '历史不足，暂不判读';
-  if (point.pct_2y > 0.9) return '羊群态：路径高度重演，反弹质量差，不追';
+  if (point.pct_2y > 0.9) {
+    return '机构共振（共识态）：路径高度重演——需结合价格位置判读：'
+      + '高位=派发端共振（回避），低位=吸筹/割肉耗尽（买入信号）';
+  }
   if (point.pct_2y < 0.33) return '异质态：新路径新钱，赔率高但底脆';
-  return '常态区间';
+  return '常态区间：无显著共识';
 }
 
 /** 路径重复度时序：ratio 细线 + f5 主线，红底=两年分位>90% 的羊群日。 */
