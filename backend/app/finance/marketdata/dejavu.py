@@ -253,6 +253,8 @@ def refresh(conn: sqlite3.Connection, day: str, codes: Sequence[str],
     输入：day=交易日；codes=股票型 ETF 池；fetch 可注入（测试用），默认腾讯 m1 兜底。
     取数顺序：pentad-minutes 日档案（source='archive'）优先，单票缺档才走在线抓取
     （source='tencent_m1'）；档案整体缺失时退化为纯在线模式（本地开发/采集器故障）。
+    产品补 0 口径：bar 足量但无相似对的可测日记 ratio=0（无重演），与两年分位窗口一致；
+    仅完全无数据（缺档且抓取失败）才留空槽。
     输出：{"day", "total", "written", "failed", "from_archive"}；单票失败只计数不中断。
     副作用：upsert etf_dejavu；f5/pct 依赖同表历史，回填顺序必须从早到晚。
     """
@@ -276,7 +278,7 @@ def refresh(conn: sqlite3.Connection, day: str, codes: Sequence[str],
             prices, volumes = got
             ratio = compute_ratio(prices, volumes)
             if ratio is None:
-                continue
+                ratio = 0.0  # 可测日（足量 bar）但无相似对 = 无重演，产品口径记 0 而非跳过
             f5, pct = _derive(conn, code, day, ratio, trading_days)
             n_min = sum(1 for x in prices if x == x)
             upsert_rows(conn, [(day, code, ratio, f5, pct, n_min, source)])
@@ -346,9 +348,10 @@ class EtfDejavuService:
         day: str,
         codes: Sequence[str],
         report: Callable[..., None] | None = None,
+        fetch: Callable[[str, str], tuple[list[float], list[float]] | None] | None = None,
     ) -> dict[str, Any]:
         if report:
             report(f"dejavu 刷新 {day}：{len(codes)} 只")
-        return refresh(conn, day, codes)
+        return refresh(conn, day, codes, fetch=fetch)
 
 

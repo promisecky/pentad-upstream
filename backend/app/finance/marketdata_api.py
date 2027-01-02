@@ -313,6 +313,7 @@ class EtfDejavuWriter(Protocol):
         day: str,
         codes: Sequence[str],
         report: Any = None,
+        fetch: Any = None,
     ) -> dict[str, Any]:
         """刷新某交易日全池 dejavu（分钟输入：pentad-minutes 档案优先，腾讯 m1 兜底）。
 
