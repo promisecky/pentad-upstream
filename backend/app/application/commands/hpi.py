@@ -23,11 +23,28 @@ class RefreshMacroHpi:
     实现落点：`finance/macro/hpi.py`（经 `MacroWriter.write_hpi`）。
     """
 
-    def __init__(self, macro_writer: MacroWriter) -> None:
+    def __init__(self, macro_writer: MacroWriter, calendar: Any) -> None:
         self.macro_writer = macro_writer
+        self.calendar = calendar
 
     def run(self, day: str, report: Any = None) -> dict[str, Any]:
         written = self.macro_writer.write_hpi(day)
         if report:
             report(f"HPI 象限 {day}：{'写入' if written else '缺腿跳过'}")
         return {"day": day, "written": written}
+
+    def run_range(self, start: str, end: str, report: Any = None) -> dict[str, Any]:
+        """按区间重放象限行（rebuild 任务链尾步；与 scripts/backfill 同一函数，纯表计算）。
+
+        输入：start/end=交易日区间；须在 `RebuildEtfDejavu` 之后执行（读 pct_2y）。
+        输出：{"start", "end", "written", "skipped"}；缺腿日计入 skipped 不抛错。
+        副作用：仅幂等 upsert `fact_macro_hpi_daily` 区间行。
+        """
+        days = self.calendar.trading_days(start, end)
+        written = 0
+        for d in days:
+            if self.macro_writer.write_hpi(d):
+                written += 1
+        if report:
+            report(f"HPI 区间重放 {start}~{end}：写入 {written}/{len(days)}")
+        return {"start": start, "end": end, "written": written, "skipped": len(days) - written}

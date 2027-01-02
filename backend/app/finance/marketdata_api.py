@@ -322,6 +322,25 @@ class EtfDejavuWriter(Protocol):
         """
         ...
 
+    def rebuild(
+        self,
+        conn: sqlite3.Connection,
+        start: str,
+        end: str,
+        report: Any = None,
+        minutes_dir: Any = None,
+    ) -> dict[str, Any]:
+        """按区间从分钟档案重建 etf_dejavu（冷启动/口径变更的全量重放入口）。
+
+        与 refresh 共享计算核（compute_ratio）与写入口（upsert_rows）；
+        输入约定 `{PENTAD_MINUTES_DIR}/etf_mins|dump/etf_mins_1min_YYYY-MM.parquet`
+        （官方月度包）+ `daily/etf_mins_{day}.jsonl.gz`（自采补最新月）；
+        阶段二自动全表重算 f5/pct_2y（日历窗口，补插历史会改变后续分位）。
+        返回 `{"start", "end", "days", "rows", "months", "daily_supplement", "windows"}`；
+        档案目录未配置返回 `{"error": ...}` 不抛错。
+        """
+        ...
+
 
 _DEJAVU: EtfDejavuReader | None = None
 

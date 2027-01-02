@@ -13,7 +13,7 @@ from typing import Any
 from app.application.agent import CategoryAgentService
 from app.application.commands.calendar import RefreshCalendar
 from app.application.commands.classification import ManageEtfClassification
-from app.application.commands.dejavu import RefreshEtfDejavu
+from app.application.commands.dejavu import RebuildEtfDejavu, RefreshEtfDejavu
 from app.application.commands.etf_auto_classify import AutoClassifyNewEtfs
 from app.application.commands.etf_list import RefreshEtfList
 from app.application.commands.flows import RefreshEtfFlows
@@ -91,6 +91,7 @@ class Application:
     shares: BackfillShares
     flows: RefreshEtfFlows
     dejavu: RefreshEtfDejavu
+    dejavu_rebuild: RebuildEtfDejavu
     hpi: RefreshMacroHpi
     rebuild: RebuildAllData
     settlement: SettleTradingDay
@@ -134,7 +135,8 @@ def build_application() -> Application:
         shares=BackfillShares(readers.calendar, market_writer, repair=repair),
         flows=RefreshEtfFlows(get_etf_flows_writer()),
         dejavu=RefreshEtfDejavu(get_etf_dejavu_writer(), readers.classification),
-        hpi=RefreshMacroHpi(get_macro_writer()),
+        dejavu_rebuild=RebuildEtfDejavu(get_etf_dejavu_writer()),
+        hpi=RefreshMacroHpi(get_macro_writer(), readers.calendar),
         rebuild=RebuildAllData(
             readers.calendar,
             get_calendar_writer(),

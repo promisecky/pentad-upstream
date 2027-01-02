@@ -118,6 +118,31 @@ fact_macro_breadth / fact_macro_split_* 同域），现居 marketdata 域属历�
   - 记录页宏观四象限背景可选叠加簇密度；
   - 密度线（S1 20日 / S2 10日）保持**前端纯计算**——密度是视图不是事实，不物化。
 
+## 4.5 重建设计：表是档案的投影（2027-01-02 增补，用户提出）
+
+与全天候同构的双入口——**日更 patch（19:10）走当天文件，初始化 rebuild 走历史文件，
+共享同一计算核（compute_ratio）与同一写入口（upsert_rows）**：
+
+```
+分钟档案（不可变真相源）
+  ├─ etf_mins|dump/etf_mins_1min_YYYY-MM.parquet   官方月度包（历史主体）
+  └─ daily/etf_mins_YYYY-MM-DD.jsonl.gz            自采日文件（补最新月空窗）
+        │ RebuildEtfDejavu(start, end)             POST /api/ops/dejavu/rebuild
+        ▼ 阶段一：逐日逐票 compute_ratio（补 0 口径，source='rebuild'）
+   etf_dejavu ──阶段二：recompute_windows 全表重算 f5/pct_2y──▶ （日历窗口，与 _derive 逐位一致；
+        │                                                      补插历史必然改变后续分位，故整窗重放）
+        ▼ RefreshMacroHpi.run_range（纯表重放）
+   fact_macro_hpi_daily
+```
+
+要点：
+- **拉文件是运维步骤，不进任务**——rebuild 只认约定目录（OSS 冷归档按需 pull_oss/直传落盘）；
+- **不塞进 RebuildAllData**：输入层（分钟文件 vs L1 表）、耗时（小时级 vs 分钟级）、
+  触发场景（档案/口径变了 vs 日线坏了）都不同，作为并列的第二重建入口；
+- 使用场景：新机器冷启动、compute_ratio 阈值/槽位规则迭代后的全量重放、档案修复回灌；
+- 口径一致性由 `recompute_windows` 与 `_derive` 逐位对齐保证（上中位、严格小于、
+  min_periods 3/200），E2E 验证见阶段 A 提交记录。
+
 ## 5. 实施顺序与验收
 
 | 阶段 | 内容 | 验收 |

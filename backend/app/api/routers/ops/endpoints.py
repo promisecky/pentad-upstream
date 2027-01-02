@@ -138,6 +138,33 @@ def refresh_flows(body: Optional[FlowsRefreshBody] = None) -> dict[str, Any]:  #
     return _submit("flows", "重建份额流量", lambda report: application.flows.run(full=full, report=report))
 
 
+class DejavuRebuildBody(BaseModel):
+    start: str
+    end: str
+
+
+@router.post("/dejavu/rebuild")
+def rebuild_dejavu(body: DejavuRebuildBody) -> dict[str, Any]:
+    """共识簇链重建（手动触发，TaskRunner 串行）：分钟档案 → etf_dejavu → HPI 象限。
+
+    语义：表是档案的投影——按区间从 `{PENTAD_MINUTES_DIR}` 约定文件全量重放
+    （官方月度包优先，自采日文件补最新月），阶段二自动全表重算 f5/pct_2y，
+    随后重放区间内 `fact_macro_hpi_daily`。用于冷启动入库与 compute_ratio 口径变更；
+    与 19:10 日更 patch 共享同一计算核与唯一写入口。档案文件未落位属运维问题，
+    任务回执会如实报告跳过的交易日。
+    """
+    application = get_application()
+    key = f"dejavu_rebuild:{body.start}:{body.end}"
+    return _submit(
+        key,
+        f"重建共识簇 {body.start}~{body.end}",
+        lambda report: [
+            application.dejavu_rebuild.run(body.start, body.end, report),
+            application.hpi.run_range(body.start, body.end, report),
+        ][-1],
+    )
+
+
 @router.get("/quality")
 def data_quality(limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
     """只读运行 ETF 原始数据与派生口径自检，并附带建议的派生修复计划。"""

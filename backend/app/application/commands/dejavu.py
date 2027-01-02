@@ -35,3 +35,28 @@ class RefreshEtfDejavu:
         if report:
             report(f"dejavu 刷新 {day}：权益池 {len(codes)} 只")
         return self.dejavu_writer.refresh(conn, day, codes, report=report)
+
+
+class RebuildEtfDejavu:
+    """从分钟档案文件按区间重建 `etf_dejavu`（表是档案的投影，可删可重放）。
+
+    业务作用：冷启动入库与口径变更（compute_ratio 阈值/槽位规则调整）后的全量重放——
+    与全天候 `run_allweather_numpy` 同构：日更 patch（19:10 RefreshEtfDejavu）走当天文件，
+    初始化 rebuild 走历史文件，两者共享同一计算核与同一写入口（SOP 单一写者）。
+    输入：start/end=交易日区间；档案命名契约见 `marketdata_api.EtfDejavuWriter.rebuild`
+    （官方月度包优先，自采日文件补最新月）；档案由 pentad-minutes 采集或 OSS 拉取落盘，
+    "把文件放到位"是运维步骤，本用例只认约定目录，不负责下载。
+    输出：rebuild 回执（days/rows/months/daily_supplement/windows）；档案未配置返回 error 字段。
+    副作用：仅经唯一写入口 upsert `etf_dejavu` 并全表重算 f5/pct_2y；
+    不写象限表——HPI 重放由 `RefreshMacroHpi.run_range` 在同一任务链后续执行。
+    失败：不抛错；缺档案的交易日在回执中跳过，交 Ops 页观察。
+    实现落点：`marketdata/dejavu.py::rebuild`。
+    """
+
+    def __init__(self, dejavu_writer: EtfDejavuWriter) -> None:
+        self.dejavu_writer = dejavu_writer
+
+    def run(self, start: str, end: str, report: Any = None,
+            minutes_dir: str | None = None) -> dict[str, Any]:
+        conn = get_conn()
+        return self.dejavu_writer.rebuild(conn, start, end, report=report, minutes_dir=minutes_dir)

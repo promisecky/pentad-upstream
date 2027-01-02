@@ -4,5 +4,7 @@ requests
 akshare
 pandas
 pyyaml
+# dejavu 重建读取官方月度分钟包（marketdata/dejavu.py::_month_from_official）
+duckdb
 pytest
 ruff

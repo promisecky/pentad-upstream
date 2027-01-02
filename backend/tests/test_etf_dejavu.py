@@ -27,14 +27,14 @@ def _flat_bars():
     """240 根恒定价格 + 恒定量：无重演片段（相似对可无或全不命中）。"""
     prices = [1.0] * 240
     volumes = [100.0] * 240
-    return prices, volumes
+    return prices, volumes, None
 
 
 def _varying_bars():
     """正弦价格 + 递增量：存在结构相似对（与 flat 形成对照即可，不断言具体值）。"""
     prices = [1.0 + 0.005 * math.sin(i / 7.0) for i in range(240)]
     volumes = [100.0 + i for i in range(240)]
-    return prices, volumes
+    return prices, volumes, None
 
 
 def test_refresh_zero_fill_and_receipt():
