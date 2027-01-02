@@ -51,6 +51,12 @@ pentad 后端 · 19:10 一个 TaskRunner 任务，内部串行两个用例：
 - 历史回填通道（低频、手动）：官方月度包 → `scripts/ingest_dump.py` → OSS `etf-mins-dump/`。
   **ECS 不保存 8 亿行全量档案**（磁盘/IO 预算不允许），ECS 只有 31 天滚动窗口；
   研究用全量在 Mac + OSS。
+- **三层架构定稿（2027-01-02 用户决策）**：OSS `pentad-stable-file` = 原始层（永久唯一事实源：
+  月度包/merged 单文件/daily/legacy gz）；pentad 主库 = 应用层（`etf_dejavu`、
+  `fact_macro_hpi_daily` 等物化事实）；ECS = 算力通道——后续因子演化需要原始分时时用
+  `pentad-minutes/scripts/pull_oss.py` 从 OSS **内网端点**按需拉取（同区域免流量费，
+  merged 5.7G 分钟级，默认落 `/root/pentad-data/minutes/`），用完可不常驻。
+  月度包持续演化节奏：官方包月更（手动）+ daily 自采（15:35 自动）双轨，缺月先 daily 后补包。
 - 收尾清理：`pentad-dump@a/@b`、`pentad-minutes.service`（tushare 常驻抓取）确认资质
   已到期后 disable+mask，单元文件保留作历史。
 
