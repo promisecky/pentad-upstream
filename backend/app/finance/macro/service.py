@@ -58,6 +58,33 @@ class MacroService:
         """区间拆分日度事实行（只读）：委托共享事实仓，表缺失时返回空列表。"""
         return analytics_repo.list_macro_split_facts(conn, start=start, end=end)
 
+    def hpi_series(self, conn: Any, limit: int = 500) -> list[dict[str, Any]]:
+        """机构共识四象限时序（只读）：委托 `macro/hpi.hpi_series`，conn=None 用线程共享连接。"""
+        from app.finance.macro import hpi
+
+        if conn is None:
+            conn = get_conn()
+        return hpi.hpi_series(conn, limit)
+
+    def write_hpi(self, day: str) -> bool:
+        """计算并幂等写入某日 `fact_macro_hpi_daily` 一行（唯一写入口）。
+
+        业务作用：机构共识簇的日更事实生产，19:10 任务链在 dejavu 刷新之后调用；
+        历史区间回填走 scripts/backfill_hpi_quadrant.py（同一 compute/upsert 函数）。
+        输入：day=交易日；依赖当日 etf_dejavu 三腿 pct_2y 与 etf_daily 收盘窗口。
+        输出：写入成功 True；任一腿缺读数 False（不写行、不补 0）。
+        副作用：仅 upsert fact_macro_hpi_daily；纯表计算，不联网。
+        """
+        from app.finance.macro import hpi
+
+        conn = get_conn()
+        row = hpi.compute_quadrant(conn, day)
+        if row is None:
+            return False
+        hpi.upsert_hpi(conn, row)
+        conn.commit()
+        return True
+
     def split_event_rows(
         self, conn: Any, start: str | None = None, end: str | None = None
     ) -> list[dict[str, Any]]:

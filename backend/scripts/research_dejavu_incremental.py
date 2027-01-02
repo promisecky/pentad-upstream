@@ -34,8 +34,12 @@ def main() -> None:
     args = ap.parse_args()
 
     mc = duckdb.connect(MINUTES_DB, read_only=True)
+    mc.execute("SET memory_limit='8GB'")
+    mc.execute("SET threads=4")
+    mc.execute("SET preserve_insertion_order=false")
+    # 枚举 code 走不去重视图：minute_bars 的窗口去重在无 code 谓词时要全表排序，会 OOM
     codes = [r[0] for r in mc.execute(
-        f"SELECT DISTINCT code FROM minute_bars WHERE trade_date >= DATE '{args.since}' ORDER BY code").fetchall()]
+        f"SELECT DISTINCT code FROM minute_bars_raw WHERE trade_date >= DATE '{args.since}' ORDER BY code").fetchall()]
     print(f"待算 {len(codes)} 只（≥{args.since}）")
     frames = []
     for i, code in enumerate(codes):

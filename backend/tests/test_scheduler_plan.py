@@ -39,7 +39,11 @@ class _Calendar:
 
 
 class _Action:
+    def __init__(self) -> None:
+        self.calls = 0
+
     def run(self, *args, **kwargs):
+        self.calls += 1
         return {}
 
 
@@ -61,6 +65,7 @@ class _App:
         self.snapshot = _Action()
         self.today = _Action()
         self.dejavu = _Action()
+        self.hpi = _Action()
         self.tasks = _Tasks(success, active, retry_blocked)
 
 
@@ -148,8 +153,11 @@ def test_dejavu_runs_after_close_on_trading_day():
             "settlement:2026-12-14:18:30",
         }
     )
-    keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 19, 10), None)}
-    assert keys == {"etf_dejavu:2026-12-14"}
+    jobs = due_jobs(app, datetime(2026, 12, 14, 19, 10), None)
+    assert {job.key for job in jobs} == {"etf_dejavu:2026-12-14"}
+    # 任务链：同一 DueJob 内先 dejavu 后 hpi（象限层依赖当日 pct_2y）
+    jobs[0].fn(report=None)
+    assert app.dejavu.calls == 1 and app.hpi.calls == 1
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 19, 9), None)}
     assert "etf_dejavu:2026-12-14" not in keys
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 13, 19, 30), None)}

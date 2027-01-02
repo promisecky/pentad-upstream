@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """防御"被刺日"与真反转识别（只读研究，因果口径）。
 
 事件：引擎 state=defense 且当日全市场普涨（fact_macro_daily.ret1_up_ratio≥0.70）。

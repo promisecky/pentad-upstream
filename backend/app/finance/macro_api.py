@@ -73,6 +73,11 @@ class MacroReader(Protocol):
         输入不足以判定时返回 None。不落库、不读库。"""
         ...
 
+    def hpi_series(self, conn: sqlite3.Connection | None, limit: int = 500) -> list[dict[str, Any]]:
+        """机构共识四象限日度事实时序（升序，最近 limit 天）；只读 `fact_macro_hpi_daily`。
+        簇密度线（S1 20日 / S2 10日）是前端视图口径，不在事实层物化。"""
+        ...
+
 
 class MacroWriter(Protocol):
     """L2 宏观事实重建接口：只写 `fact_macro_*` 派生表，不触碰 L1 原始表。"""
@@ -94,6 +99,17 @@ class MacroWriter(Protocol):
     def backfill_up_ratio_ma10(self) -> dict[str, Any]:
         """补齐历史 `up_ratio_ma10` 列（种子恢复后的一次性口径修复）；只写
         `fact_macro_daily`，返回更新行数。"""
+        ...
+
+    def write_hpi(self, day: str) -> bool:
+        """计算并写入某交易日 `fact_macro_hpi_daily` 一行（唯一写入口）。
+
+        输入语义：day=交易日；读数依赖当日 `etf_dejavu`（三腿 pct_2y 齐备）与
+        `etf_daily`（120 日收盘窗口），必须在 RefreshEtfDejavu 之后执行。
+        输出：写入成功 True；任一腿缺读数返回 False 且不写行（断档如实反映）。
+        副作用：仅幂等 upsert 该表当日行；纯表计算，不联网。
+        实现落点：`macro/hpi.py`（compute_quadrant/upsert_hpi）。
+        """
         ...
 
 

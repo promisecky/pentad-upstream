@@ -15,13 +15,16 @@
 
 写入路径唯一：`refresh` 只经 `RefreshEtfDejavu` 用例（TaskRunner 串行）；
 历史回填走 scripts/backfill_etf_dejavu.py（同一 upsert）。读接口严格只读。
-盘中分钟源：腾讯 m1（close 近似 VWAP，source='tencent_m1'，与档案口径差约 ±0.01，
-分位判断方向可靠）；Tushare 资质恢复后可切换精确口径，source 字段区分。
+分钟输入两级：主源为 pentad-minutes 日档案（`PENTAD_MINUTES_DIR/daily/etf_mins_{day}.jsonl.gz`，
+source='archive'）；单票缺档时用进程内腾讯 m1 兜底（source='tencent_m1'，close 近似 VWAP，
+与档案口径差约 ±0.01，分位判断方向可靠）。HPI 象限层已迁至 macro 域（`finance/macro/hpi.py`）。
 """
 
 from __future__ import annotations
 
+import gzip
 import json
+import os
 import sqlite3
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -29,7 +32,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.config import HTTP_TIMEOUT
-from app.finance.data.marketdata_schema import T_ETF_DAILY, T_ETF_DEJAVU, T_HPI_QUADRANT
+from app.finance.data.marketdata_schema import T_ETF_DEJAVU
 
 EPS2 = 0.75 ** 2
 PRICE_TOL = 0.01
@@ -154,6 +157,55 @@ def fetch_minute_closes(code: str, day: str) -> tuple[list[float], list[float]] 
     return prices, volumes
 
 
+# ---------- 分钟输入：pentad-minutes 日档案（主源） ----------
+
+MINUTES_DIR = os.environ.get("PENTAD_MINUTES_DIR", "")
+
+
+def load_archive_bars(day: str) -> dict[str, tuple[list[float], list[float]]]:
+    """读 pentad-minutes 日档案 → {code: (槽位对齐 close, vol)}；未配置/缺文件返回 {}。
+
+    档案契约（docs/intraday-hpi-production-plan.md §1）：JSONL 行含
+    code/bar_time/close/vol，bar_time 为区间结束时刻，vol=股，价格为未复权原始价
+    （复权铁律：分时只用于日内微结构，跨日收益一律走 etf_daily）。
+    槽位口径与 `fetch_minute_closes` 完全一致：上午 09:30~11:29→0..119，
+    下午 13:00~14:59→120..239，跳过 11:30/午休/15:00 集合竞价 bar。
+    单行解析失败静默跳过（档案崩溃安全由每票独立成员保证）。
+    """
+    if not MINUTES_DIR:
+        return {}
+    path = os.path.join(MINUTES_DIR, "daily", f"etf_mins_{day}.jsonl.gz")
+    if not os.path.exists(path):
+        return {}
+    acc: dict[str, list[list[float]]] = {}
+    try:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    b = json.loads(line)
+                    if b.get("trade_date") != day or b.get("freq", "1min") != "1min":
+                        continue
+                    hh, mm = int(b["bar_time"][11:13]), int(b["bar_time"][14:16])
+                    if hh < 12:
+                        if hh == 11 and mm >= 30:
+                            continue
+                        slot = hh * 60 + mm - 570
+                    elif hh == 12 or hh >= 15:
+                        continue
+                    else:
+                        slot = 120 + hh * 60 + mm - 780
+                    if not (0 <= slot < N):
+                        continue
+                    arr = acc.setdefault(b["code"], [[float("nan")] * N, [float("nan")] * N])
+                    arr[0][slot] = float(b["close"])
+                    arr[1][slot] = float(b["vol"])
+                except (KeyError, ValueError, TypeError):
+                    continue
+    except OSError:
+        return {}
+    return {c: (p, v) for c, (p, v) in acc.items() if sum(1 for x in p if x == x) >= MIN_BARS}
+
+
 # ---------- 存储（增 / 查） ----------
 
 def upsert_rows(conn: sqlite3.Connection, rows: Sequence[tuple]) -> int:
@@ -198,18 +250,27 @@ def refresh(conn: sqlite3.Connection, day: str, codes: Sequence[str],
             ) -> dict[str, Any]:
     """刷新某交易日全池 dejavu（唯一日常写入口，TaskRunner 串行调用）。
 
-    输入：day=交易日；codes=股票型 ETF 池；fetch 可注入（测试用），默认腾讯 m1。
-    输出：{"day", "total", "written", "failed"}；单票失败只计数不中断。
+    输入：day=交易日；codes=股票型 ETF 池；fetch 可注入（测试用），默认腾讯 m1 兜底。
+    取数顺序：pentad-minutes 日档案（source='archive'）优先，单票缺档才走在线抓取
+    （source='tencent_m1'）；档案整体缺失时退化为纯在线模式（本地开发/采集器故障）。
+    输出：{"day", "total", "written", "failed", "from_archive"}；单票失败只计数不中断。
     副作用：upsert etf_dejavu；f5/pct 依赖同表历史，回填顺序必须从早到晚。
     """
     fetcher = fetch or fetch_minute_closes
     from app.finance.calendar_api import get_calendar_reader
 
+    archive = load_archive_bars(day)
     trading_days = get_calendar_reader().trading_days()
-    written = failed = 0
+    written = failed = from_archive = 0
     for code in codes:
         try:
-            got = fetcher(code, day)
+            got = archive.get(code)
+            if got is not None:
+                source = "archive"
+                from_archive += 1
+            else:
+                got = fetcher(code, day)
+                source = "tencent_m1"
             if got is None:
                 continue
             prices, volumes = got
@@ -218,12 +279,13 @@ def refresh(conn: sqlite3.Connection, day: str, codes: Sequence[str],
                 continue
             f5, pct = _derive(conn, code, day, ratio, trading_days)
             n_min = sum(1 for x in prices if x == x)
-            upsert_rows(conn, [(day, code, ratio, f5, pct, n_min, "tencent_m1")])
+            upsert_rows(conn, [(day, code, ratio, f5, pct, n_min, source)])
             written += 1
         except Exception:  # noqa: BLE001 — 单票网络/数据异常不阻断整批
             failed += 1
     conn.commit()
-    return {"day": day, "total": len(codes), "written": written, "failed": failed}
+    return {"day": day, "total": len(codes), "written": written, "failed": failed,
+            "from_archive": from_archive}
 
 
 # ---------- 只读查询 ----------
@@ -278,21 +340,6 @@ class EtfDejavuService:
             conn = get_conn()
         return latest_day(conn)
 
-    def quadrant_series(self, conn: sqlite3.Connection | None, limit: int = 500) -> list[dict[str, Any]]:
-        if conn is None:
-            from app.core.db import get_conn
-
-            conn = get_conn()
-        return quadrant_series(conn, limit)
-
-    def write_quadrant(self, conn: sqlite3.Connection, day: str) -> bool:
-        row = compute_quadrant(conn, day)
-        if row is None:
-            return False
-        upsert_quadrant(conn, row)
-        conn.commit()
-        return True
-
     def refresh(
         self,
         conn: sqlite3.Connection,
@@ -305,61 +352,3 @@ class EtfDejavuService:
         return refresh(conn, day, codes)
 
 
-# ---------- HPI 四象限日志（只记录，不决策） ----------
-
-LEGS = (("idx", "510300"), ("off", "159915"), ("def", "510880"))
-
-
-def compute_quadrant(conn: sqlite3.Connection, day: str) -> dict[str, Any] | None:
-    """算某日三腿的（位置, 共识）读数与冻结信号位。位置=120日区间分位（etf_daily 收盘），
-    共识=当日 etf_dejavu.pct_2y。三腿任一缺读数返回 None。"""
-    out: dict[str, Any] = {"date": day}
-    for tag, code in LEGS:
-        row = conn.execute(
-            f"SELECT pct_2y FROM {T_ETF_DEJAVU} WHERE code=? AND date=?", (code, day)).fetchone()
-        px = conn.execute(
-            f"SELECT close FROM {T_ETF_DAILY} WHERE code=? AND date<=? ORDER BY date DESC LIMIT 120",
-            (code, day)).fetchall()
-        if row is None or row[0] is None or len(px) < 60:
-            return None
-        closes = [r[0] for r in px]
-        lo, hi = min(closes), max(closes)
-        out[f"{tag}_pos"] = (closes[0] - lo) / (hi - lo) if hi > lo else 0.5
-        out[f"{tag}_herd"] = row[0]
-    mkt = conn.execute(
-        f"SELECT COUNT(*), SUM(CASE WHEN pct_2y > 0.9 THEN 1 ELSE 0 END) "
-        f"FROM {T_ETF_DEJAVU} WHERE date=? AND pct_2y IS NOT NULL", (day,)).fetchone()
-    out["mkt_n"] = int(mkt[0] or 0)
-    out["mkt_hf"] = (mkt[1] or 0) / mkt[0] if mkt[0] else None
-    # S2 冻结为并集口径（t=+3.01 优于单腿/全市场/交集）：指数自身共振 或 全市场共识高三档
-    mkt_high = bool(out["mkt_hf"] is not None and out["mkt_hf"] > 0.20)
-    out["s1"] = int(out["off_herd"] > 0.9 and out["off_pos"] > 0.8)
-    out["s2"] = int(out["idx_pos"] < 0.2
-                    and (out["idx_herd"] > 0.9 or mkt_high))
-    out["split"] = int(out["idx_herd"] > 0.9
-                       and sorted([out["off_herd"], out["def_herd"]])[0] < 0.5)
-    return out
-
-
-def upsert_quadrant(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
-    """四象限日志唯一写入口（日更任务与历史回填共用）。"""
-    conn.execute(
-        f"INSERT OR REPLACE INTO {T_HPI_QUADRANT} "
-        "(date, idx_pos, idx_herd, off_pos, off_herd, def_pos, def_herd, mkt_hf, mkt_n, "
-        " s1, s2, split, generated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (row["date"], row["idx_pos"], row["idx_herd"], row["off_pos"], row["off_herd"],
-         row["def_pos"], row["def_herd"], row.get("mkt_hf"), row.get("mkt_n", 0),
-         row["s1"], row["s2"], row["split"],
-         datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-
-
-def quadrant_series(conn: sqlite3.Connection, limit: int = 500) -> list[dict[str, Any]]:
-    """四象限日志时序（升序）。只读。"""
-    rows = conn.execute(
-        f"SELECT date, idx_pos, idx_herd, off_pos, off_herd, def_pos, def_herd, "
-        f"mkt_hf, mkt_n, s1, s2, split "
-        f"FROM {T_HPI_QUADRANT} ORDER BY date DESC LIMIT ?", (limit,)).fetchall()
-    keys = ("date", "idx_pos", "idx_herd", "off_pos", "off_herd", "def_pos", "def_herd",
-            "mkt_hf", "mkt_n", "s1", "s2", "split")
-    return [dict(zip(keys, r)) for r in reversed(rows)]

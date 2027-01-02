@@ -224,7 +224,7 @@ export const fetchKline = (code: string, period: KlinePeriod, limit: number, liv
   );
 
 export const fetchHpiQuadrant = (limit = 800) =>
-  getJson<HpiQuadrantResponse>(`/api/etfs/hpi/quadrant?limit=${limit}`);
+  getJson<HpiQuadrantResponse>(`/api/macro/hpi?limit=${limit}`);
 
 export const fetchDejavu = (code: string, limit = 1500) =>
   getJson<DejavuResponse>(`/api/etfs/${code}/dejavu?limit=${limit}`);

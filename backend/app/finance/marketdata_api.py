@@ -303,10 +303,6 @@ class EtfDejavuReader(Protocol):
         """表内最新交易日（调度幂等参考）；只读。"""
         ...
 
-    def quadrant_series(self, conn: sqlite3.Connection | None, limit: int = 500) -> list[dict[str, Any]]:
-        """HPI 四象限日志时序（只记录不决策）；只读。"""
-        ...
-
 
 class EtfDejavuWriter(Protocol):
     """`etf_dejavu` 唯一写接口；只应经 `RefreshEtfDejavu` 用例由 TaskRunner 串行触发。"""
@@ -318,10 +314,10 @@ class EtfDejavuWriter(Protocol):
         codes: Sequence[str],
         report: Any = None,
     ) -> dict[str, Any]:
-        """刷新某交易日全池 dejavu（腾讯 m1，close≈VWAP）。
+        """刷新某交易日全池 dejavu（分钟输入：pentad-minutes 档案优先，腾讯 m1 兜底）。
 
-        返回 `{"day", "total", "written", "failed"}`；单票失败计数不中断；
-        f5/pct 依赖同表历史，回填必须从早到晚。
+        返回 `{"day", "total", "written", "failed", "from_archive"}`；单票失败计数不中断；
+        f5/pct 依赖同表历史，回填必须从早到晚。source 列区分 provenance。
         """
         ...
 

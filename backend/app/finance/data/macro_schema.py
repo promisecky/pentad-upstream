@@ -10,8 +10,9 @@ T_FACT_MACRO_BREADTH = "fact_macro_breadth"
 T_FACT_MACRO_SPLIT_DAILY = "fact_macro_split_daily"
 T_FACT_MACRO_SPLIT_EVENT = "fact_macro_split_event"
 T_FACT_MACRO_INTRADAY = "fact_macro_intraday"
+T_FACT_MACRO_HPI = "fact_macro_hpi_daily"
 
-SCHEMA = """
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS fact_macro_daily (
     signal_date TEXT PRIMARY KEY,
     hs300_close REAL,
@@ -94,6 +95,25 @@ CREATE TABLE IF NOT EXISTS fact_macro_intraday (
     theme_share_growth20 REAL,
     PRIMARY KEY (trade_date, ts)
 );
+-- 机构共识四象限日度事实（只记录不决策）：三腿（指数510300/进攻159915/防御510880）的
+-- 位置×共识读数 + 冻结信号位（S1 派发簇/S2 吸筹簇/SPLIT 结构分裂）+ 全市场共识份额。
+-- 输入仅 etf_dejavu.pct_2y 与 etf_daily 收盘（120 日区间分位），纯表计算不联网；
+-- 唯一写者 RefreshMacroHpi（19:10 任务链），macro NumPy 重建不触碰本表。
+CREATE TABLE IF NOT EXISTS {T_FACT_MACRO_HPI} (
+    date TEXT PRIMARY KEY,
+    idx_pos REAL,
+    idx_herd REAL,
+    off_pos REAL,
+    off_herd REAL,
+    def_pos REAL,
+    def_herd REAL,
+    mkt_hf REAL,
+    mkt_n INTEGER NOT NULL DEFAULT 0,
+    s1 INTEGER NOT NULL DEFAULT 0,
+    s2 INTEGER NOT NULL DEFAULT 0,
+    split INTEGER NOT NULL DEFAULT 0,
+    generated_at TEXT
+);
 """
 
 
@@ -138,5 +158,20 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
                 conn.execute("ALTER TABLE fact_macro_daily DROP COLUMN theme_risk_multiplier")
         except sqlite3.OperationalError:
             pass
+    # 一次性迁移：HPI 象限日志原寄居 marketdata 域（hpi_quadrant_log），
+    # 属市场级 L2 事实，迁入 macro 域 fact_macro_hpi_daily 后删除旧表。
+    old_cols = {row["name"] for row in conn.execute("PRAGMA table_info(hpi_quadrant_log)")}
+    if "date" in old_cols:  # 旧表存在（无论列代际）即迁移并删除
+        has_mkt = "mkt_hf" in old_cols
+        with conn:
+            conn.execute(
+                f"INSERT OR IGNORE INTO {T_FACT_MACRO_HPI} "
+                "(date, idx_pos, idx_herd, off_pos, off_herd, def_pos, def_herd, "
+                " mkt_hf, mkt_n, s1, s2, split, generated_at) "
+                f"SELECT date, idx_pos, idx_herd, off_pos, off_herd, def_pos, def_herd, "
+                f"       {'mkt_hf' if has_mkt else 'NULL'}, "
+                f"       {'mkt_n' if has_mkt else '0'}, "
+                "       s1, s2, split, generated_at FROM hpi_quadrant_log")
+            conn.execute("DROP TABLE hpi_quadrant_log")
 
 

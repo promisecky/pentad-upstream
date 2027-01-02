@@ -32,6 +32,7 @@ class SchedulerApp(Protocol):
     snapshot: Any
     today: Any
     dejavu: Any
+    hpi: Any
     tasks: TaskRunner
 
 
@@ -47,6 +48,17 @@ def _run_and_warm(app: SchedulerApp, report: Any, run: Any) -> Any:
     result = run()
     app.today.warm()
     return result
+
+
+def _run_dejavu_hpi(app: SchedulerApp, day: str, report: Any) -> dict[str, Any]:
+    """19:10 共识簇链：先刷 etf_dejavu（档案优先），成功后再写 HPI 象限事实。
+
+    顺序即依赖：象限层读当日 pct_2y，dejavu 未写成功时象限自然缺腿跳过；
+    两步各自幂等，任务重试安全。返回两步回执合并，供 TaskRunner 记录。
+    """
+    dejavu = app.dejavu.run(day, report=report)
+    hpi = app.hpi.run(day, report=report)
+    return {"dejavu": dejavu, "hpi": hpi}
 
 
 def _at_or_after(now: datetime, at: tuple[int, int]) -> bool:
@@ -141,7 +153,8 @@ def due_jobs(
                     )
                 )
 
-    # 3.5) 路径重复度：交易日 19:10（当日分钟线完整，盘后结算之后）
+    # 3.5) 共识簇链：交易日 19:10 先刷 dejavu（档案优先，采集器 15:35 已落档），
+    #      再写 HPI 象限事实；同一 TaskRunner 任务串行，保证象限读到当日 pct_2y。
     if app.calendar.is_trading_day(today) and _at_or_after(now, (19, 10)):
         key = f"etf_dejavu:{today}"
         if (
@@ -152,8 +165,8 @@ def due_jobs(
             jobs.append(
                 DueJob(
                     key,
-                    "刷新路径重复度",
-                    lambda report, day=today: app.dejavu.run(day, report=report),
+                    "刷新路径重复度+共识簇",
+                    lambda report, day=today: _run_dejavu_hpi(app, day, report),
                 )
             )
 

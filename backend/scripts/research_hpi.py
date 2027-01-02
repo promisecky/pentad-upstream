@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """HPI（羊群-位置交互因子）验证（只读研究，clean-room 冻结口径）。
 
 冻结定义：
@@ -17,8 +16,8 @@ from __future__ import annotations
 import os
 import sqlite3
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 PENTAD_DB = os.environ.get("PENTAD_DB", "../data/dailyscope.db")
 
@@ -130,9 +129,6 @@ def main() -> None:
     print(f"  → 27格中 S1 符号正确（负）: {consistency}/{total}")
 
     print("\n【4】单票截面复制（2019+，前向10日相对同类中位收益）")
-    cat = sqlite3.connect(f"file:{PENTAD_DB}?mode=ro", uri=True)
-    cmap = dict(cat.execute("SELECT code, category FROM etf_category").fetchall())
-    cat.close()
     pxp = px.pivot(index="date", columns="code", values="close").sort_index()
     rets = pxp.pct_change(fill_method=None)
     fwd10 = (1 + rets).rolling(10).apply(lambda x: x.prod(), raw=True).shift(-10)
@@ -164,10 +160,14 @@ def main() -> None:
     spread_hi = daily["hi_herd"] - daily["hi_plain"]
     d2 = pd.DataFrame(rows).dropna(subset=["lo_herd", "lo_plain"])
     spread_lo = d2["lo_herd"] - d2["lo_plain"]
+
+    def _t(s):
+        return s.mean() / (s.std() / np.sqrt(len(s)))
+
     print(f"  高位: 羊群票-异质票 10日相对收益 日均 {spread_hi.mean():+.3f}pp  "
-          f"日均羊群样本数 {daily['n_hi_herd'].mean():.0f}  t={spread_hi.mean()/(spread_hi.std()/np.sqrt(len(spread_hi))):+.2f}")
+          f"日均羊群样本数 {daily['n_hi_herd'].mean():.0f}  t={_t(spread_hi):+.2f}")
     print(f"  低位: 羊群票-异质票 10日相对收益 日均 {spread_lo.mean():+.3f}pp  "
-          f"日均羊群样本数 {d2['n_lo_herd'].mean():.0f}  t={spread_lo.mean()/(spread_lo.std()/np.sqrt(len(spread_lo))):+.2f}")
+          f"日均羊群样本数 {d2['n_lo_herd'].mean():.0f}  t={_t(spread_lo):+.2f}")
 
 
 if __name__ == "__main__":

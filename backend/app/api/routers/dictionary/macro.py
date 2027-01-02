@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.composition import get_application
 from app.core.config import DB_PATH
@@ -75,6 +75,14 @@ def _day(value: Optional[str]) -> Optional[str]:  # noqa: UP045
         return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"invalid date: {value}") from exc
+
+
+@router.get("/hpi")
+def macro_hpi(limit: int = Query(default=500, ge=1, le=6000)) -> dict[str, Any]:
+    """机构共识四象限日度事实（只记录不决策，升序）：三腿位置×共识读数、
+    全市场共识份额与 S1/S2/SPLIT 信号位；只读 fact_macro_hpi_daily，不重算。
+    簇密度线（S1 滚动20日 / S2 滚动10日）由前端在行序列上纯计算。"""
+    return {"rows": get_application().readers.macro.hpi_series(None, limit)}
 
 
 @router.get("/daily")

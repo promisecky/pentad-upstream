@@ -17,6 +17,7 @@ from app.application.commands.dejavu import RefreshEtfDejavu
 from app.application.commands.etf_auto_classify import AutoClassifyNewEtfs
 from app.application.commands.etf_list import RefreshEtfList
 from app.application.commands.flows import RefreshEtfFlows
+from app.application.commands.hpi import RefreshMacroHpi
 from app.application.commands.rebuild import RebuildAllData
 from app.application.commands.repair import RepairDerivedData
 from app.application.commands.settlement import SettleTradingDay
@@ -90,6 +91,7 @@ class Application:
     shares: BackfillShares
     flows: RefreshEtfFlows
     dejavu: RefreshEtfDejavu
+    hpi: RefreshMacroHpi
     rebuild: RebuildAllData
     settlement: SettleTradingDay
     snapshot: CaptureIntradaySnapshot
@@ -132,6 +134,7 @@ def build_application() -> Application:
         shares=BackfillShares(readers.calendar, market_writer, repair=repair),
         flows=RefreshEtfFlows(get_etf_flows_writer()),
         dejavu=RefreshEtfDejavu(get_etf_dejavu_writer(), readers.classification),
+        hpi=RefreshMacroHpi(get_macro_writer()),
         rebuild=RebuildAllData(
             readers.calendar,
             get_calendar_writer(),
