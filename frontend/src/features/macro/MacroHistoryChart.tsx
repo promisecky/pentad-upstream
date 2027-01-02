@@ -42,16 +42,25 @@ function ratio(value: number | null | undefined): string {
 
 /** 宏观事实日线走势：价格/广度/波动率/主题份额增长/20日拆分ETF，多面板共享时间轴。 */
 function buildHpiSeries(dates: string[], hpiRows: HpiQuadrantRow[]): Array<Record<string, unknown>> {
-  const byDate = new Map(hpiRows.map((r) => [r.date, r]));
+  const sorted = [...hpiRows].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const byDate = new Map(sorted.map((r) => [r.date, r]));
+  // 滚动 10 交易日信号簇密度（缺失日按 0 计，窗口按行序）
+  const d1: Array<number | null> = [];
+  const d2: Array<number | null> = [];
+  sorted.forEach((_r, i) => {
+    const w = sorted.slice(Math.max(0, i - 9), i + 1);
+    d1.push(w.reduce((acc, x) => acc + x.s1, 0));
+    d2.push(w.reduce((acc, x) => acc + x.s2, 0));
+  });
+  const align = (arr: Array<number | null>) => {
+    const m = new Map(sorted.map((r, i) => [r.date, arr[i]]));
+    return dates.map((d) => m.get(d) ?? null);
+  };
   const pick = (fn: (r: HpiQuadrantRow) => number | null | undefined) =>
     dates.map((d) => {
       const r = byDate.get(d);
       return r && fn(r) != null ? Number((fn(r) as number).toFixed(3)) : null;
     });
-  const flag = (key: 's1' | 's2' | 'split', y: number) =>
-    dates
-      .map((d) => (byDate.get(d)?.[key] === 1 ? [d, y] : null))
-      .filter(Boolean) as Array<[string, number]>;
   return [
     {
       name: '全市场共识', type: 'line', xAxisIndex: 5, yAxisIndex: 5, symbol: 'none',
@@ -61,12 +70,24 @@ function buildHpiSeries(dates: string[], hpiRows: HpiQuadrantRow[]): Array<Recor
       name: '指数共识', type: 'line', xAxisIndex: 5, yAxisIndex: 5, symbol: 'none',
       data: pick((r) => r.idx_herd), lineStyle: { width: 1, color: '#1677ff', opacity: 0.7 }, itemStyle: { color: '#1677ff' },
     },
-    { name: 'S1派发', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 7,
-      itemStyle: { color: '#d9564c' }, data: flag('s1', 0.97), silent: true },
-    { name: 'S2耗尽', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 7,
-      itemStyle: { color: '#52c41a' }, data: flag('s2', 0.03), silent: true },
-    { name: '分裂日', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 5, symbol: 'diamond',
-      itemStyle: { color: '#faad14' }, data: flag('split', 0.5), silent: true },
+    {
+      name: 'S1簇(10日)', type: 'line', xAxisIndex: 5, yAxisIndex: 6, symbol: 'none',
+      data: align(d1), lineStyle: { width: 1.6, color: '#d9564c' }, itemStyle: { color: '#d9564c' },
+    },
+    {
+      name: 'S2簇(10日)', type: 'line', xAxisIndex: 5, yAxisIndex: 6, symbol: 'none',
+      data: align(d2), lineStyle: { width: 1.6, color: '#52c41a' }, itemStyle: { color: '#52c41a' },
+      markLine: {
+        silent: true, symbol: 'none',
+        label: { formatter: '绿簇=5 · 阶段底阈值', fontSize: 9, position: 'insideEndTop' },
+        data: [{ yAxis: 5, lineStyle: { color: '#52c41a', type: 'dashed', opacity: 0.7 } }],
+      },
+    },
+    {
+      name: '分裂日', type: 'scatter', xAxisIndex: 5, yAxisIndex: 5, symbolSize: 5, symbol: 'diamond',
+      itemStyle: { color: '#faad14' }, silent: true,
+      data: dates.map((d) => (byDate.get(d)?.split === 1 ? [d, 0.5] : null)).filter(Boolean) as Array<[string, number]>,
+    },
   ];
 }
 
@@ -98,6 +119,28 @@ export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroH
     );
     const splitEtf20d = rows.map((row) => row.split_etf_count_20d ?? null);
     const thresholdPct = Number(((rows.find((row) => row.threshold != null)?.threshold ?? 0.3) * 100).toFixed(2));
+    const hpiByDate = new Map(hpiRows.map((r) => [r.date, r]));
+    const hpiSorted = [...hpiRows].sort((a, b) => (a.date < b.date ? -1 : 1));
+    const hpiIdx = new Map(hpiSorted.map((r, i) => [r.date, i]));
+    const hpiTooltip = (d: string) => {
+      const r = hpiByDate.get(d);
+      if (!r) return '';
+      const i = hpiIdx.get(d) ?? -1;
+      let c1 = 0;
+      let c2 = 0;
+      if (i >= 0) {
+        const w = hpiSorted.slice(Math.max(0, i - 9), i + 1);
+        c1 = w.reduce((acc, x) => acc + x.s1, 0);
+        c2 = w.reduce((acc, x) => acc + x.s2, 0);
+      }
+      const sig = [r.s1 ? 'S1' : '', r.s2 ? 'S2' : '', r.split ? '分裂' : ''].filter(Boolean).join('·') || '无';
+      return `<div style="border-top:1px dashed rgba(128,128,128,.35);margin-top:4px;padding-top:3px">` +
+        `<div><span style="opacity:.65">S1簇(10日)</span> <span style="color:#d9564c">${c1} 次</span>` +
+        ` · <span style="opacity:.65">S2簇</span> <span style="color:#52c41a">${c2} 次</span> → 信号 ${sig}</div>` +
+        `<div><span style="opacity:.65">全市场共识</span> ${r.mkt_hf == null ? '—' : `${(r.mkt_hf * 100).toFixed(0)}%`}` +
+        ` · <span style="opacity:.65">指数共识</span> ${r.idx_herd == null ? '—' : `${(r.idx_herd * 100).toFixed(0)}%`}</div>` +
+        `</div>`;
+    };
     const left = isMobile ? 50 : 64;
     const right = isMobile ? 38 : 52;
     const labelSize = isMobile ? 9 : 10;
@@ -134,6 +177,7 @@ export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroH
             `<div><span style="opacity:.65">20日拆分ETF</span> ${count(row.split_etf_count_20d)}（事件 ${
               row.split_event_count_20d == null ? '—' : `${row.split_event_count_20d} 次`
             }，当日 ${count(row.split_etf_count)}，最大比例 ${ratio(row.split_ratio_max_20d)}）</div>` +
+            hpiTooltip(String(row.date)) +
             `</div>`
           );
         },
@@ -144,7 +188,7 @@ export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroH
         { text: 'HS300 Vol20（20% / 35% 参考线）', top: 260, left: isMobile ? 4 : 8, textStyle: titleStyle },
         { text: '主题份额增长20日（原始事实）', top: 358, left: isMobile ? 4 : 8, textStyle: titleStyle },
         { text: '20日拆分ETF（滚动20交易日，只）', top: 474, left: isMobile ? 4 : 8, textStyle: titleStyle },
-        { text: '机构共识四象限（红点S1簇=阶段顶 · 绿点S2簇=阶段底 · 黄菱=分裂日）', top: 570, left: isMobile ? 4 : 8, textStyle: titleStyle },
+        { text: '机构共识簇（红线S1簇=阶段顶预警 · 绿线S2簇≥5=阶段底 · 紫/蓝=共识度 · 黄菱=分裂日）', top: 570, left: isMobile ? 4 : 8, textStyle: titleStyle },
       ],
       // HPI 面板数据对齐到宏观日期轴
       grid: [
@@ -221,6 +265,16 @@ export default function MacroHistoryChart({ rows, hpiRows = [] }: { rows: MacroH
           splitNumber: 2,
           axisLabel: { formatter: (v: number) => `${v * 100}%`, fontSize: labelSize, color: '#722ed1' },
           splitLine: { lineStyle: { color: '#f0f0f0' } },
+        },
+        {
+          type: 'value',
+          gridIndex: 5,
+          min: 0,
+          max: 10,
+          interval: 5,
+          position: 'right',
+          axisLabel: { formatter: '{value}次', fontSize: labelSize, color: MUTED },
+          splitLine: { show: false },
         },
       ],
       dataZoom: [
