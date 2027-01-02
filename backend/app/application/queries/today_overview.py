@@ -87,6 +87,18 @@ class TodayOverviewQueries:
         self._readers = readers
         self._sections = TodaySections(readers)
 
+    def warm(self) -> None:
+        """后台预热：重算 overview/context 并塞入指纹缓存（best-effort）。
+
+        由盘中快照/盘后结算任务在落库成功后调用，使后续 HTTP 请求全部纯读缓存；
+        预热异常一律吞掉，不影响调用方主任务（请求路径仍可惰性组装）。
+        """
+        try:
+            self.overview()
+            self.context()
+        except Exception:  # noqa: BLE001 - 预热失败不影响快照/结算主流程
+            pass
+
     def overview(self, now: datetime | None = None) -> dict[str, Any]:
         """返回今日页实时总览（带指纹缓存；显式 `now` 绕过缓存）。"""
         if now is not None:
