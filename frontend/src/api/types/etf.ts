@@ -430,3 +430,19 @@ export interface EtfCategoryAgentSettings {
   model: string;
   baseUrl: string;
 }
+
+/** ETF 日内路径重复度（dejavu）：ratio=当日连续重演占比，f5=T-1前5日中位，pct_2y=自身两年分位 */
+export interface DejavuPoint {
+  date: string;
+  /** 日历补空槽日：null 表示该交易日无分钟档案数据，前端断开连线 */
+  ratio: number | null;
+  f5: number | null;
+  pct_2y: number | null;
+  n_min: number;
+  source: string;
+}
+
+export interface DejavuResponse {
+  code: string;
+  points: DejavuPoint[];
+}

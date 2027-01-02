@@ -13,6 +13,7 @@ from typing import Any
 from app.application.agent import CategoryAgentService
 from app.application.commands.calendar import RefreshCalendar
 from app.application.commands.classification import ManageEtfClassification
+from app.application.commands.dejavu import RefreshEtfDejavu
 from app.application.commands.etf_auto_classify import AutoClassifyNewEtfs
 from app.application.commands.etf_list import RefreshEtfList
 from app.application.commands.flows import RefreshEtfFlows
@@ -48,6 +49,8 @@ from app.finance.data import (
 )
 from app.finance.macro_api import get_macro_reader, get_macro_writer
 from app.finance.marketdata_api import (
+    get_etf_dejavu_reader,
+    get_etf_dejavu_writer,
     get_etf_flows_reader,
     get_etf_flows_writer,
     get_market_reader,
@@ -70,6 +73,7 @@ def build_readers() -> Readers:
         classification=get_classification_reader(),
         quality=get_quality_reader(),
         flows=get_etf_flows_reader(),
+        dejavu=get_etf_dejavu_reader(),
     )
 
 
@@ -85,6 +89,7 @@ class Application:
     etf_agent: CategoryAgentService
     shares: BackfillShares
     flows: RefreshEtfFlows
+    dejavu: RefreshEtfDejavu
     rebuild: RebuildAllData
     settlement: SettleTradingDay
     snapshot: CaptureIntradaySnapshot
@@ -126,6 +131,7 @@ def build_application() -> Application:
         etf_agent=etf_agent,
         shares=BackfillShares(readers.calendar, market_writer, repair=repair),
         flows=RefreshEtfFlows(get_etf_flows_writer()),
+        dejavu=RefreshEtfDejavu(get_etf_dejavu_writer(), readers.classification),
         rebuild=RebuildAllData(
             readers.calendar,
             get_calendar_writer(),

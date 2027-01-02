@@ -424,6 +424,17 @@ def etf_kline(
     }
 
 
+@router.get("/{code}/dejavu")
+def etf_dejavu(code: str, limit: int = Query(default=1500, ge=1, le=6000)) -> dict:
+    """单票日内路径重复度时序（dejavu 因子，只读）。
+
+    ratio=当日分钟量价路径连续重演占比(0~1)；f5=过去5日中位数(T-1 因果)；
+    pct_2y=ratio 在自身两年分布中的分位（>0.9=羊群态：反弹质量差；<0.33=异质新钱）。
+    """
+    rows = get_application().readers.dejavu.history(None, code, limit)
+    return {"code": code, "points": rows}
+
+
 @router.get("/{code}/macd-states")
 def etf_macd_states(code: str) -> dict:
     """当日/当周/当月的 MACD 收敛扩散与水上水下状态(周线跳过未确认的当周)。"""

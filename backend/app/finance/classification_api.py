@@ -113,6 +113,10 @@ class ClassificationReader(Protocol):
         """某 ETF 当前分类（未分类返回 None）；只读。"""
         ...
 
+    def equity_universe(self, conn: sqlite3.Connection | None = None) -> list[str]:
+        """当前 active 且属 A 股权益池（is_equity_etf）的 ETF 代码表；只读。"""
+        ...
+
     def metadata_snapshot(self, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
         """分类/行业/板块元数据快照（含 allow 开关与板块关联行业）；只读、幂等建表。"""
         ...

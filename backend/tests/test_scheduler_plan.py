@@ -59,6 +59,8 @@ class _App:
         self.shares = _Action()
         self.settlement = _Action()
         self.snapshot = _Action()
+        self.today = _Action()
+        self.dejavu = _Action()
         self.tasks = _Tasks(success, active, retry_blocked)
 
 
@@ -130,7 +132,28 @@ def test_settlement_only_runs_latest_due_checkpoint():
     assert keys == {"settlement:2026-12-14:18:30"}
 
     keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 22, 30), None)}
-    assert keys == {"settlement:2026-12-14:22:30"}
+    assert keys == {"settlement:2026-12-14:22:30", "etf_dejavu:2026-12-14"}
+
+
+def test_dejavu_runs_after_close_on_trading_day():
+    """19:10 起触发路径重复度刷新；非交易日与 19:10 前不触发。"""
+    from app.scheduler.plan import due_jobs
+
+    app = _App(
+        success={
+            "etf_list:2026-12-14",
+            "calendar:2026-12-14",
+            "shares:2026-12-11",
+            "etf_auto_classify:2026-12-14",
+            "settlement:2026-12-14:18:30",
+        }
+    )
+    keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 19, 10), None)}
+    assert keys == {"etf_dejavu:2026-12-14"}
+    keys = {job.key for job in due_jobs(app, datetime(2026, 12, 14, 19, 9), None)}
+    assert "etf_dejavu:2026-12-14" not in keys
+    keys = {job.key for job in due_jobs(app, datetime(2026, 12, 13, 19, 30), None)}
+    assert "etf_dejavu:2026-12-13" not in keys  # 12-13 非交易日
 
 
 def test_snapshot_runs_every_60_seconds_in_session():
@@ -158,3 +181,28 @@ def test_snapshot_runs_every_60_seconds_in_session():
         "snapshot:2026-12-14T13:00:00"
     ]
     assert due_jobs(app, datetime(2026, 12, 14, 15, 5), None) == []
+
+
+def test_snapshot_and_settlement_jobs_warm_today_cache() -> None:
+    """快照/结算任务函数执行成功后必须预热今日页缓存（写侧预热契约）。"""
+    from app.scheduler.plan import due_jobs
+
+    calls: list[str] = []
+
+    class _Today:
+        def warm(self) -> None:
+            calls.append("warm")
+
+    class _Snapshot:
+        def run(self, now=None, report=None):
+            calls.append("snapshot")
+            return {"ok": True}
+
+    app = _App()  # 复用模块 fake：2026-12-14 为交易日
+    app.snapshot = _Snapshot()
+    app.today = _Today()
+
+    jobs = due_jobs(app, datetime(2026, 12, 14, 10, 30), None)
+    snapshot_job = next(job for job in jobs if job.key.startswith("snapshot:"))
+    snapshot_job.fn(lambda _msg: None)
+    assert calls == ["snapshot", "warm"]

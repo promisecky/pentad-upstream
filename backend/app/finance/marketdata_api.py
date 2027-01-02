@@ -286,3 +286,55 @@ def get_etf_flows_reader() -> EtfFlowsReader:
 def get_etf_flows_writer() -> EtfFlowsWriter:
     """返回份额流量写接口（与 Reader 同一单例）；仅 `RefreshEtfFlows` 用例使用。"""
     return get_etf_flows_reader()  # type: ignore[return-value]
+
+
+class EtfDejavuReader(Protocol):
+    """`etf_dejavu` 路径重复度只读接口（ETF 详情页仪表）。
+
+    实现落点 `dejavu.py::EtfDejavuService`；语义：ratio=当日分钟量价路径连续重演占比，
+    f5=过去5日中位（T-1 因果），pct_2y=在自身两年分布中的分位（>0.9 羊群态）。
+    """
+
+    def history(self, conn: sqlite3.Connection | None, code: str, limit: int = 1500) -> list[dict[str, Any]]:
+        """单票 dejavu 时序（升序）；只读。"""
+        ...
+
+    def latest_day(self, conn: sqlite3.Connection | None) -> str | None:
+        """表内最新交易日（调度幂等参考）；只读。"""
+        ...
+
+
+class EtfDejavuWriter(Protocol):
+    """`etf_dejavu` 唯一写接口；只应经 `RefreshEtfDejavu` 用例由 TaskRunner 串行触发。"""
+
+    def refresh(
+        self,
+        conn: sqlite3.Connection,
+        day: str,
+        codes: Sequence[str],
+        report: Any = None,
+    ) -> dict[str, Any]:
+        """刷新某交易日全池 dejavu（腾讯 m1，close≈VWAP）。
+
+        返回 `{"day", "total", "written", "failed"}`；单票失败计数不中断；
+        f5/pct 依赖同表历史，回填必须从早到晚。
+        """
+        ...
+
+
+_DEJAVU: EtfDejavuReader | None = None
+
+
+def get_etf_dejavu_reader() -> EtfDejavuReader:
+    """返回路径重复度只读接口（进程内单例）。"""
+    global _DEJAVU
+    if _DEJAVU is None:
+        from app.finance.marketdata.dejavu import EtfDejavuService
+
+        _DEJAVU = EtfDejavuService()
+    return _DEJAVU
+
+
+def get_etf_dejavu_writer() -> EtfDejavuWriter:
+    """返回路径重复度写接口（与 Reader 同一单例）；仅 `RefreshEtfDejavu` 用例使用。"""
+    return get_etf_dejavu_reader()  # type: ignore[return-value]

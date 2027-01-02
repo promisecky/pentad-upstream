@@ -18,6 +18,7 @@ T_ETF_ADJUST_STATE = "etf_adjust_state"
 T_INDICES = "indices"
 T_INDEX_DAILY = "index_daily"
 T_ETF_FLOW_DAILY = "etf_flow_daily"
+T_ETF_DEJAVU = "etf_dejavu"
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS {T_ETFS} (
@@ -114,6 +115,21 @@ CREATE TABLE IF NOT EXISTS {T_ETF_FLOW_DAILY} (
     PRIMARY KEY (date, code)
 );
 CREATE INDEX IF NOT EXISTS idx_etf_flow_date ON {T_ETF_FLOW_DAILY} (date);
+-- 日内量价路径重复度（dejavu）：每只股票型 ETF 每个交易日一行。
+-- ratio=当日连续重演相似对占比(0~1)；f5=过去5日中位数(T-1 因果)；pct_2y=ratio 在自身过去500日的分位。
+-- 语义：高分位=同质化羊群流(反弹质量差/底黏)，低分位=异质新钱(赔率高/底脆)。仅描述性仪表，不进门禁。
+CREATE TABLE IF NOT EXISTS {T_ETF_DEJAVU} (
+    date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    ratio REAL NOT NULL,
+    f5 REAL,
+    pct_2y REAL,
+    n_min INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'tushare_min',
+    generated_at TEXT,
+    PRIMARY KEY (date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_etf_dejavu_code_date ON {T_ETF_DEJAVU} (code, date);
 """
 
 

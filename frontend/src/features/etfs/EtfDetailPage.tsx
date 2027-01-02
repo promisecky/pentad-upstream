@@ -7,8 +7,9 @@ import MacdStatePanel from './kline/MacdStatePanel';
 import { buildCandleOption } from './kline/candleOption';
 import { buildSharesOption } from './kline/sharesOption';
 import { buildShareDeltaOption } from './kline/shareDeltaOption';
+import { buildDejavuOption, stateLabel } from './kline/dejavuOption';
 import { QUANTITY_COLOR, returnColor } from '@/shared/format';
-import { useEtfs, useKline, useMacdStates, useShares } from '@/features/etfs/useEtfs';
+import { useDejavu, useEtfs, useKline, useMacdStates, useShares } from '@/features/etfs/useEtfs';
 import type { EChartsType } from 'echarts';
 import type { DailyBar, KlineBar, KlinePeriod, SharesPoint } from '@/api/types';
 
@@ -77,6 +78,7 @@ export default function EtfDetail() {
   const daily = useKline(code, 'day', RANGE_LIMITS.day[rangeIndex]);
   const macdStates = useMacdStates(code);
   const shares = useShares(code, 2000);
+  const dejavu = useDejavu(code);
 
   const meta = useMemo(() => (etfs ?? []).find((x) => x.code === code), [etfs, code]);
   const backState = location.state as { from?: string } | null;
@@ -104,6 +106,12 @@ export default function EtfDetail() {
 
   const candleOption = useMemo(() => buildCandleOption(bars), [bars]);
   const sharesOption = useMemo(() => buildSharesOption(sharePoints), [sharePoints]);
+  const dejavuOption = useMemo(() => buildDejavuOption(dejavu.data?.points ?? []), [dejavu.data]);
+  const dejavuLast = (() => {
+    const pts = dejavu.data?.points ?? [];
+    for (let i = pts.length - 1; i >= 0; i -= 1) if (pts[i].ratio != null) return pts[i];
+    return null;
+  })();
   const shareDeltaOption = useMemo(() => buildShareDeltaOption(sharePoints), [sharePoints]);
 
   const dailyCloses = useMemo(() => closes(dailyBars), [dailyBars]);
@@ -390,6 +398,44 @@ export default function EtfDetail() {
           )}
         </Spin>
       </Card>
+
+      {(dejavu.data?.points?.length ?? 0) > 0 && (
+      <Card
+        size="small"
+        title="日内路径重复度（dejavu）"
+        extra={
+          dejavuLast ? (
+            <Tooltip title="ratio=当日分钟量价路径连续重演占比；分位用它自己两年分布。全市场3.6万笔回测：分位>90%的反弹胜率仅29%">
+              <Tag color={dejavuLast.pct_2y != null && dejavuLast.pct_2y > 0.9 ? 'red' : 'default'}>
+                {dejavuLast.date} · {dejavuLast.ratio?.toFixed(3) ?? '—'} ·{' '}
+                {dejavuLast.pct_2y == null ? '历史不足' : `两年分位 ${(dejavuLast.pct_2y * 100).toFixed(0)}%`}
+              </Tag>
+            </Tooltip>
+          ) : null
+        }
+      >
+        <Spin spinning={dejavu.isLoading}>
+          {dejavuOption ? (
+            <>
+              <ThemedECharts option={dejavuOption} style={{ height: 220 }} notMerge />
+              {dejavuLast && (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {stateLabel(dejavuLast)}
+                  {dejavuLast.source === 'tencent_m1' ? '（当日值为腾讯分钟线近似口径）' : ''}
+                  {'　'}
+                  <Tag bordered={false} style={{ fontSize: 11 }}>
+                    有效 {(dejavu.data?.points ?? []).filter((p) => p.ratio != null).length} 个数据日 ·{' '}
+                    日历跨度 {dejavu.data?.points?.[0]?.date ?? '—'} 起（空白=档案断档）
+                  </Tag>
+                </Typography.Text>
+              )}
+            </>
+          ) : (
+            <Empty description="该标的暂无路径重复度数据（新上市或分钟数据不足）" />
+          )}
+        </Spin>
+      </Card>
+      )}
 
       <Card
         size="small"

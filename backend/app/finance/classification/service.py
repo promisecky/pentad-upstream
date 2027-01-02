@@ -17,6 +17,7 @@ from app.finance.classification.repositories import categories as category_repo
 from app.finance.classification.repositories import classification_admin as admin
 from app.finance.classification.repositories import exposures as exposure_repo
 from app.finance.classification.repositories import metadata as metadata_repo
+from app.finance.classification.universe import is_equity_etf, load_etf_meta
 
 
 def _conn(conn: sqlite3.Connection | None) -> sqlite3.Connection:
@@ -115,6 +116,17 @@ class ClassificationService:
             "SELECT category FROM etf_category WHERE code=?", (code,)
         ).fetchone()
         return str(row[0]) if row is not None and row[0] is not None else None
+
+    def equity_universe(self, conn: sqlite3.Connection | None = None) -> list[str]:
+        """active ∩ is_equity_etf 的股票型 ETF 代码表（宏观/排名/策略共用口径）。"""
+        if conn is None:
+            conn = get_conn()  # 线程级共享连接，不关闭
+        rows = load_etf_meta(conn)
+        return [
+            r["code"] for r in rows
+            if str(r.get("status") or "active") == "active"
+            and is_equity_etf(r.get("fund_type"), r.get("category"), r.get("name"))
+        ]
 
     def metadata_snapshot(self, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
         """分类/行业/板块元数据快照（含 allow 开关与板块关联行业）；只读、幂等建表。

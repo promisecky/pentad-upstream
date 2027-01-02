@@ -30,6 +30,8 @@ class SchedulerApp(Protocol):
     shares: Any
     settlement: Any
     snapshot: Any
+    today: Any
+    dejavu: Any
     tasks: TaskRunner
 
 
@@ -38,6 +40,13 @@ class DueJob:
     key: str
     task: str
     fn: Callable[[Report], Any]
+
+
+def _run_and_warm(app: SchedulerApp, report: Any, run: Any) -> Any:
+    """执行写任务并在成功后预热今日页内存缓存（预热 best-effort，不影响任务结果）。"""
+    result = run()
+    app.today.warm()
+    return result
 
 
 def _at_or_after(now: datetime, at: tuple[int, int]) -> bool:
@@ -126,9 +135,27 @@ def due_jobs(
                     DueJob(
                         key,
                         "盘后确认",
-                        lambda report, day=today: app.settlement.run(day, now=now, report=report),
+                        lambda report, day=today: _run_and_warm(
+                            app, report, lambda: app.settlement.run(day, now=now, report=report)
+                        ),
                     )
                 )
+
+    # 3.5) 路径重复度：交易日 19:10（当日分钟线完整，盘后结算之后）
+    if app.calendar.is_trading_day(today) and _at_or_after(now, (19, 10)):
+        key = f"etf_dejavu:{today}"
+        if (
+            not app.tasks.was_successful(key)
+            and not app.tasks.is_active(key)
+            and app.tasks.can_retry(key, RETRY_COOLDOWN_SEC)
+        ):
+            jobs.append(
+                DueJob(
+                    key,
+                    "刷新路径重复度",
+                    lambda report, day=today: app.dejavu.run(day, report=report),
+                )
+            )
 
     # 4) 盘中快照：交易时段每 60 秒统一执行一轮，一次抓取同批写入宏观/排名/策略
     if app.calendar.is_trading_day(today) and _snapshot_window(now):
@@ -142,7 +169,7 @@ def due_jobs(
                     DueJob(
                         key,
                         "盘中快照",
-                        lambda report: app.snapshot.run(now=now, report=report),
+                        lambda report: _run_and_warm(app, report, lambda: app.snapshot.run(now=now, report=report)),
                     )
                 )
 

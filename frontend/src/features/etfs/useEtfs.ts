@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { EtfCoverageQuery, KlinePeriod } from '@/api/types';
-import { fetchEtfCoverage, fetchEtfs, fetchKline, fetchMacdStates, fetchShares } from '@/api/client';
+import { fetchDejavu, fetchEtfCoverage, fetchEtfs, fetchKline, fetchMacdStates, fetchShares } from '@/api/client';
 
 export function useEtfs(refetchInterval?: number) {
   return useQuery({
@@ -50,5 +50,15 @@ export function useMacdStates(code: string) {
     queryKey: ['macd-states', code],
     queryFn: () => fetchMacdStates(code),
     retry: false,
+  });
+}
+
+export function useDejavu(code: string) {
+  return useQuery({
+    queryKey: ['dejavu', code],
+    queryFn: () => fetchDejavu(code),
+    enabled: Boolean(code),
+    retry: false,
+    staleTime: 600_000,
   });
 }
