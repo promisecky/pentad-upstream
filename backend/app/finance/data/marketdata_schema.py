@@ -19,6 +19,7 @@ T_INDICES = "indices"
 T_INDEX_DAILY = "index_daily"
 T_ETF_FLOW_DAILY = "etf_flow_daily"
 T_ETF_DEJAVU = "etf_dejavu"
+T_HPI_QUADRANT = "hpi_quadrant_log"
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS {T_ETFS} (
@@ -130,9 +131,38 @@ CREATE TABLE IF NOT EXISTS {T_ETF_DEJAVU} (
     PRIMARY KEY (date, code)
 );
 CREATE INDEX IF NOT EXISTS idx_etf_dejavu_code_date ON {T_ETF_DEJAVU} (code, date);
+-- HPI 机构共识四象限日志（只记录不决策）：每日三腿（指数/进攻/防御）的位置×共识读数。
+-- 信号冻结口径：S1=进攻腿高位共识(off_herd>0.9&off_pos>0.8)；S2=指数低位共识(idx_herd>0.9&idx_pos<0.2)；
+-- SPLIT=指数共识且进攻+防御中位共识<0.5（指数齐步走、板块走新路）。
+CREATE TABLE IF NOT EXISTS {T_HPI_QUADRANT} (
+    date TEXT PRIMARY KEY,
+    idx_pos REAL, idx_herd REAL,
+    off_pos REAL, off_herd REAL,
+    def_pos REAL, def_herd REAL,
+    mkt_hf REAL,
+    mkt_n INTEGER NOT NULL DEFAULT 0,
+    s1 INTEGER NOT NULL DEFAULT 0,
+    s2 INTEGER NOT NULL DEFAULT 0,
+    split INTEGER NOT NULL DEFAULT 0,
+    generated_at TEXT
+);
 """
 
 
+_LEGACY_MIGRATIONS = (
+    ("hpi_quadrant_log", "mkt_hf", "ALTER TABLE hpi_quadrant_log ADD COLUMN mkt_hf REAL"),
+    ("hpi_quadrant_log", "mkt_n", "ALTER TABLE hpi_quadrant_log ADD COLUMN mkt_n INTEGER NOT NULL DEFAULT 0"),
+)
+
+
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    """建立 L1 原始行情与流量表（幂等）。"""
+    """建立 L1 原始行情与流量表（幂等），并补齐存量库缺列。"""
     conn.executescript(SCHEMA)
+    have = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    for table, col, ddl in _LEGACY_MIGRATIONS:
+        if table not in have:
+            continue
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if col not in cols:
+            conn.execute(ddl)

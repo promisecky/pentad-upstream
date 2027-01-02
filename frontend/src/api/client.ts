@@ -1,6 +1,7 @@
 import type {
   AllWeatherDayDetail,
   DejavuResponse,
+  HpiQuadrantResponse,
   RebalanceEventsResponse,
   AllWeatherDaysPayload,
   CalendarMeta,
@@ -221,6 +222,9 @@ export const fetchKline = (code: string, period: KlinePeriod, limit: number, liv
   getJson<KlineResponse>(
     `/api/etfs/${code}/kline?period=${period}&limit=${limit}${live ? '&live=1' : ''}${end ? `&end=${end}` : ''}`,
   );
+
+export const fetchHpiQuadrant = (limit = 800) =>
+  getJson<HpiQuadrantResponse>(`/api/etfs/hpi/quadrant?limit=${limit}`);
 
 export const fetchDejavu = (code: string, limit = 1500) =>
   getJson<DejavuResponse>(`/api/etfs/${code}/dejavu?limit=${limit}`);

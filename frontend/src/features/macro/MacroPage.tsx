@@ -6,6 +6,7 @@ import type { MacroDailyRow } from '@/api/types';
 import { fmtNum, fmtPct, fmtSignedPct, returnColor } from '@/shared/format';
 import { MACRO_REGIMES } from '@/features/macro/regime';
 import MacroHistoryChart from '@/features/macro/MacroHistoryChart';
+import HpiQuadrantCard from '@/features/macro/HpiQuadrantCard';
 import { useMacroDaily, useMacroHistory } from '@/features/macro/useMacroDaily';
 
 const { RangePicker } = DatePicker;
@@ -246,6 +247,8 @@ export default function MacroData() {
           />
         )}
       </Card>
+
+      <HpiQuadrantCard />
 
       <Card title="宏观事实明细">
         {data.error && (

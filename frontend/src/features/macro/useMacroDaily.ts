@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchMacroDaily, fetchMacroHistory } from '@/api/client';
+import { fetchHpiQuadrant, fetchMacroDaily, fetchMacroHistory } from '@/api/client';
 
 /** 数据字典 · 宏观事实分页；只读 fact_macro_daily。 */
 export function useMacroDaily(params: {
@@ -24,5 +24,14 @@ export function useMacroHistory(params: {
     queryKey: ['macro', 'history', params.start ?? '', params.end ?? ''],
     queryFn: () => fetchMacroHistory(params),
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useHpiQuadrant(limit = 800) {
+  return useQuery({
+    queryKey: ['hpi-quadrant', limit],
+    queryFn: () => fetchHpiQuadrant(limit),
+    staleTime: 600_000,
+    retry: false,
   });
 }

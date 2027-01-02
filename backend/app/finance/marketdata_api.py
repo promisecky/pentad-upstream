@@ -303,6 +303,10 @@ class EtfDejavuReader(Protocol):
         """表内最新交易日（调度幂等参考）；只读。"""
         ...
 
+    def quadrant_series(self, conn: sqlite3.Connection | None, limit: int = 500) -> list[dict[str, Any]]:
+        """HPI 四象限日志时序（只记录不决策）；只读。"""
+        ...
+
 
 class EtfDejavuWriter(Protocol):
     """`etf_dejavu` 唯一写接口；只应经 `RefreshEtfDejavu` 用例由 TaskRunner 串行触发。"""

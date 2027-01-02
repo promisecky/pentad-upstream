@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.config import HTTP_TIMEOUT
-from app.finance.data.marketdata_schema import T_ETF_DEJAVU
+from app.finance.data.marketdata_schema import T_ETF_DAILY, T_ETF_DEJAVU, T_HPI_QUADRANT
 
 EPS2 = 0.75 ** 2
 PRICE_TOL = 0.01
@@ -278,6 +278,21 @@ class EtfDejavuService:
             conn = get_conn()
         return latest_day(conn)
 
+    def quadrant_series(self, conn: sqlite3.Connection | None, limit: int = 500) -> list[dict[str, Any]]:
+        if conn is None:
+            from app.core.db import get_conn
+
+            conn = get_conn()
+        return quadrant_series(conn, limit)
+
+    def write_quadrant(self, conn: sqlite3.Connection, day: str) -> bool:
+        row = compute_quadrant(conn, day)
+        if row is None:
+            return False
+        upsert_quadrant(conn, row)
+        conn.commit()
+        return True
+
     def refresh(
         self,
         conn: sqlite3.Connection,
@@ -288,3 +303,63 @@ class EtfDejavuService:
         if report:
             report(f"dejavu 刷新 {day}：{len(codes)} 只")
         return refresh(conn, day, codes)
+
+
+# ---------- HPI 四象限日志（只记录，不决策） ----------
+
+LEGS = (("idx", "510300"), ("off", "159915"), ("def", "510880"))
+
+
+def compute_quadrant(conn: sqlite3.Connection, day: str) -> dict[str, Any] | None:
+    """算某日三腿的（位置, 共识）读数与冻结信号位。位置=120日区间分位（etf_daily 收盘），
+    共识=当日 etf_dejavu.pct_2y。三腿任一缺读数返回 None。"""
+    out: dict[str, Any] = {"date": day}
+    for tag, code in LEGS:
+        row = conn.execute(
+            f"SELECT pct_2y FROM {T_ETF_DEJAVU} WHERE code=? AND date=?", (code, day)).fetchone()
+        px = conn.execute(
+            f"SELECT close FROM {T_ETF_DAILY} WHERE code=? AND date<=? ORDER BY date DESC LIMIT 120",
+            (code, day)).fetchall()
+        if row is None or row[0] is None or len(px) < 60:
+            return None
+        closes = [r[0] for r in px]
+        lo, hi = min(closes), max(closes)
+        out[f"{tag}_pos"] = (closes[0] - lo) / (hi - lo) if hi > lo else 0.5
+        out[f"{tag}_herd"] = row[0]
+    mkt = conn.execute(
+        f"SELECT COUNT(*), SUM(CASE WHEN pct_2y > 0.9 THEN 1 ELSE 0 END) "
+        f"FROM {T_ETF_DEJAVU} WHERE date=? AND pct_2y IS NOT NULL", (day,)).fetchone()
+    out["mkt_n"] = int(mkt[0] or 0)
+    out["mkt_hf"] = (mkt[1] or 0) / mkt[0] if mkt[0] else None
+    # S2 冻结为并集口径（t=+3.01 优于单腿/全市场/交集）：指数自身共振 或 全市场共识高三档
+    mkt_high = bool(out["mkt_hf"] is not None and out["mkt_hf"] > 0.20)
+    out["s1"] = int(out["off_herd"] > 0.9 and out["off_pos"] > 0.8)
+    out["s2"] = int(out["idx_pos"] < 0.2
+                    and (out["idx_herd"] > 0.9 or mkt_high))
+    out["split"] = int(out["idx_herd"] > 0.9
+                       and sorted([out["off_herd"], out["def_herd"]])[0] < 0.5)
+    return out
+
+
+def upsert_quadrant(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
+    """四象限日志唯一写入口（日更任务与历史回填共用）。"""
+    conn.execute(
+        f"INSERT OR REPLACE INTO {T_HPI_QUADRANT} "
+        "(date, idx_pos, idx_herd, off_pos, off_herd, def_pos, def_herd, mkt_hf, mkt_n, "
+        " s1, s2, split, generated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (row["date"], row["idx_pos"], row["idx_herd"], row["off_pos"], row["off_herd"],
+         row["def_pos"], row["def_herd"], row.get("mkt_hf"), row.get("mkt_n", 0),
+         row["s1"], row["s2"], row["split"],
+         datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+
+
+def quadrant_series(conn: sqlite3.Connection, limit: int = 500) -> list[dict[str, Any]]:
+    """四象限日志时序（升序）。只读。"""
+    rows = conn.execute(
+        f"SELECT date, idx_pos, idx_herd, off_pos, off_herd, def_pos, def_herd, "
+        f"mkt_hf, mkt_n, s1, s2, split "
+        f"FROM {T_HPI_QUADRANT} ORDER BY date DESC LIMIT ?", (limit,)).fetchall()
+    keys = ("date", "idx_pos", "idx_herd", "off_pos", "off_herd", "def_pos", "def_herd",
+            "mkt_hf", "mkt_n", "s1", "s2", "split")
+    return [dict(zip(keys, r)) for r in reversed(rows)]

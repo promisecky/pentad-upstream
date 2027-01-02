@@ -446,3 +446,23 @@ export interface DejavuResponse {
   code: string;
   points: DejavuPoint[];
 }
+
+/** HPI 机构共识四象限日志行（只记录不决策） */
+export interface HpiQuadrantRow {
+  date: string;
+  idx_pos: number | null;
+  idx_herd: number | null;
+  off_pos: number | null;
+  off_herd: number | null;
+  def_pos: number | null;
+  def_herd: number | null;
+  mkt_hf: number | null;
+  mkt_n: number;
+  s1: number;
+  s2: number;
+  split: number;
+}
+
+export interface HpiQuadrantResponse {
+  rows: HpiQuadrantRow[];
+}

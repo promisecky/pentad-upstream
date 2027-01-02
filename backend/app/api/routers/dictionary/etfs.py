@@ -424,6 +424,12 @@ def etf_kline(
     }
 
 
+@router.get("/hpi/quadrant")
+def hpi_quadrant(limit: int = Query(default=500, ge=1, le=5000)) -> dict:
+    """HPI 机构共识四象限日志（只记录不决策）：指数/进攻/防御三腿的位置×共识读数与 S1/S2/SPLIT 信号位。"""
+    return {"rows": get_application().readers.dejavu.quadrant_series(None, limit)}
+
+
 @router.get("/{code}/dejavu")
 def etf_dejavu(code: str, limit: int = Query(default=1500, ge=1, le=6000)) -> dict:
     """单票日内路径重复度时序（dejavu 因子，只读）。
